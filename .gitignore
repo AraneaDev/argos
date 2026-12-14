@@ -92,6 +92,8 @@ dist
 # Gatsby files
 .cache/
 public
+!docs/public/
+!docs/public/og-image.png
 
 # Storybook build outputs
 .out

@@ -920,4 +920,4 @@ Troubleshooting:
 
 ---
 
-This reference provides comprehensive coverage of all available MCP tools. For additional examples and use cases, see the [tutorials](../tutorials/) section.
+This reference provides comprehensive coverage of all available MCP tools. For additional examples and use cases, see the [tutorials](../README.md#tutorials) section.

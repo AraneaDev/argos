@@ -31,7 +31,7 @@ Argos is registered with Claude Code's own CLI — there is no bespoke installer
 
 ```bash
 git clone https://github.com/AraneaDev/argos.git
-cd Argos
+cd argos
 npm install && npm run build
 npm run setup   # writes config.ini
 
@@ -66,7 +66,7 @@ so `npm install -g argos-mcp` will not resolve. Install from source.
 ```bash
 # Clone repository
 git clone https://github.com/AraneaDev/argos.git
-cd Argos
+cd argos
 
 # Install dependencies
 npm install
@@ -133,7 +133,7 @@ ssh_private_key=C:\Users\username\.ssh\id_rsa
 #### Install Argos
 ```bash
 git clone https://github.com/AraneaDev/argos.git
-cd Argos
+cd argos
 npm install
 npm run build
 
@@ -320,7 +320,7 @@ docker run -it --rm \
 ```bash
 # Clone repository
 git clone https://github.com/AraneaDev/argos.git
-cd Argos
+cd argos
 
 # Build Docker image
 docker build -t argos .
@@ -411,7 +411,7 @@ server {
 ```bash
 # Clone repository
 git clone https://github.com/AraneaDev/argos.git
-cd Argos
+cd argos
 
 # Install dependencies
 npm install
@@ -512,27 +512,16 @@ node --version
 # - Linux: Use NodeSource repository
 ```
 
-#### Permission Issues (Linux/macOS)
+#### Build failures
+
+From the Argos checkout, verify the Node.js version and install the locked dependencies.
+Keep the verbose output for diagnosis and redact local paths or private registry details
+before sharing it.
+
 ```bash
-# Fix npm global permissions
-mkdir ~/.npm-global
-npm config set prefix '~/.npm-global'
-echo 'export PATH=~/.npm-global/bin:$PATH' >> ~/.profile
-source ~/.profile
-```
-
-#### Build Failures
-```bash
-# Install build tools
-# Windows: npm install -g windows-build-tools
-# macOS: xcode-select --install
-# Linux: sudo apt install build-essential
-
-# Clear npm cache
-npm cache clean --force
-
-# Reinstall with verbose output
-npm install -g argos --verbose
+node --version
+npm ci --verbose
+npm run build
 ```
 
 #### Database Driver Issues

@@ -338,7 +338,7 @@ database, and this tool cannot create it.
 After mastering performance optimization:
 
 1. **Review Other Tutorials**: [Complete Tutorial Series](../README.md)
-2. **Operations Documentation**: [Production Deployment](../operations/)
+2. **Operations Documentation**: [Production Deployment](../operations/deployment-guide.md)
 3. **Monitoring Setup**: [System Monitoring](../operations/monitoring.md)
 4. **Operational limits**: [Deployment Guide](../operations/deployment-guide.md) — why there is no horizontal scaling dimension for a process the client spawns
 
@@ -346,7 +346,7 @@ After mastering performance optimization:
 
 - [Performance Tuning Guide](../operations/performance-tuning.md) - Detailed performance optimization
 - [Monitoring Documentation](../operations/monitoring.md) - System monitoring setup
-- [Database Optimization](../databases/) - Database-specific optimizations
+- [Database Optimization](../README.md#databases) - Database-specific optimizations
 - [Architecture Guide](../architecture/system-architecture.md) - System design principles
 
 ---

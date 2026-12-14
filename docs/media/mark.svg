@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <title>Argos · 眼</title>
+  <rect width="64" height="64" rx="8" fill="#08090b"/>
+  <path d="M6 56V10H21V54H6M6 24H21M6 39H21M30 56V8H49V30H30M30 19H49M26 58L43 52M39 31Q44 48 60 56M45 42L57 32" fill="none" stroke="#3bff9e" stroke-width="4" stroke-linejoin="miter"/>
+  <circle cx="56" cy="8" r="3" fill="#957aff"/>
+</svg>

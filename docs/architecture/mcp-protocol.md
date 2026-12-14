@@ -11,7 +11,7 @@ This document details how the Argos implements the Model Context Protocol (MCP) 
 - [Error Handling](#error-handling)
 - [Performance Optimizations](#performance-optimizations)
 - [Security Considerations](#security-considerations)
-- [Testing & Validation](#testing--validation)
+- [Testing and validation](#testing-and-validation)
 
 ---
 
@@ -445,7 +445,7 @@ private sanitizeOutput(result: QueryResult, config: DatabaseConfig): QueryResult
 
 ---
 
-## Testing & Validation
+## Testing and validation
 
 ### Protocol Compliance Testing
 The SDK owns the JSON-RPC layer, so tests call the two handler methods directly

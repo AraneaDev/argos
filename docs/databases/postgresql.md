@@ -407,7 +407,7 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO sql_mcp_analytics;
 ### SSL/TLS Configuration
 
 #### Server-Side SSL Setup
-```postgresql
+```sql
 # In postgresql.conf
 ssl = on
 ssl_cert_file = 'server.crt'
