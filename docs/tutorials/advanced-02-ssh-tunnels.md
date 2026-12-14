@@ -849,7 +849,7 @@ After mastering SSH tunnel configuration:
 - [Security Guide](../guides/security-guide.md) - Comprehensive security practices
 - [Configuration Guide](../guides/configuration-guide.md) - Complete configuration reference
 - [Troubleshooting Guide](../guides/troubleshooting-guide.md) - Common issues and solutions
-- [Operations Documentation](../operations/) - Production deployment guides
+- [Operations Documentation](../operations/deployment-guide.md) - Production deployment guides
 
 ---
 

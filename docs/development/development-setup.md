@@ -15,7 +15,7 @@ create or manage any.
 
 ```bash
 git clone https://github.com/AraneaDev/argos.git
-cd Argos
+cd argos
 npm install
 npm run build
 ```

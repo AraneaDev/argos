@@ -19,7 +19,7 @@ There are many ways to contribute to this project:
 
 ### Prerequisites
 
-- **Node.js 24+** and **npm 10+**
+- **Node.js 24.15+** and **npm 10+**
 - **Git** for version control
 - **TypeScript** knowledge for code contributions
 - Access to test databases (PostgreSQL, MySQL, SQLite, SQL Server)
@@ -29,7 +29,7 @@ There are many ways to contribute to this project:
 1. **Clone the Repository**
  ```bash
  git clone <repository-url>
- cd Argos
+ cd argos
  ```
 
 2. **Install Dependencies**
@@ -77,7 +77,7 @@ There are many ways to contribute to this project:
  ```
 
 2. **Make your changes**
- - Write code following our [coding standards](#-coding-standards)
+ - Write code following our [coding standards](#coding-standards)
  - Add/update tests as needed
  - Update documentation if applicable
 

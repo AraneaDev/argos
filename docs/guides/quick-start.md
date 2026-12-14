@@ -1,24 +1,24 @@
 # Quick Start Guide
 
-Get Argos up and running with Claude Code in less than 5 minutes.
+Build Argos from source and connect Claude Code to a test database.
 
 ## Prerequisites
 
 Before you begin, ensure you have:
 
-- **Node.js 24+** and **npm 10+** installed
+- **Node.js 24.15+** and **npm 10+** installed
 - **Claude Code CLI** installed and on your `PATH` (`claude --version`)
 - **Database credentials** for at least one supported database:
  - PostgreSQL, MySQL, SQLite, or SQL Server
  - Network access to your database (direct or via SSH)
 
-## 5-Minute Setup
+## Setup
 
 ### Step 1: Build the Server
 
 ```bash
 git clone https://github.com/AraneaDev/argos.git
-cd Argos
+cd argos
 
 # Install dependencies
 npm install

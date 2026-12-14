@@ -1,0 +1,35 @@
+:root {
+  --vp-font-family-base: system-ui, sans-serif;
+  --vp-font-family-mono: ui-monospace, "Cascadia Mono", monospace;
+  --vp-c-brand-1: #006a44;
+  --vp-c-brand-2: #00583a;
+  --vp-c-brand-3: #00774d;
+  --vp-c-brand-soft: #00774d14;
+  --vp-button-brand-bg: #08090b;
+  --vp-button-brand-text: #3bff9e;
+  --vp-button-brand-hover-bg: #242135;
+  --vp-button-brand-hover-text: #fff;
+  --vp-code-color: #5836bc;
+  --vp-c-bg: #fbfcfd;
+}
+.dark {
+  --vp-c-bg: #08090b;
+  --vp-c-bg-alt: #10151b;
+  --vp-c-bg-soft: #151c24;
+  --vp-c-text-1: #edf3f6;
+  --vp-c-text-2: #b4bec7;
+  --vp-c-divider: #33424b;
+  --vp-c-brand-1: #3bff9e;
+  --vp-c-brand-2: #7dffc0;
+  --vp-c-brand-3: #23cc81;
+  --vp-c-brand-soft: #3bff9e14;
+  --vp-button-brand-bg: #3bff9e;
+  --vp-button-brand-text: #08090b;
+  --vp-button-brand-hover-bg: #7dffc0;
+  --vp-button-brand-hover-text: #08090b;
+  --vp-code-color: #b7a7ff;
+}
+.VPNav, .VPSidebar, .VPButton, .VPHero .name { font-family: var(--vp-font-family-mono); }
+.VPHome .vp-doc { max-width: 960px; margin: 0 auto; padding: 1.5rem; }
+.vp-doc img { border-radius: 8px; margin: 1.5rem auto; }
+.vp-doc a[href]::after, .VPNav a[href]::after { display: none !important; }

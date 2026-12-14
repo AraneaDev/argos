@@ -29,7 +29,7 @@ The fastest way to get started. Registration is handled by Claude Code's own CLI
 
 ```bash
 git clone https://github.com/AraneaDev/argos.git
-cd Argos
+cd argos
 npm install && npm run build
 
 claude mcp add argos --scope user -- \
@@ -46,7 +46,7 @@ first public release — so `npm install -g argos-mcp` will not resolve.
 
 ```bash
 git clone https://github.com/AraneaDev/argos.git
-cd Argos
+cd argos
 npm install
 npm run build
 ```

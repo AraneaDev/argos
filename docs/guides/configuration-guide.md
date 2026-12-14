@@ -14,7 +14,7 @@ This comprehensive guide covers all configuration options for the Argos, from ba
 - [Configuration Examples](#configuration-examples)
 - [Configuration Validation](#configuration-validation)
 - [Environment Variables](#environment-variables)
-- [Advanced Configuration](#advanced-configuration)
+- [Advanced Configuration](#advanced-configuration-planned-features)
 
 ---
 
