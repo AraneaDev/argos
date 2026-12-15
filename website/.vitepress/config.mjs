@@ -72,6 +72,7 @@ export default defineConfig({
   rewrites: { 'README.md': 'all-pages.md' },
   appearance: 'dark',
   head: [
+    ['meta', { name: 'theme-color', content: '#08090b' }],
     ['meta', { property: 'og:image', content: card }],
     ['meta', { property: 'og:image:alt', content: cardAlt }],
     ['meta', { property: 'og:image:width', content: '1200' }],
