@@ -18,6 +18,51 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'pull_request_target' }}
 
 jobs:
+  # Only nonempty pull requests confined to the listed docs paths qualify.
+  # Both sides of a rename count. Pushes and release evidence stay unchanged.
+  docs-scope:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    outputs:
+      docs_only: ${{ steps.classify.outputs.docs_only }}
+    steps:
+      - name: Keep full checks outside pull requests
+        if: github.event_name != 'pull_request'
+        run: echo "Full checks requested."
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Check every path in the proposed merge
+        id: classify
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          paths=$(mktemp)
+          trap 'rm -f "$paths"' EXIT
+          git diff --no-ext-diff --no-textconv --name-only --no-renames -z HEAD^1 HEAD > "$paths"
+          [[ -s "$paths" ]] || exit 0
+          while IFS= read -r -d '' file; do
+            case "$file" in
+              website/.vitepress/* | website/public/* | docs/*.md | docs/images/* | README.md) ;;
+              *) exit 0 ;;
+            esac
+          done < "$paths"
+          echo "docs_only=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.classify.outputs.docs_only == 'true'
+        with:
+          node-version: '24'
+      - name: Build and verify the documentation
+        if: steps.classify.outputs.docs_only == 'true'
+        run: |
+          npm --prefix website ci --ignore-scripts
+          npm --prefix website run build
+          npm --prefix website run check --if-present
+
   check:
     name: Lint, Format & Types
     runs-on: ubuntu-latest
@@ -63,6 +108,8 @@ jobs:
         run: npm run type-check:examples
 
   test:
+    needs: docs-scope
+    if: ${{ !cancelled() }}
     name: Test (Node ${{ matrix.node-version }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -73,19 +120,28 @@ jobs:
       matrix:
         node-version: [24.x, 26.x]
     steps:
+      - name: Require a successful documentation check or classification
+        env:
+          RESULT: ${{ needs.docs-scope.result }}
+        shell: bash
+        run: test "$RESULT" = success
       - name: Checkout
+        if: needs.docs-scope.outputs.docs_only != 'true'
         uses: actions/checkout@v7
 
       - name: Setup Node.js ${{ matrix.node-version }}
+        if: needs.docs-scope.outputs.docs_only != 'true'
         uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node-version }}
           cache: npm
 
       - name: Install dependencies
+        if: needs.docs-scope.outputs.docs_only != 'true'
         run: npm ci
 
       - name: Test with coverage
+        if: needs.docs-scope.outputs.docs_only != 'true'
         run: npm run test:coverage
 
       # Self-hosted coverage badge: the percentage is published as a shields endpoint on an
@@ -93,7 +149,7 @@ jobs:
       # history. Gated to one matrix entry (the numbers do not differ by Node version) and to
       # main, because a pull request must not be able to move the badge.
       - name: Publish coverage badge
-        if: matrix.node-version == '24.x' && github.ref == 'refs/heads/main'
+        if: needs.docs-scope.outputs.docs_only != 'true' && (matrix.node-version == '24.x' && github.ref == 'refs/heads/main')
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -112,7 +168,7 @@ jobs:
             "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages
 
       - name: Upload coverage artifact
-        if: matrix.node-version == '24.x'
+        if: needs.docs-scope.outputs.docs_only != 'true' && (matrix.node-version == '24.x')
         uses: actions/upload-artifact@v7
         with:
           name: coverage-report
