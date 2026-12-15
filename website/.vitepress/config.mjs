@@ -83,6 +83,10 @@ export default defineConfig({
   ],
   markdown: { config: repositoryLinks },
   themeConfig: {
+    footer: {
+      message: 'Built by <a href="https://tim-schipper.nl/en">Tim Schipper</a> and released as open source under <a href="https://aranea.dev">aranea.dev</a>.',
+      copyright: '<a href="https://aranea.dev/tools/argos">Argos on aranea.dev</a> · Released under the MIT license.',
+    },
     logo: { src: logo, alt: '' },
     search: { provider: 'local' },
     nav: [
