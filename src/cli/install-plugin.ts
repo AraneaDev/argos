@@ -86,6 +86,12 @@ function checkReplaceable(path: string) {
   if (!stat) return;
   if (!stat.isDirectory()) throw new InstallationConflict('Expected a plugin directory.');
   for (const entry of readdirSync(path, { withFileTypes: true })) {
+    // Official plugin files never need links. Even a link pointing outside
+    // this tree may be an intermediate hop on the path to a managed home.
+    if (entry.isSymbolicLink())
+      throw new InstallationConflict(
+        'A symbolic link was found inside the plugin. Verify that no managed home depends on it and move the link outside the marketplace before installing.'
+      );
     if (
       /^(?:(?:argos|activity|cache)\.db(?:-|$)|service\.(?:lock|sock|pipe)|storage\.kdf|\.argos-)/i.test(
         entry.name

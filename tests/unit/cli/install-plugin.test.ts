@@ -205,3 +205,26 @@ test('a home reached through a link in the old plugin must remain reachable', as
   await expect(installPlugin({ ...opts, managedHome })).rejects.toThrow(/overlap/);
   expect(existsSync(join(managedHome, 'argos.db'))).toBe(true);
 });
+test('a chain of links crossing the plugin tree cannot be broken by refresh', async () => {
+  const opts = fixture();
+  const { outDir } = await installPlugin(opts);
+  const external = join(root, 'external');
+  const alias = join(root, 'alias');
+  mkdirSync(external);
+  symlinkSync(join(outDir, 'plugins', 'argos'), alias, 'junction');
+  symlinkSync(external, join(alias, 'linked'), 'junction');
+  const managedHome = join(alias, 'linked', 'data');
+  const stores = await openStores(managedHome);
+  stores.config.set('marker', 'preserved');
+  stores.close();
+  const run = jest.fn(async () => 0);
+  await expect(installPlugin({ ...opts, managedHome, run })).rejects.toThrow(/link/);
+  expect(run).not.toHaveBeenCalled();
+  expect(existsSync(join(managedHome, 'argos.db'))).toBe(true);
+  const reopened = await openStores(managedHome);
+  try {
+    expect(reopened.config.get('marker')).toBe('preserved');
+  } finally {
+    reopened.close();
+  }
+});
