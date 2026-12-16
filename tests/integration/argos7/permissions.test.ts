@@ -372,3 +372,52 @@ test('confirmed menu creates, assigns and edits reusable profiles, invalidating 
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+test('a concurrent revocation survives a later field change on a stale profile draft', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'argos-permission-race-'));
+  const runtime = await openRuntime(home);
+  const service = createDiagnostics(runtime);
+  function client() {
+    const signal = new AbortController().signal;
+    const controller = managementController(runtime, service, signal);
+    let menu: Menu;
+    const key = (label: string) => menu.items.find((item) => item.label.startsWith(label))!.key;
+    return {
+      async open() {
+        menu = (await controller.read('menu', 'policies', signal)) as Menu;
+      },
+      async choose(label: string, value?: string) {
+        const input = value === undefined ? { key: key(label) } : { key: key(label), value };
+        menu = (await controller.read('choose', input, signal)) as Menu;
+      },
+      async save() {
+        const plan = controller.prepare('apply', { key: key('Save profile') });
+        menu = (await plan.run(signal, {})) as Menu;
+      },
+    };
+  }
+  try {
+    const first = client(),
+      revoker = client();
+    await first.open();
+    await first.choose('New profile from Read-only', 'Shared');
+    await first.save();
+    const [keyName] = runtime.stores.config.entries('policy:')[0];
+    await revoker.open();
+    await revoker.choose('Shared');
+    await revoker.choose('read ·');
+    await revoker.choose('Deny');
+    // A concurrent save can land between choosing a profile and displaying that page.
+    await Promise.all([first.choose('Shared'), revoker.save()]);
+    const revoked = loadProfile(runtime.stores.config, keyName.slice(7));
+    expect(revoked.rules.read).toBe('deny');
+    await first.choose('Name', 'Renamed');
+    await expect(first.save()).rejects.toMatchObject({ code: 'stale' });
+    expect(loadProfile(runtime.stores.config, revoked.id)).toEqual(revoked);
+    expect(service.connections.revision()).toBe(revoked.revision);
+  } finally {
+    await service.close();
+    runtime.close();
+    rmSync(home, { recursive: true, force: true });
+  }
+});

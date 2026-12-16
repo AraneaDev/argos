@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Runtime } from '../migration/recovery.js';
+import { RequestError } from '../service/protocol.js';
 import type { createDiagnostics } from '../management/diagnostics.js';
 import { checkText } from '../management/connections.js';
 import { apply, back, field, link, type Control, type Page } from '../management/pages.js';
@@ -93,10 +94,15 @@ export function policyPages(
             const normalized = (value: string) => value.normalize('NFKC').toLowerCase().trim();
             const ids = affected.map((row) => row.id);
             stores.transaction(() => {
+              // The page can refresh while a draft still carries older rules.
+              const profiles = catalog();
+              const stored = profiles.find((p) => p.id === id);
               if (
                 connections.revision() !== revision ||
-                catalog().some((p) => p.id !== id && normalized(p.name) === normalized(name))
+                (stored?.revision ?? 0) !== profile.revision
               )
+                throw new RequestError('stale');
+              if (profiles.some((p) => p.id !== id && normalized(p.name) === normalized(name)))
                 throw Error('Review profile again');
               const next = revision + 1;
               stores.config.set('policy:' + id, { ...profile, revision: next });
