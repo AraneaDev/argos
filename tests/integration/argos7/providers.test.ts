@@ -1,3 +1,5 @@
+import { createServer, type Socket } from 'node:net';
+import { once } from 'node:events';
 import { AzureCliProfileCredential } from '../../../src/database/azure-credential.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
@@ -6,6 +8,7 @@ import { join } from 'node:path';
 import { openStores, type Stores } from '../../../src/storage/stores.js';
 import { createProviders, stagedRef } from '../../../src/credentials/providers.js';
 
+jest.unmock('ssh2');
 let home: string;
 let stores: Stores;
 const key = randomBytes(32);
@@ -132,3 +135,35 @@ test('Azure tokens are requested on use from the selected profile without cachin
     token.mockRestore();
   }
 });
+
+test('timeout closes the connection to a silent SSH agent', async () => {
+  const path =
+    process.platform === 'win32'
+      ? String.raw`\\.\pipe\argos-${randomUUID()}`
+      : join(home, 'agent.sock');
+  let peer: Socket | undefined;
+  let received = false;
+  const server = createServer((socket) => {
+    peer = socket;
+    socket.on('data', () => {
+      received = true;
+    });
+  });
+  server.listen(path);
+  await once(server, 'listening');
+  try {
+    const providers = createProviders(stores.config, {
+      env: { SSH_AUTH_SOCK: path },
+      lookup: () => ({ provider: 'ssh-agent' }),
+    });
+    await expect(providers.resolveSecret({ provider: 'ssh-agent', id: 'silent' })).rejects.toThrow(
+      'unavailable'
+    );
+    expect(received).toBe(true);
+    if (!peer!.destroyed) await once(peer!, 'close', { signal: AbortSignal.timeout(1000) });
+    expect(peer!.destroyed).toBe(true);
+  } finally {
+    peer?.destroy();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+}, 12000);

@@ -1,3 +1,4 @@
+import type { Duplex } from 'node:stream';
 import { accessSync, constants, statSync } from 'node:fs';
 import { delimiter, join, isAbsolute } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -65,17 +66,37 @@ function hasAzureCli(env: NodeJS.ProcessEnv) {
 
 async function sshAgent(socket: string | undefined) {
   if (!socket) throw new Error('SSH agent unavailable');
-  const { createAgent } = await import('ssh2');
+  const { createAgent, AgentProtocol } = await import('ssh2');
   const agent = createAgent(socket);
-  await new Promise<void>((resolve, reject) => {
-    const timeout = setTimeout(() => reject(new Error('SSH agent unavailable')), 5000);
-    timeout.unref();
-    agent.getIdentities((error, keys) => {
-      clearTimeout(timeout);
-      if (error || !keys?.length) reject(new Error('SSH agent unavailable'));
-      else resolve();
+  // Retain the transport so a silent agent cannot outlive this request.
+  let stream: Duplex | undefined;
+  const protocol = new AgentProtocol(true);
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const fail = () => reject(new Error('SSH agent unavailable'));
+      const timeout = setTimeout(fail, 5000);
+      timeout.unref();
+      protocol.once('close', () => clearTimeout(timeout));
+      protocol.on('error', fail);
+      if (!agent.getStream) return fail();
+      agent.getStream((error, transport) => {
+        if (error || !transport || protocol.destroyed) {
+          transport?.destroy();
+          return fail();
+        }
+        stream = transport;
+        transport.on('error', fail).once('close', fail).once('end', fail);
+        protocol.pipe(transport).pipe(protocol);
+        protocol.getIdentities((failure, keys) => {
+          if (failure || !keys?.length) fail();
+          else resolve();
+        });
+      });
     });
-  });
+  } finally {
+    stream?.destroy();
+    protocol.destroy();
+  }
   // ssh2 signs via this socket. No private key leaves the agent.
   return Buffer.from(socket);
 }
