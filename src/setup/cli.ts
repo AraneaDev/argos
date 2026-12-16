@@ -32,7 +32,8 @@ export async function startSetup(args: string[], setup = true) {
         process.stderr.write(
           'Setup requires an empty private home. Leave this directory untouched and keep clients closed. ' +
             'If unsure, use a fresh home with argos setup --encrypt --managed-home /absolute/new/private/home. ' +
-            'Resume with argos setup in this home only if it is already encrypted or its original storage.kdf contains exactly pending.\n'
+            'Resume only if this home is already encrypted or its original storage.kdf contains exactly pending. ' +
+            'When resuming with argos setup, repeat the same --managed-home path if you selected a custom home.\n'
         );
         process.exitCode = 1;
         return;

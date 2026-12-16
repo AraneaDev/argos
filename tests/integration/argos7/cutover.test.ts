@@ -144,6 +144,7 @@ test('encryption setup failure preserves the owner and directs users to a fresh 
     expect(result.stderr).toContain(
       'argos setup --encrypt --managed-home /absolute/new/private/home'
     );
+    expect(result.stderr).toContain('repeat the same --managed-home path');
     expect(result.stderr).not.toMatch(/omit --encrypt/i);
     expect(readdirSync(home)).toEqual(before);
     const contender = new DatabaseSync(lock);
@@ -155,6 +156,37 @@ test('encryption setup failure preserves the owner and directs users to a fresh 
   } finally {
     owner.close();
   }
+});
+
+test('an owner racing encryption setup keeps its lock and sees recovery', () => {
+  const result = run(
+    '--input-type=module',
+    '-e',
+    `import fs from 'node:fs';
+     import {syncBuiltinESMExports} from 'node:module';
+     import {DatabaseSync} from 'node:sqlite';
+     import {basename} from 'node:path';
+     import assert from 'node:assert/strict';
+     const write = fs.writeFileSync;
+     let owner;
+     fs.writeFileSync = (file, ...args) => {
+       if (basename(file) === 'service.lock') {
+         owner = new DatabaseSync(file);
+         owner.exec('BEGIN IMMEDIATE');
+       }
+       write(file, ...args);
+     };
+     syncBuiltinESMExports();
+     const {reserveEncryption, storageMode} = await import('${pathToFileURL(resolve('src/storage/bootstrap.ts')).href}');
+     await assert.rejects(reserveEncryption(process.argv[1]), {code: 'EEXIST'});
+     assert.equal(storageMode(process.argv[1]), 'recovery');
+     owner.exec('COMMIT');
+     owner.close();`,
+    home
+  );
+  expect(result.exitCode).toBe(0);
+  expect(existsSync(join(home, 'storage.kdf'))).toBe(false);
+  expect(existsSync(join(home, 'argos.db'))).toBe(false);
 });
 
 test.each([
