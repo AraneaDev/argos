@@ -1,6 +1,14 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { getCiphers } from 'node:crypto';
-import { closeSync, lstatSync, openSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
+import {
+  rmdirSync,
+  closeSync,
+  lstatSync,
+  openSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { ensurePrivateHome } from '../service/endpoint.js';
@@ -26,8 +34,9 @@ export interface Stores {
   close(): void;
 }
 
-function prepareFiles(home: string, existingOnly: boolean) {
-  const paths = ['argos.db', 'activity.db', 'cache.db'].map((name) => join(home, name));
+const filenames = ['argos.db', 'activity.db', 'cache.db'];
+function inspectFiles(home: string) {
+  const paths = filenames.map((name) => join(home, name));
   let count = 0;
   let sidecar = false;
   for (const path of paths) {
@@ -47,11 +56,47 @@ function prepareFiles(home: string, existingOnly: boolean) {
       }
     }
   }
-  if (count !== 3) {
+  return { paths, count, sidecar };
+}
+
+// Only a committed generation is eligible for publication. A crash before
+// the directory rename can leave an unused private temp directory, but no
+// partially initialized live database. The service owns startup exclusively.
+function prepareFiles(home: string, input: Uint8Array | undefined, existingOnly: boolean) {
+  const { paths, count, sidecar } = inspectFiles(home);
+  const pending = join(home, '.argos-initializing');
+  const publishing = lstatSync(pending, { throwIfNoEntry: false });
+  if (!publishing) {
+    if (count === 3) return paths;
     if (count || existingOnly || sidecar) throw new Error(locked);
-    for (const path of paths) closeSync(openSync(path, 'wx', 0o600));
+    const temp = mkdtempSync(join(home, '.argos-create-'));
+    try {
+      const freshPaths = filenames.map((name) => join(temp, name));
+      for (const path of freshPaths) closeSync(openSync(path, 'wx', 0o600));
+      openPaths(temp, freshPaths, true, input).close();
+      renameSync(temp, pending);
+    } catch (error) {
+      rmSync(temp, { recursive: true, force: true });
+      throw error;
+    }
   }
-  return { paths, fresh: !count };
+  if (existingOnly || sidecar) throw new Error(locked);
+  const staged = inspectFiles(ensurePrivateHome(pending));
+  if (staged.sidecar || staged.count + count !== 3) throw new Error(locked);
+  const sources = paths.map((path, i) => {
+    const live = lstatSync(path, { throwIfNoEntry: false });
+    const candidate = staged.paths[i];
+    if (!!live === !!lstatSync(candidate, { throwIfNoEntry: false })) throw new Error(locked);
+    return live ? path : candidate;
+  });
+  // Authenticate the same generation across both directories before moving
+  // any files. Never fill gaps in an unrelated or previously used store.
+  openPaths(home, sources, false, input).close();
+  sources.forEach((source, i) => {
+    if (source !== paths[i]) renameSync(source, paths[i]);
+  });
+  rmdirSync(pending);
+  return paths;
 }
 
 function connect(directory: string, input?: Uint8Array, existingOnly = false) {
@@ -59,7 +104,10 @@ function connect(directory: string, input?: Uint8Array, existingOnly = false) {
   if (input && !getCiphers().includes('aes-256-gcm'))
     throw new Error('Storage locked. Restore on a runtime with AES-256-GCM support.');
   const home = ensurePrivateHome(directory);
-  const { paths, fresh } = prepareFiles(home, existingOnly);
+  return openPaths(home, prepareFiles(home, input, existingOnly), false, input);
+}
+
+function openPaths(home: string, paths: string[], fresh: boolean, input?: Uint8Array) {
   const db = new DatabaseSync(paths[0]);
   const key = input && Buffer.from(input);
   const codecs: ReturnType<typeof codec>[] = [];

@@ -116,3 +116,36 @@ test('plain stores require explicit conversion', async () => {
   stores = await openStores(destination, key);
   expect(stores.config.get('a')).toBe(1);
 });
+
+test('retry after second file creation fails on initial open', async () => {
+  const fs = require('node:fs') as typeof import('node:fs');
+  const open = fs.openSync;
+  const fault = jest.spyOn(fs, 'openSync').mockImplementation((path, flags, mode) => {
+    if (String(path).endsWith('activity.db') && flags === 'wx') throw new Error('disk full');
+    return open(path, flags, mode);
+  });
+  try {
+    await expect(openStores(home, key)).rejects.toThrow('disk full');
+  } finally {
+    fault.mockRestore();
+  }
+  stores = await openStores(home, key);
+  expect(stores.config.entries()).toEqual([]);
+});
+
+test('retry interrupted publication only with originating key', async () => {
+  const fs = require('node:fs') as typeof import('node:fs');
+  const rename = fs.renameSync;
+  const fault = jest.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+    if (String(to) === join(home, 'activity.db')) throw new Error('interrupted');
+    rename(from, to);
+  });
+  try {
+    await expect(openStores(home, key)).rejects.toThrow('interrupted');
+  } finally {
+    fault.mockRestore();
+  }
+  await expect(openStores(home)).rejects.toThrow('locked');
+  stores = await openStores(home, key);
+  expect(readdirSync(home).sort()).toEqual(['activity.db', 'argos.db', 'cache.db']);
+});
