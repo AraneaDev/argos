@@ -1,0 +1,158 @@
+import { execFile, execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { promisify } from 'node:util';
+import {
+  readFileSync,
+  writeFileSync,
+  renameSync,
+  lstatSync,
+  mkdirSync,
+  realpathSync,
+  unlinkSync,
+} from 'node:fs';
+import { createConnection, type Socket } from 'node:net';
+import { join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+const windows = process.platform === 'win32';
+
+// Node's pipe flags cannot express an owner-only DACL. Use Windows PowerShell
+// and fail closed if the owner or effective allow list cannot be verified.
+function checkWindowsAccess(path: string, action: 'home' | 'bind' | 'connect') {
+  const shell = join(
+    process.env.SystemRoot!,
+    'System32',
+    'WindowsPowerShell',
+    'v1.0',
+    'powershell.exe'
+  );
+  const args = [
+    '-NoProfile',
+    '-NonInteractive',
+    '-Command',
+    `
+ $ErrorActionPreference = 'Stop'
+ $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
+ if ($env:ARGOS_CHECK -eq 'home') {
+   $acl = Get-Acl -LiteralPath $env:ARGOS_PATH
+ } else {
+   $rights = [IO.Pipes.PipeAccessRights]::ReadPermissions
+   if ($env:ARGOS_CHECK -eq 'bind') { $rights = $rights -bor [IO.Pipes.PipeAccessRights]::ChangePermissions }
+   $pipe = [IO.Pipes.NamedPipeClientStream]::new('.', $env:ARGOS_PATH, $rights, [IO.Pipes.PipeOptions]::None, [Security.Principal.TokenImpersonationLevel]::Identification, [IO.HandleInheritability]::None)
+   $pipe.Connect(1500)
+   $acl = $pipe.GetAccessControl()
+ }
+ if (!$acl.GetOwner([Security.Principal.SecurityIdentifier]).Equals($sid)) { throw 'Wrong owner' }
+ if ($env:ARGOS_CHECK -eq 'bind') {
+   $acl = [IO.Pipes.PipeSecurity]::new()
+   $acl.SetAccessRuleProtection($true,$false)
+   $acl.AddAccessRule([IO.Pipes.PipeAccessRule]::new($sid,[IO.Pipes.PipeAccessRights]::FullControl,'Allow'))
+   $pipe.SetAccessControl($acl)
+   $acl = $pipe.GetAccessControl()
+ }
+ foreach ($rule in $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])) {
+   if ($rule.AccessControlType -eq 'Allow' -and !$rule.IdentityReference.Equals($sid) -and $rule.IdentityReference.Value -notin @('S-1-5-18','S-1-5-32-544')) {throw 'Expected private access'}
+ }
+ `,
+  ];
+  const options = {
+    env: { ...process.env, ARGOS_PATH: path, ARGOS_CHECK: action },
+
+    timeout: 5000,
+    windowsHide: true,
+  };
+  if (action === 'bind') return promisify(execFile)(shell, args, options);
+  execFileSync(shell, args, options);
+  return;
+}
+
+/** Create or validate a private storage directory, rejecting links and shared homes. */
+export function ensurePrivateHome(home: string): string {
+  const path = resolve(home);
+  mkdirSync(path, { recursive: true, mode: 0o700 });
+  const stat = lstatSync(path);
+  if (!stat.isDirectory()) throw new Error('Expected private directory');
+  if (windows) checkWindowsAccess(path, 'home');
+  else if (stat.uid !== process.getuid!() || stat.mode & 0o077)
+    throw new Error('Expected private directory with current owner');
+  return realpathSync(path);
+}
+
+/** Resolve one endpoint for each private home. */
+export function endpoint(home: string) {
+  if (windows) {
+    const file = join(home, 'service.pipe');
+    if (!lstatSync(file, { throwIfNoEntry: false })) return '';
+    const name = readFileSync(file, 'utf8');
+    if (!/^argos-[a-f0-9-]{36}$/.test(name)) throw new Error('Unsafe pipe name');
+    return pipePrefix + name;
+  }
+  const path = join(home, 'service.sock');
+  if (Buffer.byteLength(path) > 103) throw new Error('Argos service socket path too long');
+  return path;
+}
+
+function checkSocket(path: string) {
+  const stat = lstatSync(path, { throwIfNoEntry: false });
+  if (stat && (!stat.isSocket() || stat.uid !== process.getuid!() || stat.mode & 0o077))
+    throw new Error('Unsafe service socket or wrong owner');
+  return stat;
+}
+
+const pipePrefix = '\\\\.\\pipe\\';
+
+/** Avoid publishing the Windows listener until the DACL has been applied. */
+export function bindPath(home: string) {
+  return windows ? pipePrefix + 'argos-' + randomUUID() : endpoint(home);
+}
+
+/** Refuse connections while administrative access to the pipe is being restricted. */
+export async function publish(home: string, path: string) {
+  if (!windows) return;
+  const name = path.slice(pipePrefix.length);
+  await checkWindowsAccess(name, 'bind');
+  const file = join(home, 'service.pipe');
+  writeFileSync(file + '.new', name);
+  renameSync(file + '.new', file);
+}
+
+/** Only an absent or explicitly refused endpoint is eligible for recovery. */
+export async function dial(path: string): Promise<Socket | undefined> {
+  if (!path || (!windows && !checkSocket(path))) return;
+  return new Promise((resolve, reject) => {
+    const socket = createConnection(path);
+    socket.setTimeout(3000, () => socket.destroy(new Error('Service connection timed out')));
+    socket.once('error', (error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT' || error.code === 'ECONNREFUSED') resolve(undefined);
+      else reject(error);
+    });
+    socket.once('connect', () => {
+      socket.setTimeout(0);
+      try {
+        if (windows) checkWindowsAccess(path.slice(pipePrefix.length), 'connect');
+        resolve(socket);
+      } catch (error) {
+        socket.destroy();
+        reject(error);
+      }
+    });
+  });
+}
+
+/** Hold the OS-backed SQLite lock until the listener and every request have drained. */
+export async function claim(home: string, path: string) {
+  const lock = new DatabaseSync(join(home, 'service.lock'));
+  try {
+    lock.exec('BEGIN EXCLUSIVE');
+    const existing = await dial(path);
+    if (existing) {
+      existing.destroy();
+      throw new Error('Already running');
+    }
+    if (!windows && checkSocket(path)) unlinkSync(path);
+    return lock;
+  } catch (error) {
+    lock.close();
+    throw error;
+  }
+}
