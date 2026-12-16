@@ -163,9 +163,12 @@ const structures: Record<Adapter, string> = {
  FROM base t JOIN pragma_index_list(t.name,'main') i JOIN pragma_index_xinfo(i.name,'main') c
  WHERE i.origin!='pk' AND i.partial=0 AND c."key"=1
  UNION ALL
- SELECT 'main',t.name,'foreign',CAST(f.id AS TEXT),f.seq,f."from",'main',f."table",
- COALESCE(f."to",(SELECT c.name FROM pragma_table_xinfo(f."table",'main') c WHERE c.pk=f.seq+1))
+ SELECT 'main',t.name,'foreign',CAST(f.id AS TEXT),f.seq,c.name,'main',p.name,d.name
  FROM base t JOIN pragma_foreign_key_list(t.name,'main') f
+ LEFT JOIN pragma_table_xinfo(t.name,'main') c ON c.name=f."from" COLLATE NOCASE
+ LEFT JOIN base p ON p.name=f."table" COLLATE NOCASE
+ LEFT JOIN pragma_table_xinfo(p.name,'main') d
+   ON d.name=f."to" COLLATE NOCASE OR (f."to" IS NULL AND d.pk=f.seq+1)
  ORDER BY pos LIMIT 20001`,
   postgresql: `SELECT n.nspname AS ns,t.relname AS rel,
  CASE WHEN i.indisprimary THEN 'primary' WHEN i.indisunique THEN 'unique' ELSE 'index' END AS kind,

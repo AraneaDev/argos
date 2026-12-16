@@ -413,3 +413,52 @@ test.each(['postgresql', 'mssql'] as const)(
     expect(schema.indexes[0]).toMatchObject({ columns: ['id'], included: ['other'] });
   }
 );
+
+test('SQLite mixed-case references use catalog spelling in MCP and search, preserving target exclusions', async () => {
+  db.exec(`CREATE TABLE Links (
+    UserId INTEGER, Fallback INTEGER REFERENCES USERS, Protected INTEGER REFERENCES Private_Records(ID),
+    Other INTEGER, FOREIGN KEY (userid) REFERENCES Users(ID),
+    FOREIGN KEY (USERID, OTHER) REFERENCES USERS(Id, Hidden)
+  )`);
+  const result = await service.tool(session, 'sql_get_schema', { database: id, table: 'Links' });
+  expect(result.isError).toBe(false);
+  const links = JSON.parse(result.content[0].text).relationships;
+  expect(links).toHaveLength(2);
+  for (const column of ['UserId', 'Fallback']) {
+    expect(links).toContainEqual({
+      schema: 'main',
+      table: 'Links',
+      columns: [column],
+      references: { schema: 'main', table: 'users', columns: ['id'] },
+    });
+  }
+  const controller = managementController(runtime, service, session.signal);
+  const read = (operation: string, input: unknown) =>
+    controller.read(operation, input, session.signal) as Promise<Menu>;
+  const choose = (page: Menu, label: string, value?: string) =>
+    read('choose', {
+      key: page.items.find((i) => i.label.startsWith(label))!.key,
+      ...(value === undefined ? {} : { value }),
+    });
+  const page = await choose(await choose(await read('menu', 'schema'), 'Sample'), 'Offline');
+  const search = await choose(page, 'Search', 'foreign key');
+  expect(search.items.map((i) => i.label)).toContain(
+    'foreign key · main.Links (UserId) → main.users (id)'
+  );
+  expect(JSON.stringify([search, result, runtime.stores.cache.entries()])).not.toMatch(
+    /hidden|private_records/i
+  );
+});
+
+test('SQLite mixed-case references keep distinct non-ASCII identifiers separate', async () => {
+  permissions(2, 'allow', false);
+  db.exec(`CREATE TABLE "Åbc"("Éd" INTEGER PRIMARY KEY);
+    CREATE TABLE "åbc"("éd" INTEGER PRIMARY KEY);
+    CREATE TABLE link_unicode(v INTEGER REFERENCES "ÅBC"("ÉD"))`);
+  const view = await service.visibleSchema(id, false);
+  expect(view.relationships.find((r) => r.table === 'link_unicode')?.references).toEqual({
+    schema: 'main',
+    table: 'Åbc',
+    columns: ['Éd'],
+  });
+});
