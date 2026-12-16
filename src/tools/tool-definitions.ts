@@ -332,12 +332,12 @@ export function managedTools() {
     tool('sql_list_databases', 'List enabled databases visible to this client.', schema({})),
     tool(
       'sql_get_schema',
-      'Inspect permitted tables and columns.',
+      'Inspect permitted tables, columns, indexes, keys and relationships. Check stale and refreshedAt before use.',
       schema({ database, table: { type: 'string' } }, ['database'])
     ),
     tool(
       'sql_refresh_schema',
-      'Read the current permitted schema from the database.',
+      'Refresh the permitted schema. A failed refresh may return a stale snapshot.',
       schema({ database }, ['database'])
     ),
     tool('sql_test_connection', 'Test an enabled connection.', schema({ database }, ['database'])),

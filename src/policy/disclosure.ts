@@ -388,6 +388,11 @@ export function createDisclosure(store: Store, connections: Connections) {
   }
   return {
     protectResult,
+    columnAction(id: string, revision: number) {
+      const row = current(id, revision);
+      const match = matcher(loadRedaction(store, row.redactionId), legacyManager(row));
+      return (column: string) => match(column)?.action;
+    },
     approval,
     prepareInput,
     preview(profile: RedactionProfile, rows: unknown[]) {

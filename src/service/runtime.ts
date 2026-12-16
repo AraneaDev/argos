@@ -1,3 +1,4 @@
+import { createSchemaCache } from '../schema/explorer.js';
 import { createRecording } from '../activity/recording.js';
 import { getLogger } from '../utils/logger.js';
 import { createApprovals } from '../policy/approvals.js';
@@ -72,6 +73,7 @@ export function createManagedRuntime(
   let closed = false;
   const connections = createConnections(runtime, { invalidate, test });
   const disclosure = createDisclosure(runtime.stores.config, connections);
+  const schemas = createSchemaCache(runtime.stores, connections, disclosure);
   const recording = createRecording(runtime.stores, connections, disclosure, invalidate);
   const approvals = createApprovals(runtime.stores.config, connections, disclosure);
   const references = createReferences(runtime, connections, invalidate);
@@ -81,6 +83,7 @@ export function createManagedRuntime(
     recording.clear(ids);
     onInvalidate?.(ids);
     for (const id of ids) {
+      schemas.invalidate(id);
       const old = active.get(id);
       if (!old) continue;
       active.delete(id);
@@ -157,6 +160,7 @@ export function createManagedRuntime(
     references,
     disclosure,
     recording,
+    schemas,
     retention: recording.retention,
     approvals,
     watch,

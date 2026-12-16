@@ -29,8 +29,8 @@ async function start(home: string) {
       if (access) securityEvent(runtime.stores.config, access.session, access.action, 'authorized');
       const encrypted = !!access;
       const diagnostics = createDiagnostics(runtime);
-      const management = createManagement(runtime, (lifetime) =>
-        managementController(runtime, diagnostics, lifetime, encrypted)
+      const management = createManagement(runtime, (lifetime, sessionId) =>
+        managementController(runtime, diagnostics, lifetime, encrypted, sessionId)
       );
       closeRuntime = async () => {
         management.close();

@@ -1,3 +1,4 @@
+import { schemaPages } from '../ui/schema.js';
 import { randomUUID } from 'node:crypto';
 import type { Runtime } from '../migration/recovery.js';
 import type { Controller } from '../policy/session.js';
@@ -39,13 +40,15 @@ export function managementController(
   runtime: Runtime,
   service: ReturnType<typeof createDiagnostics>,
   lifetime: AbortSignal,
-  encrypted = false
+  encrypted = false,
+  session: string = randomUUID()
 ): Controller {
   const { connections, references } = service;
   service.disclosure.attach(lifetime);
   const reviewer = service.approvals.reviewer(lifetime);
   const recordings = recordingControls(service, home);
   const activity = activityPages(service, home, recordings);
+  const schema = schemaPages(service, session, home);
   const audit = auditPages(runtime.stores.config, service.retention, home);
   const redactions = redactionPages(runtime, service, home);
   const policies = policyPages(runtime, service, home);
@@ -64,6 +67,7 @@ export function managementController(
     'abort',
     () => {
       current.clear();
+      schema.cancel();
       files.cancel();
       credentials.cancel();
       form.discard();
@@ -138,6 +142,7 @@ export function managementController(
         link('Recording · ' + recordings.label(null), recordings.index),
         link('Activity', () => activity.page()),
         link('Security audit', () => audit()),
+        link('Schema explorer', () => schema.index()),
       ],
     };
   }
@@ -390,6 +395,7 @@ export function managementController(
       return editor();
     }
     if (id) return details(id, kind);
+    if (kind === 'schema') return schema.index();
     if (kind === 'activity') return activity.page();
     if (kind === 'audit') return audit();
     if (kind === 'recording') return recordings.index();
@@ -421,6 +427,7 @@ export function managementController(
       }
       guard?.(signal);
       if (operation === 'menu') {
+        schema.cancel();
         current = new Map();
         const page = await start(input);
         signal.throwIfAborted();

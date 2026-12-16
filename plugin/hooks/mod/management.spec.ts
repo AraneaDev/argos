@@ -88,7 +88,7 @@ it.each(['edit', 'duplicate'])('offers only common fields for %s until the adapt
   expect(port.runs[0]?.argv.at(-1)).toBe(kind + ':abc:4')
 })
 
-it.each(['queries', 'editor', 'pins', 'results', 'activity', 'audit'] as const)('opens %s inside a private local terminal without taking any data back', async screen => {
+it.each(['queries', 'editor', 'pins', 'results', 'schema', 'activity', 'audit'] as const)('opens %s inside a private local terminal without taking any data back', async screen => {
   const port = fakePort({
     files: { [ENV_PATH]: JSON.stringify({ node: '/node', cli: '/cli', home: '/private' }) },
     run: () => ({ exitCode: 0, stdout: 'private-value' }),

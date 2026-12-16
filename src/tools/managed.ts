@@ -78,11 +78,17 @@ async function deliver(session: Session, run: () => Promise<unknown>) {
     const result = await run();
     session.signal.throwIfAborted();
     const reply = response(JSON.stringify(result));
-    if (Buffer.byteLength(JSON.stringify(reply)) > 1000000)
+    if (Buffer.byteLength(JSON.stringify(reply)) > 1000000) {
+      if (result && typeof result === 'object' && 'tables' in result)
+        return response(
+          'Schema too large. Request one table with sql_get_schema or open the schema explorer.',
+          true
+        );
       return response(
         'Result too large. Outcome unknown. Do not retry writes automatically.',
         true
       );
+    }
     return reply;
   } catch (error) {
     return response(
@@ -132,6 +138,7 @@ export function managedDispatcher(
       const request = execution.prepare(matches[0].id, q);
       const result = await execution.execute(request, session.signal, session.disconnected);
       execution.current(request, session.signal);
+      if ('tables' in result) session.guardResponse?.(execution.schemaGuard(result));
       return result;
     });
   }

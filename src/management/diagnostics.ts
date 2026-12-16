@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import type { SchemaView } from '../schema/explorer.js';
 import { createExecution } from '../service/execute.js';
 import { managedDispatcher } from '../tools/managed.js';
 import { lookup } from 'node:dns/promises';
@@ -193,6 +195,27 @@ export function createDiagnostics(runtime: Runtime) {
     ...service,
     execution,
     ...managedDispatcher(service.connections, execution),
+    async visibleSchema(
+      id: string,
+      refresh: boolean,
+      context: { offline?: boolean; session?: string; signal?: AbortSignal } = {}
+    ): Promise<SchemaView> {
+      const signal = context.signal ?? new AbortController().signal;
+      const request = execution.prepare(id, {
+        session: context.session ?? randomUUID(),
+        client: 'Schema explorer',
+        path: 'discovery',
+        statements: [],
+        options: {
+          operation: refresh ? 'sql_refresh_schema' : 'sql_get_schema',
+          offline: context.offline === true,
+        },
+      });
+      const result = await execution.execute(request, signal);
+      execution.current(request, signal);
+      if (!('tables' in result)) throw Error('Unavailable');
+      return result;
+    },
     async diagnose(id: string): Promise<CheckResult[]> {
       return (await run(service.connections.get(id))).checks;
     },
@@ -204,6 +227,7 @@ export function createDiagnostics(runtime: Runtime) {
     clearCache(id: string) {
       service.connections.get(id);
       execution.clear(id);
+      service.schemas.invalidate(id);
       runtime.stores.transaction(() => {
         const cache = runtime.stores.cache;
         for (const [key] of cache.entries('connection:' + id + ':')) cache.delete(key);

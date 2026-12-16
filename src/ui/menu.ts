@@ -95,6 +95,7 @@ export const sections = {
   recording: 'Recording',
   activity: 'Activity',
   audit: 'Security audit',
+  schema: 'Schema explorer',
 };
 export const ordinaryFields = ['name', 'file', 'host', 'port', 'database', 'username'] as const;
 export type OrdinaryDraft = Partial<Record<(typeof ordinaryFields)[number], string>>;

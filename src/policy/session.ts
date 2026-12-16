@@ -89,7 +89,7 @@ function settings(input: unknown): Settings {
 /** One owner per service, one interactive state per transport lifetime. */
 export function createManagement(
   runtime: Runtime,
-  factory?: (signal: AbortSignal) => Controller,
+  factory?: (signal: AbortSignal, sessionId: string) => Controller,
   now = () => performance.now()
 ) {
   const { config } = runtime.stores;
@@ -270,7 +270,7 @@ export function createManagement(
         for (const other of states.values()) if (other !== state) revoke(other);
       }
       if (action === 'setup' || action === 'login') {
-        state.controller = factory?.(state.lifetime.signal) ?? {
+        state.controller = factory?.(state.lifetime.signal, session.id) ?? {
           read() {
             throw Error('Unavailable');
           },

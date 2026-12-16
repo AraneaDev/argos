@@ -27,7 +27,7 @@ export function queryTab(screen: string): screen is QueryTab {
 }
 /** Destinations that hand off to a private management terminal. */
 export function privateTab(screen: string) {
-  return queryTab(screen) || screen === 'activity' || screen === 'audit';
+  return queryTab(screen) || screen === 'schema' || screen === 'activity' || screen === 'audit';
 }
 export type Screen = keyof typeof tabs;
 export const screens = Object.keys(tabs) as Screen[];

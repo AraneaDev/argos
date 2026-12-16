@@ -1,3 +1,4 @@
+import type { SchemaView } from '../schema/explorer.js';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { ProjectedCache } from '../classes/QueryCache.js';
@@ -12,12 +13,12 @@ import {
   type QueryInput,
   type QueryRequest,
 } from '../policy/evaluate.js';
-import { filterObjects, hasRestrictions, tokenize, type TableMetadata } from '../policy/objects.js';
+import { hasRestrictions, tokenize } from '../policy/objects.js';
 import type { Store } from '../storage/stores.js';
 import { AuditUnavailable, writeSecurityEvent } from '../utils/audit-logger.js';
 import { closeBy, closeDeadline } from '../utils/close-deadline.js';
 import { publicDriverError } from '../utils/error-handler.js';
-import { catalog, type RunQuery } from './catalog.js';
+import { catalog, inspectStructure, type RunQuery } from './catalog.js';
 import type { createManagedRuntime } from './runtime.js';
 
 export interface ReadResult extends Projection {
@@ -31,7 +32,7 @@ export type PublicResult =
   | ReadResult
   | { results: ReadResult[] }
   | { rowCount: number; elapsedMs: number; truncated: boolean; recommendations: string[] }
-  | { tables: TableMetadata[] }
+  | SchemaView
   | { checks: CheckResult[] }
   | Metrics;
 type Service = ReturnType<typeof createManagedRuntime>;
@@ -150,7 +151,7 @@ export function createExecution(
     if (!isDeepStrictEqual(request, canonical)) refuse();
     request = canonical;
     const { target, profile, path, statements, options } = request;
-    const { id, revision, adapter, extension } = target;
+    const { id, revision, extension } = target;
     const auditId = randomUUID();
     let dispatched = false;
     const origin = disconnected ? AbortSignal.any([signal, disconnected]) : signal;
@@ -311,16 +312,11 @@ export function createExecution(
               return { checks: await diagnose(current(q, live), live) };
             case 'sql_get_schema':
             case 'sql_refresh_schema':
-              return connected(check, async (run) => {
-                const metadata = await catalog(target, run);
-                const tables = filterObjects(profile.objects, adapter, metadata.tables).filter(
-                  (t) =>
-                    !options.table ||
-                    options.table === t.name ||
-                    options.table === t.schema + '.' + t.name
-                );
-                return { tables };
-              });
+              return service.schemas.inspect(
+                q,
+                () => connected(check, (run) => inspectStructure(target, run)),
+                check
+              );
             default:
               return refuse();
           }
@@ -445,5 +441,11 @@ export function createExecution(
       );
     }
   }
-  return { prepare, execute, current, clear: (id: string) => active.get(id)?.cache.clear() };
+  return {
+    prepare,
+    execute,
+    current,
+    schemaGuard: service.schemas.guard,
+    clear: (id: string) => active.get(id)?.cache.clear(),
+  };
 }
