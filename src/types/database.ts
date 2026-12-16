@@ -86,6 +86,8 @@ export interface DatabaseConfig {
   ssh_host?: string;
   ssh_port?: number;
   ssh_username?: string;
+  /** Service-resolved agent socket. Never persisted. */
+  ssh_agent?: string;
   ssh_password?: string;
   ssh_private_key?: string;
   ssh_passphrase?: string;

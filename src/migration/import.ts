@@ -21,7 +21,12 @@ interface SharedConnection {
 interface Candidate extends SharedConnection {
   config: Omit<
     DatabaseConfig,
-    'password' | 'ssh_password' | 'ssh_private_key' | 'ssh_passphrase' | 'mcp_configurable'
+    | 'password'
+    | 'ssh_agent'
+    | 'ssh_password'
+    | 'ssh_private_key'
+    | 'ssh_passphrase'
+    | 'mcp_configurable'
   >;
   providers: { database?: Destination | 'azure-cli'; ssh?: Destination };
 }
@@ -316,6 +321,11 @@ export function createImporter(runtime: Runtime, destination: Destination, legac
             publish.push(() => store.set('identity:' + identityId, identity));
           } else if (password !== undefined) credentials.database = await stage(password);
           if (ssh) credentials.ssh = await stage(ssh);
+          for (const [slot, ref] of Object.entries(credentials)) {
+            publish.push(() =>
+              store.set('credential:' + ref.id, { name: name + ' (' + slot + ')', slot, ref })
+            );
+          }
           publish.push(() =>
             store.set('connection:' + id, {
               name,

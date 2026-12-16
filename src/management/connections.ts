@@ -22,7 +22,12 @@ export interface ConnectionDraft extends Pick<FullyParsedConfig, 'extension' | '
   credentials: { database?: SecretRef; ssh?: SecretRef };
   config: Omit<
     DatabaseConfig,
-    'password' | 'ssh_password' | 'ssh_private_key' | 'ssh_passphrase' | 'mcp_configurable'
+    | 'password'
+    | 'ssh_agent'
+    | 'ssh_password'
+    | 'ssh_private_key'
+    | 'ssh_passphrase'
+    | 'mcp_configurable'
   >;
 }
 export interface ConnectionRecord extends ConnectionDraft {
@@ -285,9 +290,11 @@ export function createConnections(runtime: Runtime, hooks: Hooks) {
     if (!row.enabled) throw Error('Connection disabled');
     return row;
   }
-  function verifyReference(ref: SecretRef) {
+  function verifyReference(ref: SecretRef, slot: 'database' | 'ssh') {
     checkKeys(ref, ['id', 'provider']);
     const key = id(ref.id);
+    const metadata = store.get<{ slot: string }>('credential:' + key);
+    if (metadata && metadata.slot !== slot) throw Error('Incompatible credential reference');
     if (ref.provider === 'vault' || ref.provider === 'native') {
       const owner = store.get<string>('owner:' + key);
       if (!owner || stagedRef(ref.provider, owner).id !== key)
@@ -312,16 +319,21 @@ export function createConnections(runtime: Runtime, hooks: Hooks) {
       throw Error('Missing policy reference');
     if (
       row.sshProfileId !== undefined &&
-      (row.config.ssh_host || !store.get('ssh-profile:' + id(row.sshProfileId)))
+      (row.config.ssh_host || row.config.type === 'sqlite' || !row.sshProfileId)
     )
       throw Error('Invalid SSH profile reference');
+    if (row.sshProfileId) {
+      const profile = store.get<{ credential: SecretRef }>('ssh-profile:' + id(row.sshProfileId));
+      if (!profile || verifyReference(profile.credential, 'ssh')?.provider === 'azure-cli')
+        throw Error('Invalid SSH profile reference');
+    }
     checkKeys(row.credentials, ['database', 'ssh']);
     const { database, ssh } = row.credentials;
     if (Object.values(row.credentials).some((ref) => !ref))
       throw Error('Invalid credential reference');
-    const identity = database && verifyReference(database);
+    const identity = database && verifyReference(database, 'database');
     if (
-      (ssh && verifyReference(ssh)?.provider === 'azure-cli') ||
+      (ssh && verifyReference(ssh, 'ssh')?.provider === 'azure-cli') ||
       identity?.provider === 'ssh-agent'
     )
       throw Error('Incompatible credential reference');

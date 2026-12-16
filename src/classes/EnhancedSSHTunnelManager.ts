@@ -770,7 +770,9 @@ export class EnhancedSSHTunnelManager extends EventEmitter implements ISSHTunnel
       };
     }
 
-    if (config.password) {
+    if (config.agent) {
+      connectOptions.agent = config.agent;
+    } else if (config.password) {
       connectOptions.password = config.password;
     } else if (config.privateKey) {
       try {

@@ -93,6 +93,7 @@ async function withRetry<T>(
  *
  */
 export class ConnectionManager extends EventEmitter {
+  private opening?: Promise<ConnectionInfo>;
   private connections = new Map<string, ConnectionInfo>();
   private adapters = new Map<string, DatabaseAdapter>();
   private databases: Record<string, DatabaseConfig> = {};
@@ -106,12 +107,23 @@ export class ConnectionManager extends EventEmitter {
   constructor(
     sshTunnelManager: EnhancedSSHTunnelManager,
     metrics?: MetricsManager,
-    queryCache?: QueryCache
+    queryCache?: QueryCache,
+    private readonly managed?: {
+      signal: AbortSignal;
+      resolve: () => Promise<DatabaseConfig>;
+      maxBatchSize: number;
+      id: string;
+    }
   ) {
     super();
     this.sshTunnelManager = sshTunnelManager;
     this.metrics = metrics;
     this.queryCache = queryCache;
+  }
+
+  private assertCurrent(dbName: string) {
+    if (this.managed && (this.managed.signal.aborted || this.managed.id !== dbName))
+      throw Error('Connection revision changed');
   }
 
   private getCircuit(dbName: string): CircuitBreakerState {
@@ -194,6 +206,11 @@ export class ConnectionManager extends EventEmitter {
    * Create a new database connection
    */
   async createConnection(dbName: string, config: DatabaseConfig): Promise<ConnectionInfo> {
+    this.assertCurrent(dbName);
+    if (this.managed) {
+      config = await this.managed.resolve();
+      this.assertCurrent(dbName);
+    }
     try {
       this.logger.info(`Creating connection to database '${dbName}'`, {
         type: config.type,
@@ -251,6 +268,7 @@ export class ConnectionManager extends EventEmitter {
                     ? config.ssh_port
                     : parseInt(String(config.ssh_port || 22), 10),
                 username: config.ssh_username!,
+                agent: config.ssh_agent,
                 password: config.ssh_password,
                 privateKey: config.ssh_private_key,
                 passphrase: config.ssh_passphrase,
@@ -303,6 +321,7 @@ export class ConnectionManager extends EventEmitter {
       // Establish database connection
       let connection: DatabaseConnection;
       try {
+        this.assertCurrent(dbName);
         connection = await adapter.connect();
         this.logger.info(`Database connection established for '${dbName}'`);
       } catch (error) {
@@ -326,6 +345,11 @@ export class ConnectionManager extends EventEmitter {
         });
       }
 
+      if (this.managed?.signal.aborted) {
+        await this.discardUnpublished(dbName, config, adapter, connection);
+        throw Error('Connection revision changed');
+      }
+
       // The database role is the boundary, the filter a second net: check the role once per
       // connection, before the connection is published, so no caller can be handed it while
       // require_readonly_role is still deciding.
@@ -344,6 +368,10 @@ export class ConnectionManager extends EventEmitter {
         }
       }
 
+      if (this.managed?.signal.aborted) {
+        await this.discardUnpublished(dbName, config, adapter, connection);
+        throw Error('Connection revision changed');
+      }
       // Store connection info
       const connectionInfo: ConnectionInfo = {
         connection,
@@ -358,6 +386,13 @@ export class ConnectionManager extends EventEmitter {
 
       return connectionInfo;
     } catch (error) {
+      // Driver and tunnel failures may quote the private material they received.
+      if (this.managed) {
+        this.assertCurrent(dbName);
+        throw new ConnectionError('Connection failed. Run the connection test.', {
+          database: dbName,
+        });
+      }
       if (error instanceof ConnectionError) {
         throw error;
       }
@@ -428,6 +463,7 @@ export class ConnectionManager extends EventEmitter {
 
   /** Check a select_only database's privileges again on its open (or a new) connection. */
   async checkPrivileges(dbName: string): Promise<PrivilegeProbe | undefined> {
+    this.assertCurrent(dbName);
     const config = this.getDatabaseConfig(dbName);
     if (!config?.select_only) return undefined;
     const fresh = !this.connections.has(dbName);
@@ -443,6 +479,7 @@ export class ConnectionManager extends EventEmitter {
    * Get an existing connection or create a new one
    */
   async getConnection(dbName: string): Promise<ConnectionInfo> {
+    this.assertCurrent(dbName);
     // Check if connection already exists
     const existing = this.connections.get(dbName);
     if (existing) {
@@ -453,6 +490,15 @@ export class ConnectionManager extends EventEmitter {
     const config = this.databases[dbName];
     if (!config) {
       throw new Error(`Database ${dbName} is not registered`);
+    }
+
+    // Every managed instance owns a single revision. Concurrent callers share
+    // the same opening, including its failure, until a fresh explicit attempt.
+    if (this.managed) {
+      this.opening ??= this.createConnection(dbName, config).finally(() => {
+        this.opening = undefined;
+      });
+      return this.opening;
     }
 
     // Create new connection with retry for transient failures
@@ -467,6 +513,7 @@ export class ConnectionManager extends EventEmitter {
    * Get database adapter
    */
   getAdapter(dbName: string): DatabaseAdapter | undefined {
+    if (this.managed?.signal.aborted) return undefined;
     return this.adapters.get(dbName);
   }
 
@@ -590,6 +637,7 @@ export class ConnectionManager extends EventEmitter {
   ): Promise<QueryResult> {
     // Get connection (will create if doesn't exist)
     const connectionInfo = await this.getConnection(dbName);
+    this.assertCurrent(dbName);
     const adapter = this.adapters.get(dbName);
 
     if (!adapter) {
@@ -674,6 +722,7 @@ export class ConnectionManager extends EventEmitter {
    * and optional audit logging.
    */
   async executeQuery(dbName: string, query: string, params: unknown[] = []): Promise<QueryResult> {
+    this.assertCurrent(dbName);
     // 1. Circuit breaker — fast-reject if OPEN
     const circuit = this.getCircuit(dbName);
     const decision = shouldReject(circuit, Date.now());
@@ -737,6 +786,7 @@ export class ConnectionManager extends EventEmitter {
 
       this.metrics?.recordQuery(dbName, durationMs, true);
 
+      this.assertCurrent(dbName);
       // Cache result if cacheable
       if (this.queryCache?.shouldCache(query)) {
         const ttl = this.getDatabaseConfig(dbName)?.cache_ttl_seconds ?? 60;
@@ -807,8 +857,11 @@ export class ConnectionManager extends EventEmitter {
     queries: Array<{ query: string; params?: unknown[]; label?: string }>,
     useTransaction = false
   ): Promise<BatchResult> {
+    if (this.managed && queries.length > this.managed.maxBatchSize)
+      throw Error('Batch size limit exceeded');
     // Get connection (will create if doesn't exist)
     const connectionInfo = await this.getConnection(dbName);
+    this.assertCurrent(dbName);
     const adapter = this.adapters.get(dbName);
 
     if (!adapter) {
@@ -838,6 +891,7 @@ export class ConnectionManager extends EventEmitter {
 
       // Execute each query
       for (let i = 0; i < queries.length; i++) {
+        this.assertCurrent(dbName);
         const queryObj = queries[i];
         const queryStartTime = Date.now();
 
@@ -892,6 +946,7 @@ export class ConnectionManager extends EventEmitter {
         }
       }
 
+      this.assertCurrent(dbName);
       // Commit transaction if all succeeded
       if (transactionStarted) {
         await adapter.commitTransaction(connectionInfo.connection);
@@ -934,6 +989,7 @@ export class ConnectionManager extends EventEmitter {
     op: () => Promise<T>,
     label = 'Operation'
   ): Promise<T> {
+    this.assertCurrent(dbName);
     const queryTimeout = this.getDatabaseConfig(dbName)?.query_timeout ?? 30000;
     let timeoutHandle: ReturnType<typeof setTimeout>;
     const timeoutPromise = new Promise<never>((_, reject) => {
@@ -964,6 +1020,7 @@ export class ConnectionManager extends EventEmitter {
   }> {
     // Get connection (will create if doesn't exist)
     const connectionInfo = await this.getConnection(dbName);
+    this.assertCurrent(dbName);
     const adapter = this.adapters.get(dbName);
 
     if (!adapter) {

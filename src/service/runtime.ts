@@ -1,3 +1,6 @@
+import { createConnections, type ConnectionRecord } from '../management/connections.js';
+import { createReferences } from '../management/references.js';
+
 import { ConnectionManager } from '../classes/ConnectionManager.js';
 import { EnhancedSSHTunnelManager } from '../classes/EnhancedSSHTunnelManager.js';
 import { MetricsManager } from '../classes/MetricsManager.js';
@@ -40,4 +43,82 @@ export function createManagers(schemaPath: string) {
     connectionManager,
     schemaManager,
   };
+}
+
+/**
+ * One service registry. Keep each revision's resources isolated so late
+ * disconnects and retries can never reach the replacement pool or tunnel.
+ */
+export function createManagedRuntime(
+  runtime: Awaited<ReturnType<typeof openRuntime>>,
+  test: (row: ConnectionRecord) => Promise<boolean>
+) {
+  const active = new Map<
+    string,
+    { controller: AbortController; revision: number; handle?: ReturnType<typeof build> }
+  >();
+  const draining = new Set<Promise<void>>();
+  let closed = false;
+  const connections = createConnections(runtime, { invalidate, test });
+  const references = createReferences(runtime, connections, invalidate);
+  function invalidate(ids: string[]) {
+    for (const id of ids) {
+      const old = active.get(id);
+      if (!old) continue;
+      active.delete(id);
+      old.controller.abort();
+      const handle = old.handle;
+      if (!handle) continue;
+      const task = handle.connectionManager
+        .closeAllConnections()
+        .finally(() => handle.sshTunnelManager.closeAllTunnels())
+        .catch(() => undefined);
+      draining.add(task);
+      void task.finally(() => draining.delete(task));
+    }
+  }
+  function watch(id: string, revision: number): AbortSignal {
+    if (closed || connections.execution(id).revision !== revision)
+      throw Error('Connection revision changed');
+    const old = active.get(id);
+    if (old?.revision === revision) return old.controller.signal;
+    if (old) invalidate([id]);
+    const controller = new AbortController();
+    active.set(id, { controller, revision });
+    return controller.signal;
+  }
+  function build(row: ConnectionRecord, signal: AbortSignal) {
+    const sshTunnelManager = new EnhancedSSHTunnelManager();
+    const connectionManager = new ConnectionManager(sshTunnelManager, undefined, undefined, {
+      id: row.id,
+      signal,
+      maxBatchSize: row.extension.max_batch_size,
+      resolve: () => references.resolve(row),
+    });
+    connectionManager.initialize({ [row.id]: row.config });
+    const securityManager = new SecurityManager();
+    securityManager.initialize({
+      databases: { [row.id]: row.config },
+      security: row.security,
+      extension: row.extension,
+    });
+    return {
+      connectionManager,
+      sshTunnelManager,
+      securityManager,
+      signal,
+      extension: row.extension,
+    };
+  }
+  async function acquire(id: string, revision: number) {
+    const signal = watch(id, revision);
+    const current = active.get(id)!;
+    return (current.handle ??= build(connections.execution(id), signal));
+  }
+  async function close() {
+    closed = true;
+    invalidate([...active.keys()]);
+    await Promise.all(draining);
+  }
+  return { connections, references, watch, acquire, invalidate, close };
 }
