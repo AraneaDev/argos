@@ -1,0 +1,244 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { getCiphers } from 'node:crypto';
+import { closeSync, lstatSync, openSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { ensurePrivateHome } from '../service/endpoint.js';
+import { codec, locked } from './encryption.js';
+import { migrate, schemas, type Schema } from './migrations.js';
+
+type Transaction = <T>(fn: () => T) => T;
+export interface Store {
+  get<T = unknown>(name: string): T | undefined;
+  set(name: string, value: unknown): void;
+  delete(name: string): boolean;
+  entries<T = unknown>(prefix?: string): [string, T][];
+  clear(): void;
+  transaction: Transaction;
+}
+export interface Stores {
+  config: Store;
+  activity: Store;
+  cache: Store;
+  transaction: Transaction;
+  backup(destination: string, newKey?: Uint8Array): void;
+  restore(source: string): void;
+  close(): void;
+}
+
+function prepareFiles(home: string, existingOnly: boolean) {
+  const paths = ['argos.db', 'activity.db', 'cache.db'].map((name) => join(home, name));
+  let count = 0;
+  let sidecar = false;
+  for (const path of paths) {
+    for (const suffix of ['', '-journal', '-wal', '-shm']) {
+      const stat = lstatSync(path + suffix, { throwIfNoEntry: false });
+      if (!stat) continue;
+      if (
+        !stat.isFile() ||
+        stat.nlink !== 1 ||
+        (process.platform !== 'win32' && (stat.uid !== process.getuid!() || stat.mode & 0o077))
+      )
+        throw new Error('Expected private storage file');
+      if (suffix) sidecar = true;
+      else {
+        if (!stat.size) throw new Error(locked);
+        count++;
+      }
+    }
+  }
+  if (count !== 3) {
+    if (count || existingOnly || sidecar) throw new Error(locked);
+    for (const path of paths) closeSync(openSync(path, 'wx', 0o600));
+  }
+  return { paths, fresh: !count };
+}
+
+function connect(directory: string, input?: Uint8Array, existingOnly = false) {
+  if (input && input.length !== 32) throw new Error('Storage locked. Expected a 32-byte key.');
+  if (input && !getCiphers().includes('aes-256-gcm'))
+    throw new Error('Storage locked. Restore on a runtime with AES-256-GCM support.');
+  const home = ensurePrivateHome(directory);
+  const { paths, fresh } = prepareFiles(home, existingOnly);
+  const db = new DatabaseSync(paths[0]);
+  const key = input && Buffer.from(input);
+  const codecs: ReturnType<typeof codec>[] = [];
+  const context = new AsyncLocalStorage<{ active: boolean }>();
+  let closed = false;
+  function check() {
+    if (closed || context.getStore()?.active === false)
+      throw new Error('Storage transaction ended');
+  }
+  function transaction<T>(fn: () => T): T {
+    check();
+    if (db.isTransaction) throw new Error('Nested storage transaction');
+    if (fn.constructor.name === 'AsyncFunction')
+      throw new Error('Expected synchronous transaction');
+    const token = { active: true };
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = context.run(token, fn);
+      if (typeof (result as PromiseLike<unknown> | null)?.then === 'function') {
+        void Promise.resolve(result).catch(() => undefined);
+        throw new Error('Expected synchronous transaction');
+      }
+      db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      if (db.isTransaction) db.exec('ROLLBACK');
+      throw error;
+    } finally {
+      token.active = false;
+    }
+  }
+  function close() {
+    if (closed) return;
+    if (db.isTransaction) throw new Error('Transaction in progress');
+    closed = true;
+    for (const cipher of codecs) cipher.destroy();
+    key?.fill(0);
+    db.close();
+  }
+  try {
+    db.exec('PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY');
+    db.prepare('ATTACH DATABASE ? AS activity').run(paths[1]);
+    db.prepare('ATTACH DATABASE ? AS cache').run(paths[2]);
+    for (const schema of schemas) {
+      if (db.prepare(`PRAGMA ${schema}.journal_mode=DELETE`).get()!.journal_mode !== 'delete')
+        throw new Error('Rollback journals required');
+      db.exec(`PRAGMA ${schema}.synchronous=FULL; PRAGMA ${schema}.secure_delete=ON`);
+    }
+    const generation = transaction(() => migrate(db, fresh, key));
+    function store(schema: Schema) {
+      const cipher = codec(key, `argos/v1/${generation}/${schema}/records`);
+      codecs.push(cipher);
+      const table = schema + '.records';
+      function decode<T>(row: Record<string, unknown>): [string, T] {
+        const id = Buffer.from(row.id as Uint8Array);
+        const data = cipher.open(Buffer.from(row.payload as Uint8Array), id);
+        const pair = JSON.parse(data.toString());
+        if (
+          !Array.isArray(pair) ||
+          pair.length !== 2 ||
+          typeof pair[0] !== 'string' ||
+          !cipher.index(pair[0]).equals(id)
+        )
+          throw new Error('Invalid storage record');
+        return [pair[0], pair[1]];
+      }
+      function* rows<T>() {
+        check();
+        for (const row of db.prepare('SELECT id,payload FROM ' + table).iterate())
+          yield decode<T>(row);
+      }
+      return {
+        transaction,
+        rows,
+        get<T = unknown>(name: string) {
+          check();
+          const row = db
+            .prepare('SELECT id,payload FROM ' + table + ' WHERE id=?')
+            .get(cipher.index(name));
+          return row && decode<T>(row)[1];
+        },
+        set(name: string, value: unknown) {
+          check();
+          if (typeof name !== 'string' || value === undefined)
+            throw new Error('Expected named JSON value');
+          const id = cipher.index(name);
+          const bytes = Buffer.from(JSON.stringify([name, value]));
+          db.prepare('INSERT OR REPLACE INTO ' + table + ' VALUES (?,?)').run(
+            id,
+            cipher.seal(bytes, id)
+          );
+        },
+        delete(name: string) {
+          check();
+          return !!db.prepare('DELETE FROM ' + table + ' WHERE id=?').run(cipher.index(name))
+            .changes;
+        },
+        entries<T = unknown>(prefix = '') {
+          return Array.from(rows<T>()).filter(([name]) => name.startsWith(prefix));
+        },
+        clear() {
+          check();
+          db.exec('DELETE FROM ' + table);
+        },
+      };
+    }
+    const records = { config: store('main'), activity: store('activity'), cache: store('cache') };
+    function verify() {
+      for (const schema of schemas) {
+        if (db.prepare(`PRAGMA ${schema}.integrity_check`).get()!.integrity_check !== 'ok')
+          throw new Error('Invalid backup');
+      }
+      for (const source of Object.values(records)) for (const pair of source.rows()) void pair;
+    }
+    function replace(source: typeof records) {
+      transaction(() => {
+        for (const name of ['config', 'activity', 'cache'] as const) {
+          records[name].clear();
+          for (const [id, value] of source[name].rows()) records[name].set(id, value);
+        }
+      });
+    }
+    return {
+      ...records,
+      transaction,
+      close,
+      verify,
+      replace,
+      backup(destination: string, newKey?: Uint8Array) {
+        check();
+        if (db.isTransaction) throw new Error('Transaction in progress');
+        if (lstatSync(destination, { throwIfNoEntry: false }))
+          throw new Error('Backup destination exists');
+        const staged = mkdtempSync(destination + '.staging-');
+        try {
+          const copy = connect(staged, newKey ?? key);
+          try {
+            transaction(() => copy.replace(records));
+          } finally {
+            copy.close();
+          }
+          const reopened = connect(staged, newKey ?? key, true);
+          try {
+            reopened.verify();
+          } finally {
+            reopened.close();
+          }
+          renameSync(staged, destination);
+        } catch (error) {
+          rmSync(staged, { recursive: true, force: true });
+          throw error;
+        }
+      },
+      restore(source: string) {
+        check();
+        if (ensurePrivateHome(source) === home) throw new Error('Expected independent backup');
+        const copy = connect(source, key, true);
+        try {
+          copy.transaction(() => {
+            copy.verify();
+            replace(copy);
+          });
+        } finally {
+          copy.close();
+        }
+      },
+    };
+  } catch (error) {
+    close();
+    throw error;
+  }
+}
+
+/**
+ * Open the service-owned JSON stores. Supply an external 32-byte key for
+ * encryption. To convert a plaintext home, backup to a fresh directory with
+ * a key and switch only after backup reopens and verifies it. The original
+ * directory remains plaintext and requires separate retention management.
+ */
+export async function openStores(home: string, key?: Uint8Array): Promise<Stores> {
+  return connect(home, key);
+}
