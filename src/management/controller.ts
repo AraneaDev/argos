@@ -3,6 +3,7 @@ import type { Runtime } from '../migration/recovery.js';
 import type { Controller } from '../policy/session.js';
 import { RequestError } from '../service/protocol.js';
 import { adapters, connectionForm, type ConnectionIntent } from '../ui/connections.js';
+import { policyPages } from '../ui/policies.js';
 import { quickControls } from '../ui/diagnostics.js';
 import { launchTarget, ordinaryDraft, quickActions, type Menu } from '../ui/menu.js';
 import { checkText, type BulkAction } from './connections.js';
@@ -29,11 +30,10 @@ export function managementController(
   encrypted = false
 ): Controller {
   const { connections, references } = service;
+  const policies = policyPages(runtime, service, home);
   const form = connectionForm(connections, () => ({
     ...references.catalog(),
-    policies: runtime.stores.config
-      .entries<{ name: string }>('policy:')
-      .map(([key, row]) => ({ id: key.slice(7), name: row.name })),
+    policies: policies.options(),
   }));
   const files = filePages(runtime, connections, home, encrypted);
   const credentials = credentialPages(references, home);
@@ -109,6 +109,7 @@ export function managementController(
         }),
         link('Groups', groups),
         link('Credentials and SSH', credentials.index),
+        link('Permission profiles', policies.index),
         uri(),
         ...files.actions(),
       ],
@@ -149,6 +150,7 @@ export function managementController(
             row.name,
             'Revision ' + row.revision,
             ...describe({ id, policy: row.policyId, settings: row.config, limits: row.extension }),
+            ...(kind === 'enable' ? policies.review(row.policyId) : []),
             ...(kind === 'enable'
               ? ['All clients can access this connection under its policy.']
               : []),
@@ -169,6 +171,7 @@ export function managementController(
         ...items,
         back(home),
         ...(status.checks ?? []).map((c) => link(c.stage + ' · ' + c.status, () => details(id))),
+        ...policies.review(row.policyId).map((line) => link(line, () => details(id))),
         ...describe({
           policy: row.policyId,
           config: row.config,
@@ -254,6 +257,7 @@ export function managementController(
               ),
             ...slots.map((slot) => slot + ' credential · ' + named(draft.credentials[slot]?.id)),
             ...describe(draft.credentials),
+            ...policies.review(draft.fields.find((f) => f.key === 'policyId')!.value),
             ...(draft.fields.some((f) => f.key === 'enabled' && f.value === 'true')
               ? ['All clients can access this connection under its policy.']
               : []),
@@ -342,6 +346,7 @@ export function managementController(
       return editor();
     }
     if (id) return details(id, kind);
+    if (kind === 'policies') return policies.index();
     if (kind === 'credentials') return credentials.index();
     if (kind === 'groups') return groups();
     if (kind === 'uri') return { title: 'Import connection URI', items: [uri(), back(home)] };

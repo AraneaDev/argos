@@ -3,6 +3,7 @@ import { isAbsolute } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { stagedRef, type ExternalIdentity, type SecretRef } from '../credentials/providers.js';
 import type { Runtime } from '../migration/recovery.js';
+import { loadProfile } from '../policy/evaluate.js';
 import type { DatabaseConfig, DatabaseTypeString } from '../types/index.js';
 import {
   ConfigValidationError,
@@ -315,8 +316,7 @@ export function createConnections(runtime: Runtime, hooks: Hooks) {
       throw Error('Missing group reference');
     if (row.policyId === 'legacy') {
       if (row.enabled) throw Error('Choose a permission profile before enabling');
-    } else if (row.policyId !== 'read-only' && !store.get('policy:' + id(row.policyId)))
-      throw Error('Missing policy reference');
+    } else loadProfile(store, id(row.policyId));
     if (
       row.sshProfileId !== undefined &&
       (row.config.ssh_host || row.config.type === 'sqlite' || !row.sshProfileId)
@@ -351,6 +351,8 @@ export function createConnections(runtime: Runtime, hooks: Hooks) {
           identity.azure_config_dir !== config.azure_config_dir))
     )
       throw Error('Check Azure identity reference');
+    if (row.enabled && config.require_readonly_role && !config.select_only)
+      throw Error('A required read-only role needs SELECT only');
     if (row.policyId === 'read-only' && config.select_only === false)
       throw Error('Read-only profile requires SELECT only');
     return copy({
@@ -394,6 +396,8 @@ export function createConnections(runtime: Runtime, hooks: Hooks) {
         if (names.has(label(row.name))) throw Error('Connection name conflict');
         names.add(label(row.name));
         store.set('connection:' + row.id, { ...row, revision: next });
+        for (const [key] of stores.cache.entries('connection:' + row.id + ':'))
+          stores.cache.delete(key);
       }
       store.set('revision', next);
     });

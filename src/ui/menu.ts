@@ -84,6 +84,7 @@ export const sections = {
   home: 'Manage connections',
   groups: 'Groups',
   credentials: 'Credentials and SSH',
+  policies: 'Permission profiles',
   security: 'Security and vault',
   import: 'Import INI',
   uri: 'Paste URI',

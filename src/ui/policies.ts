@@ -1,0 +1,185 @@
+import { randomUUID } from 'node:crypto';
+import type { Runtime } from '../migration/recovery.js';
+import type { createDiagnostics } from '../management/diagnostics.js';
+import { checkText } from '../management/connections.js';
+import { apply, back, field, link, type Control, type Page } from '../management/pages.js';
+import {
+  builtins,
+  loadProfile,
+  operations,
+  validProfile,
+  type Decision,
+  type PermissionProfile,
+} from '../policy/evaluate.js';
+import { hasRestrictions, levels } from '../policy/objects.js';
+
+const labels: Record<Decision, string> = {
+  allow: 'Allow',
+  deny: 'Deny',
+  approve: 'Require approval',
+};
+const actions = { allow: 'Allow', exclude: 'Exclude' };
+function summary(profile: PermissionProfile) {
+  const { name, rules, objects } = profile;
+  return [
+    'Permission profile · ' + name,
+    ...operations.map((op) => op + ' · ' + labels[rules[op]]),
+    ...levels.flatMap((level) =>
+      (['allow', 'exclude'] as const).map(
+        (key) =>
+          actions[key] +
+          ' ' +
+          level +
+          ' · ' +
+          (objects[level][key].join(', ') || (key === 'allow' ? 'all' : 'none'))
+      )
+    ),
+    ...(hasRestrictions(objects)
+      ? [
+          'Exclusions override allowlists. Only simple reads of verified base tables and filtered discovery.',
+          'Writes, views, nested queries, routines and dynamic SQL are blocked under object restrictions.',
+        ]
+      : []),
+    'Select only, adapter limits and database grants still apply. The editor always stays read-only.',
+  ];
+}
+
+/** Protected management pages. Each navigation creates a new proposal captured by its own controls. */
+export function policyPages(
+  runtime: Runtime,
+  service: ReturnType<typeof createDiagnostics>,
+  home: () => Page
+) {
+  const { stores } = runtime;
+  const { connections } = service;
+  const load = (id: string) => loadProfile(stores.config, id);
+  const catalog = () => [
+    ...builtins,
+    ...stores.config.entries('policy:').map(([key]) => load(key.slice(7))),
+  ];
+  function index(): Page {
+    return {
+      title: 'Permission profiles',
+      hint: 'Duplicate a template, then assign it in Edit connection',
+      items: [
+        ...catalog().map((profile) => link(profile.name, () => editor(profile))),
+        field('New profile from Read-only', '', (name) => duplicate(builtins[0], name)),
+        back(home),
+      ],
+    };
+  }
+  function duplicate(profile: PermissionProfile, name: string) {
+    return editor({ ...profile, id: randomUUID(), revision: 0, name: name.trim() });
+  }
+  function editor(profile: PermissionProfile): Page {
+    const fixed = builtins.some((p) => p.id === profile.id);
+    const { name, id, rules, objects } = profile;
+    const affected = connections.list().filter((row) => row.policyId === id);
+    const revision = connections.revision();
+    const items: Control[] = [];
+    if (!fixed) {
+      items.push(
+        apply(
+          'Save profile',
+          'policy',
+          [
+            ...summary(profile),
+            'Affected connections · ' + affected.length,
+            ...affected.map((row) => row.name + ' · ' + row.id + ' · revision ' + row.revision),
+          ],
+          () => {
+            checkText(name);
+            if (!validProfile(profile)) throw Error('Invalid permission profile');
+            const normalized = (value: string) => value.normalize('NFKC').toLowerCase().trim();
+            const ids = affected.map((row) => row.id);
+            stores.transaction(() => {
+              if (
+                connections.revision() !== revision ||
+                catalog().some((p) => p.id !== id && normalized(p.name) === normalized(name))
+              )
+                throw Error('Review profile again');
+              const next = revision + 1;
+              stores.config.set('policy:' + id, { ...profile, revision: next });
+              for (const row of affected) {
+                stores.config.set('connection:' + row.id, { ...row, revision: next });
+                for (const [key] of stores.cache.entries('connection:' + row.id + ':'))
+                  stores.cache.delete(key);
+              }
+              stores.config.set('revision', next);
+            });
+            service.invalidate(ids);
+            return index();
+          }
+        ),
+        field('Name', name, (value) => editor({ ...profile, name: value.trim() }))
+      );
+    }
+    items.push(field('Duplicate', '', (name) => duplicate(profile, name)));
+    for (const op of operations) {
+      items.push(
+        link(op + ' · ' + labels[rules[op]], () =>
+          fixed
+            ? editor(profile)
+            : {
+                title: op,
+                items: [
+                  ...(['allow', 'deny', 'approve'] as const).map((value) =>
+                    link(labels[value], () =>
+                      editor({ ...profile, rules: { ...rules, [op]: value } })
+                    )
+                  ),
+                  back(() => editor(profile)),
+                ],
+              }
+        )
+      );
+    }
+    if (!fixed) {
+      for (const level of levels)
+        for (const key of ['allow', 'exclude'] as const) {
+          items.push(
+            field(actions[key] + ' ' + level, objects[level][key].join(', '), (value) => {
+              const patterns = value.trim() ? value.split(',').map((p) => p.trim()) : [];
+              const updated = {
+                ...profile,
+                objects: { ...objects, [level]: { ...objects[level], [key]: patterns } },
+              };
+              if (!validProfile(updated)) throw Error('Check name and patterns');
+              return editor(updated);
+            })
+          );
+        }
+      items.push(
+        link('Pattern help', () => ({
+          title: 'Object patterns',
+          items: [
+            'Separate patterns with commas. Use * for any text and ? for one character.',
+            'Optional qualifiers · schema.table.column, table.column or column',
+            'Use catalog spelling. SQLite ignores ASCII case.',
+            'Empty allowlists allow all. Exclusions always win.',
+            'Object rules block writes, routines, views and complex reads.',
+          ]
+            .map((label) => link(label, () => editor(profile)))
+            .concat(back(() => editor(profile))),
+        }))
+      );
+    }
+    items.push(back(index));
+    return {
+      title: name,
+      hint: fixed
+        ? 'Built-in · duplicate to customize'
+        : 'Comma lists · * and ? · empty allows all',
+      items,
+    };
+  }
+  return {
+    index,
+    options: () =>
+      catalog()
+        .filter((p) => p.id !== 'read-only')
+        .map(({ id, name }) => ({ id, name })),
+    review: (id: string) =>
+      id === 'legacy' ? ['Choose a profile before enabling.'] : summary(load(id)),
+  };
+}
