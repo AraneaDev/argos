@@ -5,7 +5,7 @@ Run checks in the same environment and managed home as the client. Never post cr
 | Symptom | Check |
 | --- | --- |
 | Help describes an INI wizard | Check the absolute executable path and `argos help`. [Install the managed build](../install.md) separately. |
-| Setup requires an empty private home | If encryption setup failed or you are unsure it was reserved, leave the directory untouched. Use `argos setup --encrypt --managed-home /absolute/new/private/home` with a fresh empty directory. A lock file alone can still allow plaintext initialization. [Check when it is safe to resume](../install.md#if-encryption-setup-stops-early). |
+| Setup requires an empty private home | If encryption setup failed or you are unsure it was reserved, leave the directory untouched. Use `argos setup --encrypt --managed-home /absolute/new/private/home` with a fresh empty directory. Keep any `.argos-encrypting` marker in place. A lock file alone can still allow plaintext initialization. [Check when it is safe to resume](../install.md#if-encryption-setup-stops-early). |
 | Server stops before listing tools | Read stderr. Unlock encrypted storage in `argos tui`. For an explicit INI path follow [reviewed import](../commands.md#import-an-existing-ini) in that home. Restart the client. |
 | Doctor reports a failed service | `argos doctor` only checks an existing service. Keep `argos tui` open and repeat. Check ownership, private permissions and a short local home path. On Windows check the user account and named pipe permissions. |
 | Connection list is empty | Compare `--managed-home` across commands. In management, check **Enable** and discovery policy. An approval requirement excludes a target from the aggregate list. |

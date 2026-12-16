@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -8,6 +8,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { createDiagnostics } from '../../../src/management/diagnostics.js';
 import { createImporter } from '../../../src/migration/import.js';
+import { storageMode } from '../../../src/storage/bootstrap.js';
 import { openRuntime } from '../../../src/service/runtime.js';
 
 const cli = resolve('src/cli.ts');
@@ -123,6 +124,60 @@ test('both stdio aliases share a confirmed mapping and reject a second unknown s
   expect(readFileSync(join(dir, 'config.ini'), 'utf8')).toBe('unusable now');
   expect(existsSync(join(dir, '.argos'))).toBe(false);
 }, 30000);
+
+test('encryption setup failure preserves the owner and directs users to a fresh home', () => {
+  home = mkdtempSync(join(dir, 'interrupted-'));
+  const lock = join(home, 'service.lock');
+  const owner = new DatabaseSync(lock);
+  owner.exec('BEGIN IMMEDIATE');
+  const before = readdirSync(home);
+  try {
+    const result = run(
+      '--input-type=module',
+      '-e',
+      `process.stdin.isTTY = process.stdout.isTTY = true;
+     const {startSetup} = await import('${pathToFileURL(resolve('src/setup/cli.ts')).href}');
+     await startSetup(['--encrypt', '--managed-home', process.argv[1]]);`,
+      home
+    );
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain(
+      'argos setup --encrypt --managed-home /absolute/new/private/home'
+    );
+    expect(result.stderr).not.toMatch(/omit --encrypt/i);
+    expect(readdirSync(home)).toEqual(before);
+    const contender = new DatabaseSync(lock);
+    try {
+      expect(() => contender.exec('BEGIN IMMEDIATE')).toThrow(/locked/);
+    } finally {
+      contender.close();
+    }
+  } finally {
+    owner.close();
+  }
+});
+
+test.each([
+  [1, 'recovery'],
+  [2, 'recovery'],
+  [3, 'setup'],
+] as const)('a crash after reservation write %i leaves encryption intent', (step, mode) => {
+  const result = run(
+    '--input-type=module',
+    '-e',
+    `import fs from 'node:fs';
+     import {syncBuiltinESMExports} from 'node:module';
+     const write = fs.writeFileSync;
+     let remaining = ${step};
+     fs.writeFileSync = (...args) => { write(...args); if (!--remaining) process.exit(42); };
+     syncBuiltinESMExports();
+     const {reserveEncryption} = await import('${pathToFileURL(resolve('src/storage/bootstrap.ts')).href}');
+     await reserveEncryption(process.argv[1]);`,
+    home
+  );
+  expect(result.exitCode).toBe(42);
+  expect(storageMode(home)).toBe(mode);
+});
 
 test('retired commands and unattended setup cannot mutate or disclose local state', () => {
   for (const args of [

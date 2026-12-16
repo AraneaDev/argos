@@ -16,6 +16,7 @@ import type { Stores } from './stores.js';
 
 const metadata = 'storage.kdf';
 const setup = 'pending';
+const intent = '.argos-encrypting';
 const locks = ['service.lock', 'service.lock-journal'];
 const databases = ['argos.db', 'activity.db', 'cache.db'];
 const exists = (path: string) => !!lstatSync(path, { throwIfNoEntry: false });
@@ -29,13 +30,18 @@ export const protection = [
 export async function reserveEncryption(directory: string) {
   const home = ensurePrivateHome(directory);
   if (readdirSync(home).length) throw Error('Expected empty home');
+  // Even an empty intent file blocks a plaintext first open after interruption.
+  // Never publish storage.kdf until we hold the same lock as the service.
+  writeFileSync(join(home, intent), '', { flag: 'wx', mode: 0o600, flush: true });
   const address = endpoint(home);
   // CLI setup runs before the detached owner applies its private umask.
   writeFileSync(join(home, 'service.lock'), '', { flag: 'wx', mode: 0o600 });
   const lock = await claim(home, address);
   try {
-    if (readdirSync(home).some((file) => !locks.includes(file))) throw Error('Expected empty home');
+    if (readdirSync(home).some((file) => file !== intent && !locks.includes(file)))
+      throw Error('Expected empty home');
     writeFileSync(join(home, metadata), setup, { flag: 'wx', mode: 0o600, flush: true });
+    rmSync(join(home, intent));
   } finally {
     lock.close();
   }
@@ -44,7 +50,17 @@ export async function reserveEncryption(directory: string) {
 function read(home: string) {
   const path = join(home, metadata);
   const stat = lstatSync(path, { throwIfNoEntry: false });
-  if (!stat) return;
+  if (!stat) {
+    // An owner that already started publishing before the intent appeared
+    // won the race. Leave its existing generation and recovery path intact.
+    if (
+      exists(join(home, intent)) &&
+      !exists(join(home, '.argos-initializing')) &&
+      !databases.some((file) => exists(join(home, file)))
+    )
+      throw Error(locked);
+    return;
+  }
   if (
     !stat.isFile() ||
     stat.nlink !== 1 ||
@@ -58,7 +74,14 @@ function read(home: string) {
     if (
       readdirSync(home).some(
         (name) =>
-          ![metadata, ...locks, 'service.sock', 'service.pipe', 'service.pipe.new'].includes(name)
+          ![
+            metadata,
+            intent,
+            ...locks,
+            'service.sock',
+            'service.pipe',
+            'service.pipe.new',
+          ].includes(name)
       )
     )
       throw Error(locked);
