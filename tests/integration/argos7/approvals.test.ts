@@ -23,28 +23,42 @@ const canary = 'sensitive-3465',
 let cleanup: () => Promise<void>;
 afterEach(async () => cleanup?.());
 
-async function fixture(masked = false, mode = 'standard', allowReveal = false) {
-  const home = mkdtempSync(join(tmpdir(), 'argos-approval-'));
+async function openService(home: string, owner: string) {
   const runtime = await openRuntime(home);
   const service = createDiagnostics(runtime);
   const management = createManagement(runtime, (signal) =>
     managementController(runtime, service, signal)
   );
-  const { route } = createRouter('owner', runtime.stores, undefined, management, service.approvals);
-  const server = createServer((socket) => serve(socket, 'owner', route, () => undefined));
+  const { route } = createRouter(owner, runtime.stores, undefined, management, service.approvals);
+  const server = createServer((socket) => serve(socket, owner, route, () => undefined));
   const path =
     process.platform === 'win32' ? '\\\\.\\pipe\\' + home.split('\\').pop() : join(home, 'ui.sock');
   server.listen(path);
   await once(server, 'listening');
   const a = await handshake(createConnection(path)),
     b = await handshake(createConnection(path));
-  cleanup = async () => {
+  const shutdown = async () => {
     a.close();
     b.close();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     management.close();
     await service.close();
     runtime.close();
+  };
+  return { a, b, runtime, service, shutdown };
+}
+
+async function fixture(masked = false, mode = 'standard', allowReveal = false) {
+  const home = mkdtempSync(join(tmpdir(), 'argos-approval-'));
+  let current = await openService(home, 'owner');
+  const { a, b, runtime, service } = current;
+  const reopen = async () => {
+    await current.shutdown();
+    current = await openService(home, 'restarted');
+    return current;
+  };
+  cleanup = async () => {
+    await current.shutdown();
     rmSync(home, { recursive: true, force: true });
   };
   const draft = newConnection('sqlite');
@@ -95,7 +109,21 @@ async function fixture(masked = false, mode = 'standard', allowReveal = false) {
       expect(JSON.stringify(challenge)).not.toContain(canary);
       return answer;
     });
-  return { a, b, runtime, service, row, q, params, origin, post, pending, inspect, approve };
+  return {
+    reopen,
+    a,
+    b,
+    runtime,
+    service,
+    row,
+    q,
+    params,
+    origin,
+    post,
+    pending,
+    inspect,
+    approve,
+  };
 }
 
 test('two reviewers race for the same immutable batch, only one receives an acceptance', async () => {
@@ -459,3 +487,61 @@ test('failure writing the separate approval audit cannot grant execution', async
     spy.mockRestore();
   }
 });
+
+test('reopening the same store after shutdown restores no pending requests or review tokens', async () => {
+  const { a, post, pending, inspect, approve, reopen } = await fixture();
+  const wait = post();
+  const [{ id }] = await pending();
+  const { token } = await inspect(a, id);
+  const reopened = await reopen();
+  await expect(wait).resolves.toBe(false);
+  await expect(
+    request(reopened.a, 'changes', { serviceId: 'owner', sequence: 1 })
+  ).resolves.toMatchObject({
+    serviceId: 'restarted',
+    kind: 'snapshot',
+    connections: [{ name: 'Demo' }],
+    approvals: [],
+  });
+  await interactive(reopened.a, 'login', null, async () => ({}));
+  await expect(approve(reopened.a, id, token)).rejects.toThrow();
+});
+
+test.each(['approve', 'deny'])(
+  'leaving management after %s clears the public badge and row on an unchanged poll',
+  async (decision) => {
+    const { a, b, post } = await fixture();
+    const wait = post();
+    const ui = terminal(a);
+    try {
+      await ui.wait('Approvals (1)');
+      ui.send('a');
+      await ui.wait('v Review');
+      ui.send('v');
+      await ui.wait('Inspect exact input');
+      if (decision === 'approve') {
+        ui.send('d');
+        await ui.wait('Confirm');
+        ui.send('y');
+        await ui.wait(canary);
+        ui.send('y');
+        await ui.wait('Approve once');
+      } else {
+        ui.send('jd');
+        await ui.wait('Confirm');
+      }
+      ui.send('y');
+      await expect(wait).resolves.toBe(decision === 'approve');
+      await ui.wait(decision === 'approve' ? 'Approved once' : 'Denied');
+      ui.send('q');
+      await expect(
+        request(b, 'changes', { serviceId: 'owner', sequence: 1 })
+      ).resolves.toMatchObject({ kind: 'unchanged', approvals: [] });
+      await ui.wait('Approvals (0)');
+      expect(ui.last()).toContain('No entries');
+      expect(ui.last()).not.toContain('v Review');
+    } finally {
+      await ui.stop();
+    }
+  }
+);

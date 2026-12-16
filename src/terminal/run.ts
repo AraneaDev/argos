@@ -186,10 +186,15 @@ export async function runTerminal(
         });
       }
       const pending = reply.approvals ?? [];
-      const changed = management.pending(pending);
+      // The private menu removes a decided request before the public list sees the next poll.
+      const displayed = view.items.approvals;
+      const publicChanged =
+        displayed?.length !== pending.length ||
+        pending.some(({ id }, index) => id !== displayed[index].id);
+      const menuChanged = management.pending(pending);
       await management.check();
       if (stop.signal.aborted) return;
-      if (reply.kind === 'snapshot' || changed) {
+      if (reply.kind === 'snapshot' || publicChanged || menuChanged) {
         view = reduce(view, {
           type: 'refresh',
           screen: 'approvals',
