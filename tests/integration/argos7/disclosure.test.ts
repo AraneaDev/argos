@@ -13,7 +13,7 @@ import {
   publicStatement,
   type RedactionProfile,
 } from '../../../src/policy/disclosure.js';
-import { publicDriverError } from '../../../src/utils/error-handler.js';
+import { publicDriverError, sanitizeMessage } from '../../../src/utils/error-handler.js';
 import { Logger } from '../../../src/utils/logger.js';
 import type { Menu } from '../../../src/ui/menu.js';
 import type { Challenge } from '../../../src/ui/security.js';
@@ -291,37 +291,55 @@ test('masking an approval requires a distinct challenge and rechecks the connect
   );
   await expect(Promise.resolve().then(() => challenge.run(owner.signal, {}))).rejects.toThrow();
 });
+function editorClient() {
+  const controller = managementController(runtime, service, owner.signal);
+  let menu: Menu;
+  const key = (label: string) => {
+    const item = menu.items.find((i) => i.label.startsWith(label));
+    if (!item) throw Error('Missing ' + label + ' in ' + menu.items.map((i) => i.label));
+    return item.key;
+  };
+  return {
+    async open(target = 'redaction') {
+      menu = (await controller.read('menu', target, owner.signal)) as Menu;
+    },
+    async choose(label: string, value?: string) {
+      const id = key(label);
+      menu = (await controller.read(
+        'choose',
+        value === undefined ? { key: id } : { key: id, value },
+        owner.signal
+      )) as Menu;
+      return menu;
+    },
+    async save(label = 'Save profile') {
+      const plan = controller.prepare('apply', { key: key(label) });
+      menu = (await plan.run(owner.signal, {})) as Menu;
+      return plan.review;
+    },
+  };
+}
+test('synthetic previews show accurate masking and clear values for punctuation in labels', async () => {
+  const editor = editorClient();
+  await editor.open();
+  await editor.choose('Secrets');
+  await editor.choose('Preview');
+  const masked = await editor.choose('Try column name', 'api-key');
+  expect(masked.items.map((item) => item.label)).toContain('api-key · mask · [REDACTED]');
+  const clear = await editor.choose('Try column name', 'work.id');
+  expect(clear.items.map((item) => item.label)).toContain('work.id · clear · Example0042');
+  const { id } = await save();
+  const result = service.disclosure.protectResult(id, [
+    { 'api-key': canary, 'work.id': 'Example0042' },
+  ]);
+  expect(result).toEqual({
+    rows: [{ '#1': '[REDACTED]', '#2': 'Example0042' }],
+    transformed: [{ label: '#1', action: 'mask' }],
+  });
+});
 test('shared editor clones, previews, assigns and revokes safely across clients', async () => {
-  function client() {
-    const controller = managementController(runtime, service, owner.signal);
-    let menu: Menu;
-    const key = (label: string) => {
-      const item = menu.items.find((i) => i.label.startsWith(label));
-      if (!item) throw Error('Missing ' + label + ' in ' + menu.items.map((i) => i.label));
-      return item.key;
-    };
-    return {
-      async open(target = 'redaction') {
-        menu = (await controller.read('menu', target, owner.signal)) as Menu;
-      },
-      async choose(label: string, value?: string) {
-        const id = key(label);
-        menu = (await controller.read(
-          'choose',
-          value === undefined ? { key: id } : { key: id, value },
-          owner.signal
-        )) as Menu;
-        return menu;
-      },
-      async save(label = 'Save profile') {
-        const plan = controller.prepare('apply', { key: key(label) });
-        menu = (await plan.run(owner.signal, {})) as Menu;
-        return plan.review;
-      },
-    };
-  }
-  const a = client(),
-    b = client();
+  const a = editorClient(),
+    b = editorClient();
   await a.open('home');
   await a.choose('Redaction profiles');
   await a.choose('Strict');
@@ -409,4 +427,26 @@ test('restoring and enabling connections shows the actual opt-in state during re
     redactionId: 'secrets',
     allowReveal: true,
   });
+});
+test('log and error messages consume escaped and doubled quotes and suppress ambiguous tails', async () => {
+  const logFile = join(home, 'quoted.log');
+  const logger = new Logger({ logFile, enableConsole: false });
+  await logger.initialize();
+  const messages = [
+    "password='abc''" + canary + "' rejected",
+    'passphrase="abc""' + canary + '" invalid',
+    "secret='abc\\' " + canary + "' failed",
+    'token="abc\\" ' + canary + '" failed',
+    "pwd='abc " + canary,
+    "password='abc'" + canary + "' rejected",
+    "password='abc' '" + canary + "'",
+    "password=abc' " + canary + "'",
+  ];
+  for (const message of messages) logger.info(message, { nested: { reason: message } });
+  await logger.cleanup();
+  const output = readFileSync(logFile, 'utf8');
+  expect(output).not.toContain(canary);
+  expect(output).toContain('password=[REDACTED] rejected');
+  expect(output).toContain('token=[REDACTED] failed');
+  expect(messages.map(sanitizeMessage).join(' ')).not.toContain(canary);
 });

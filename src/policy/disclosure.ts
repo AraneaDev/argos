@@ -277,14 +277,14 @@ function project(
   id: string,
   context: DisclosureContext,
   adapter: Adapter,
-  legacy?: RedactionManager,
-  capture?: Capture
+  options: { legacy?: RedactionManager; capture?: Capture; previewNames?: Map<string, string> }
 ): PublicResult {
+  const { legacy, capture, previewNames } = options;
+  const labels = new Map<string, { name: string; rule?: Match }>();
   const active = !!legacy || !!profile.rules.length || profile.allow !== null;
   const match = matcher(profile, legacy);
   const ruleFor = lineage(active ? context : {}, adapter, match, profile.allow !== null);
   const marks = new Map<string, Match['action']>();
-  const labels = new Map<string, { name: string; rule?: Match }>();
   const visible = rows.map((row, index) => {
     if (!row || typeof row !== 'object' || Array.isArray(row)) throw Error('Invalid result row');
     const output: Record<string, unknown> = Object.create(null);
@@ -294,6 +294,7 @@ function project(
         const safe = /^[\p{L}_][\p{L}\p{N}_ ]{0,127}$/u.test(label);
         column = { name: safe ? label : '#' + (labels.size + 1), rule: ruleFor(label) };
         labels.set(label, column);
+        previewNames?.set(label, column.name);
       }
       const { name } = column;
       const rule = column.rule ?? (active && protectedChild(value, match) ? mask : undefined);
@@ -339,16 +340,10 @@ export function createDisclosure(store: Store, connections: Connections) {
       context.origin && context.live && context.revision !== undefined
         ? reveals.capture(row, context.origin, context.live)
         : undefined;
-    return project(
-      rows,
-      loadRedaction(store, row.redactionId),
-      key,
-      id,
-      context,
-      adapter,
-      legacyManager(row),
-      capture
-    );
+    return project(rows, loadRedaction(store, row.redactionId), key, id, context, adapter, {
+      legacy: legacyManager(row),
+      capture,
+    });
   }
   function approval(request: QueryRequest): 'ordinary' | 'reveal' | 'deny' {
     const row = current(request.target.id, request.target.revision);
@@ -394,7 +389,10 @@ export function createDisclosure(store: Store, connections: Connections) {
     prepareInput,
     preview(profile: RedactionProfile, rows: unknown[]) {
       if (!validRedaction(profile)) throw Error('Invalid rules');
-      return project(rows, profile, key, 'preview', {}, 'sqlite');
+      // Original labels can include SQL literals. Only synthetic previews receive this mapping.
+      const names = new Map<string, string>();
+      const result = project(rows, profile, key, 'preview', {}, 'sqlite', { previewNames: names });
+      return { ...result, names };
     },
     attach: reveals.attach,
     clear: reveals.clear,

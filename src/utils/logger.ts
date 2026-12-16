@@ -5,6 +5,7 @@ import { createWriteStream, existsSync, unlinkSync, renameSync, chmodSync } from
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import type { WriteStream } from 'fs';
+import { redactAssignments } from './error-handler.js';
 
 /**
  * Scrub only secret-shaped substrings from a log MESSAGE string (defense in depth,
@@ -14,13 +15,11 @@ import type { WriteStream } from 'fs';
  * written even if accidentally interpolated into a message.
  */
 function scrubSecretsFromMessage(message: string): string {
-  return message
-    .replace(/-----BEGIN [^-]+-----[\s\S]*?-----END [^-]+-----/g, '[REDACTED KEY]')
-    .replace(/\bBearer\s+[A-Za-z0-9._~+/-]+=*/gi, 'Bearer [REDACTED]')
-    .replace(
-      /(password|passwd|pwd|passphrase|token|secret|api[_-]?key|authorization|credentials?)\s*[=:]\s*("[^"]*"|'[^']*'|[^\s,;]+)/gi,
-      '$1=[REDACTED]'
-    );
+  return redactAssignments(
+    message
+      .replace(/-----BEGIN [^-]+-----[\s\S]*?-----END [^-]+-----/g, '[REDACTED KEY]')
+      .replace(/\bBearer\s+[A-Za-z0-9._~+/-]+=*/gi, 'Bearer [REDACTED]')
+  );
 }
 
 const _currentFile = fileURLToPath(import.meta.url);
@@ -50,6 +49,7 @@ const SECRET_KEY_PATTERNS = [
  */
 function redactSecretsDeep(value: unknown, depth = 0): unknown {
   if (depth > 6 || value instanceof Error) return '[REDACTED]';
+  if (typeof value === 'string') return scrubSecretsFromMessage(value);
   if (value === null || typeof value !== 'object') return value;
   if (Array.isArray(value)) return value.map((v) => redactSecretsDeep(v, depth + 1));
   const out: Record<string, unknown> = {};

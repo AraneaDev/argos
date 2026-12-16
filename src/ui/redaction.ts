@@ -161,9 +161,10 @@ export function redactionPages(
       items: [
         field('Try column name', extra, (value) => preview(profile, value)),
         ...Object.keys(sample).map((label) => {
-          const action = result.transformed.find((t) => t.label === label)?.action;
+          const name = result.names.get(label)!;
+          const action = result.transformed.find((t) => t.label === name)?.action;
           return link(
-            label + ' · ' + (action ?? 'clear') + ' · ' + (result.rows[0][label] ?? 'omitted'),
+            label + ' · ' + (action ?? 'clear') + ' · ' + (result.rows[0][name] ?? 'omitted'),
             here
           );
         }),
