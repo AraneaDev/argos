@@ -1,9 +1,11 @@
+import { securityEvent } from '../utils/audit-logger.js';
 import { managementController } from '../management/controller.js';
 import { createManagement } from '../policy/session.js';
 import { randomUUID } from 'node:crypto';
 import { createServer, type Socket } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { claim, endpoint, ensurePrivateHome, bindPath, publish, pipeServer } from './endpoint.js';
+import { storageGate } from './storage.js';
 import { serve } from './protocol.js';
 import { createRouter } from './router.js';
 import { installationChecks, createDiagnostics } from '../management/diagnostics.js';
@@ -13,22 +15,40 @@ async function start(home: string) {
   if (process.platform !== 'win32') process.umask(0o077);
   const root = ensurePrivateHome(home);
   const lock = await claim(root, endpoint(root));
-  const runtime = await openRuntime(root);
   const address = bindPath(root);
   const serviceId = randomUUID();
   const idle = Number(process.env.ARGOS_SERVICE_IDLE_MS ?? 60000);
   if (!Number.isSafeInteger(idle) || idle <= 0 || idle > 2147483647)
     throw new Error('Invalid idle timeout');
-  const diagnostics = createDiagnostics(runtime);
-  const management = createManagement(runtime, (lifetime) =>
-    managementController(runtime, diagnostics, lifetime)
-  );
-  const { route } = createRouter(
-    serviceId,
-    runtime.stores,
-    () => installationChecks(runtime, root),
-    management
-  );
+  let closeRuntime: (() => Promise<void>) | undefined;
+  const route = await storageGate(root, serviceId, async (access) => {
+    const runtime = await openRuntime(root, access?.key);
+    try {
+      if (access) securityEvent(runtime.stores.config, access.session, access.action, 'authorized');
+      const encrypted = !!access;
+      const diagnostics = createDiagnostics(runtime);
+      const management = createManagement(runtime, (lifetime) =>
+        managementController(runtime, diagnostics, lifetime, encrypted)
+      );
+      closeRuntime = async () => {
+        management.close();
+        try {
+          await diagnostics.close();
+        } finally {
+          runtime.close();
+        }
+      };
+      return createRouter(
+        serviceId,
+        runtime.stores,
+        () => installationChecks(runtime, root),
+        management
+      ).route;
+    } catch (error) {
+      runtime.close();
+      throw error;
+    }
+  });
   let active = 0;
   let timer: NodeJS.Timeout;
   function activity(delta: number) {
@@ -38,15 +58,10 @@ async function start(home: string) {
       timer = setTimeout(
         () =>
           server.close(async () => {
-            management.close();
             try {
-              await diagnostics.close();
+              await closeRuntime?.();
             } finally {
-              try {
-                runtime.close();
-              } finally {
-                lock.close();
-              }
+              lock.close();
             }
           }),
         idle

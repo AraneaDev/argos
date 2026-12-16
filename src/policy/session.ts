@@ -18,8 +18,11 @@ export async function authorize(session: Session, action: SensitiveAction): Prom
 interface Plan {
   action: SensitiveAction;
   review: unknown;
-  fields?: ('secret' | 'passphrase')[];
-  run: (signal: AbortSignal, values: Pick<Answers, 'secret' | 'passphrase'>) => unknown;
+  fields?: ('secret' | 'passphrase' | 'storagePassword')[];
+  run: (
+    signal: AbortSignal,
+    values: Pick<Answers, 'secret' | 'passphrase' | 'storagePassword'>
+  ) => unknown;
 }
 export interface Controller {
   read(operation: string, input: unknown, signal: AbortSignal): unknown;

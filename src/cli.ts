@@ -27,8 +27,14 @@ switch (command.kind) {
   }
   case 'tui': {
     const [flag, home] = command.args;
-    if (flag !== '--managed-home' || !home || !isAbsolute(home) || command.args.length !== 2) {
-      process.stderr.write('Usage: argos tui --managed-home <absolute path>\n');
+    const encrypt = command.args.length === 3 && command.args[2] === '--encrypt';
+    if (
+      flag !== '--managed-home' ||
+      !home ||
+      !isAbsolute(home) ||
+      (!encrypt && command.args.length !== 2)
+    ) {
+      process.stderr.write('Usage: argos tui --managed-home <absolute path> [--encrypt]\n');
       process.exitCode = 1;
       break;
     }
@@ -38,10 +44,22 @@ switch (command.kind) {
     }
     try {
       const { connectLocal } = await import('./service/lifecycle.js');
-      const { runTerminal } = await import('./terminal/run.js');
+      const { runManagedTerminal } = await import('./terminal/run.js');
+      if (encrypt) {
+        const { reserveEncryption } = await import('./storage/bootstrap.js');
+        try {
+          await reserveEncryption(home);
+        } catch {
+          process.stderr.write(
+            'Setup requires an empty private home. Omit --encrypt to reopen or use Encrypted backup in management.\n'
+          );
+          process.exitCode = 1;
+          break;
+        }
+      }
       const client = await connectLocal(home);
       try {
-        await runTerminal(client);
+        await runManagedTerminal(client);
       } finally {
         client.close();
       }

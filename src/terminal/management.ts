@@ -1,6 +1,12 @@
 import type { LocalClient } from '../service/protocol.js';
 import { request, type Operations } from '../service/router.js';
-import { interactive, type Challenge, type Answers, type Mode } from '../ui/security.js';
+import {
+  interactive,
+  type Challenge,
+  type Answers,
+  type StorageStatus,
+  type Mode,
+} from '../ui/security.js';
 import { menuRows, reviewLines, type Choice, type Menu, type OrdinaryDraft } from '../ui/menu.js';
 import { fit, printable } from '../ui/model.js';
 
@@ -18,6 +24,7 @@ export interface Location {
 }
 const labels = {
   password: 'Management password',
+  storagePassword: 'New storage passphrase',
   newPassword: 'New password',
   vaultPassword: 'Vault password',
   secret: 'Credential or SSH key path',
@@ -44,6 +51,8 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
   let location: Location = { target: 'home' };
   let idleMs = 300000;
   let revoked = false;
+  let targeted = false;
+  let opening: (() => void) | undefined;
   function show(next: Menu, index = 0) {
     menu = next;
     at = Math.min(Math.max(0, next.items.length - 1), index);
@@ -101,10 +110,26 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
     if (!yes || stop.aborted) return null;
     const answers: Answers = {};
     for (const field of fields) {
-      const value = await ask(labels[field]);
+      const value = await ask(
+        field === 'storagePassword' && action === 'storage-unlock'
+          ? 'Storage passphrase'
+          : labels[field]
+      );
       if (value === null || stop.aborted) return null;
-      if (field === 'newPassword' || (field === 'vaultPassword' && action === 'vault-create')) {
-        if (value !== (await ask('Repeat password'))) {
+      if (field === 'storagePassword' && (!value || value.length > 1024)) {
+        notice = 'Enter a passphrase up to 1024 characters';
+        return null;
+      }
+      if (
+        (field === 'storagePassword' && action !== 'storage-unlock') ||
+        field === 'newPassword' ||
+        (field === 'vaultPassword' && action === 'vault-create')
+      ) {
+        const again = await ask(
+          field === 'storagePassword' ? 'Repeat storage passphrase' : 'Repeat password'
+        );
+        if (again === null || stop.aborted) return null;
+        if (value !== again) {
           notice = 'Passwords do not match';
           return null;
         }
@@ -112,6 +137,40 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
       answers[field] = value;
     }
     return answers;
+  }
+  function storage(mode: StorageStatus, ready: () => void, target?: Location) {
+    active = true;
+    opening = ready;
+    if (target) {
+      location = target;
+      targeted = true;
+    }
+    const fresh = mode === 'setup';
+    show(
+      mode === 'recovery'
+        ? {
+            title: 'Storage locked · recovery required',
+            items: [
+              entry('Restore a complete backup including storage.kdf', ''),
+              entry('Use a compatible runtime with AES-256-GCM and scrypt', ''),
+              back,
+            ],
+          }
+        : {
+            title: 'Storage locked',
+            hint: fresh
+              ? 'Choose a separate passphrase'
+              : 'Original passphrase required · no reset',
+            items: [
+              entry(
+                fresh ? 'Create encrypted storage' : 'Unlock storage',
+                fresh ? 'storage-setup' : 'storage-unlock'
+              ),
+              back,
+            ],
+          }
+    );
+    paint();
   }
   function settings() {
     show({
@@ -188,6 +247,34 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
   }
   async function choose(item: Choice, stop: AbortSignal) {
     const { key } = item;
+    if (opening) {
+      if (key === 'back') return clear();
+      if (!key) return;
+      try {
+        await interactive(client, key, null, (challenge) => consent(challenge, stop), stop);
+      } catch (error) {
+        stop.throwIfAborted();
+        const mode = await request(client, 'storage.status', null, stop);
+        stop.throwIfAborted();
+        if (mode !== 'open') {
+          const feedback = notice;
+          storage(mode, opening);
+          if (mode !== 'recovery')
+            notice =
+              feedback ||
+              (error instanceof Error && error.message === 'Cancelled'
+                ? 'Cancelled'
+                : 'Storage locked · try again');
+          return;
+        }
+      }
+      stop.throwIfAborted();
+      opening();
+      opening = undefined;
+      if (targeted) return start(stop);
+      active = false;
+      return;
+    }
     if (key === 'back') {
       if (!status?.authenticated) {
         clear();
@@ -405,6 +492,7 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
   }
   return {
     open,
+    storage,
     press,
     render,
     active: () => active,

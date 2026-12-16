@@ -64,6 +64,7 @@ export function usage(): string {
 
 USAGE:
   argos serve [--config <path>]   Start the MCP server (what your MCP client runs)
+  argos tui --managed-home <path> [--encrypt]  Manage or unlock storage (--encrypt for an empty home)
   argos doctor --managed-home <path>  Check the running service and local installation
   argos setup [options]           Interactive configuration wizard (argos setup --help)
   argos connections               List configured connections as JSON (read-only)

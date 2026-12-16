@@ -6,7 +6,11 @@ export interface Verifier {
 }
 
 /** Different random salts and domains even if a human reuses a password. */
-export async function derive(domain: 'management' | 'vault', password: unknown, salt: string) {
+export async function derive(
+  domain: 'management' | 'vault' | 'storage',
+  password: unknown,
+  salt: string
+) {
   if (
     typeof password !== 'string' ||
     !password.length ||

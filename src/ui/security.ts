@@ -3,6 +3,9 @@ import type { LocalClient } from '../service/protocol.js';
 
 export type Mode = 'standard' | 'protected' | 'strict';
 export type SensitiveAction =
+  | 'storage-setup'
+  | 'storage-unlock'
+  | 'storage-backup'
   | 'setup'
   | 'login'
   | 'security'
@@ -27,6 +30,7 @@ export interface Settings {
 }
 export type Answers = {
   password?: string;
+  storagePassword?: string;
   newPassword?: string;
   vaultPassword?: string;
   secret?: string;
@@ -39,7 +43,15 @@ export interface Challenge {
   fields: (keyof Answers)[];
 }
 type Command = { operation: string; input: unknown };
+export type StorageStatus = 'setup' | 'locked' | 'plain' | 'open' | 'recovery';
 export interface Controls {
+  'storage.status': { input: null; result: StorageStatus };
+  'storage.prepare': { input: 'storage-setup' | 'storage-unlock'; result: Challenge };
+  'storage.confirm': {
+    input: { id: string; confirmed: true; storagePassword?: string };
+    result: null;
+  };
+  'storage.cancel': { input: { id: string }; result: null };
   'management.status': {
     input: null;
     result: Settings & {
@@ -65,13 +77,23 @@ export async function interactive(
   prompt: (challenge: Readonly<Challenge>) => Promise<Answers | null>,
   signal?: AbortSignal
 ): Promise<unknown> {
-  const challenge = await request(client, 'management.prepare', { operation, input }, signal);
+  const storage = operation === 'storage-setup' || operation === 'storage-unlock';
+  const challenge = storage
+    ? await request(client, 'storage.prepare', operation, signal)
+    : await request(client, 'management.prepare', { operation, input }, signal);
   const id = challenge.id;
   try {
     const answers = await prompt(challenge);
     if (!answers) throw Error('Cancelled');
-    return await request(client, 'management.confirm', { ...answers, id, confirmed: true }, signal);
+    return await request(
+      client,
+      storage ? 'storage.confirm' : 'management.confirm',
+      { ...answers, id, confirmed: true },
+      signal
+    );
   } finally {
-    await request(client, 'management.cancel', { id }).catch(() => undefined);
+    await request(client, storage ? 'storage.cancel' : 'management.cancel', { id }).catch(
+      () => undefined
+    );
   }
 }

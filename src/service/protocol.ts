@@ -15,8 +15,8 @@ export interface Session {
 
 /** Only explicitly safe error codes cross the IPC boundary. */
 export class RequestError extends Error {
-  readonly code: 'stale' | 'audit';
-  constructor(code: 'stale' | 'audit') {
+  readonly code: 'stale' | 'audit' | 'locked';
+  constructor(code: 'stale' | 'audit' | 'locked') {
     super(code);
     this.code = code;
   }
@@ -132,7 +132,7 @@ export function handshake(socket: Socket): Promise<LocalClient> {
         Object.keys(message).length !== 3 ||
         (!Object.hasOwn(message, 'result') &&
           (typeof message.error !== 'string' ||
-            !['stale', 'audit', 'cancelled', 'failed'].includes(message.error)))
+            !['stale', 'audit', 'locked', 'cancelled', 'failed'].includes(message.error)))
       )
         return void socket.destroy();
       const call = calls.get(id)!;
@@ -141,13 +141,15 @@ export function handshake(socket: Socket): Promise<LocalClient> {
       if (message.error)
         call.reject(
           new Error(
-            message.error === 'audit'
-              ? 'Security audit unavailable. Check storage and permissions.'
-              : message.error === 'stale'
-                ? 'Stale revision. Refresh the snapshot.'
-                : message.error === 'cancelled'
-                  ? 'Request cancelled. Outcome unknown.'
-                  : 'Service operation failed'
+            message.error === 'locked'
+              ? 'Storage locked. Open argos tui for local unlock or restore a complete backup.'
+              : message.error === 'audit'
+                ? 'Security audit unavailable. Check storage and permissions.'
+                : message.error === 'stale'
+                  ? 'Stale revision. Refresh the snapshot.'
+                  : message.error === 'cancelled'
+                    ? 'Request cancelled. Outcome unknown.'
+                    : 'Service operation failed'
           )
         );
       else call.resolve(message.result);

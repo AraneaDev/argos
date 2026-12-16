@@ -11,10 +11,10 @@ export async function paneHelper(args: string[]) {
     launchTarget(owner);
     const draft = ordinaryDraft(JSON.parse(process.env.ARGOS_PUBLIC_DRAFT ?? '{}'));
     delete process.env.ARGOS_PUBLIC_DRAFT;
-    const { runTerminal } = await import('../terminal/run.js');
+    const { runManagedTerminal } = await import('../terminal/run.js');
     const client = await connectLocal(home);
     try {
-      await runTerminal(client, undefined, { target: owner, draft });
+      await runManagedTerminal(client, undefined, { target: owner, draft });
       return;
     } finally {
       client.close();

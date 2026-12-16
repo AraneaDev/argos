@@ -1,3 +1,4 @@
+import type { StorageStatus } from '../ui/security.js';
 import { terminalManagement, type Location } from './management.js';
 import { emitKeypressEvents, type Key } from 'node:readline';
 import { PassThrough } from 'node:stream';
@@ -50,13 +51,26 @@ interface TerminalIO {
   output: NodeJS.WritableStream & { isTTY: boolean; columns: number; rows: number };
 }
 
+/** Probe storage before starting ordinary changes polling or accepting pane suggestions. */
+export async function runManagedTerminal(
+  client: LocalClient,
+  io: TerminalIO = { input: process.stdin, output: process.stdout },
+  location?: Location
+) {
+  if (!io.input.isTTY || !io.output.isTTY) throw Error('Interactive terminal required');
+  const mode = await request(client, 'storage.status', null);
+  return runTerminal(client, io, location, mode);
+}
+
 /** The caller owns the client. A pending refresh must never delay restoration. */
 export async function runTerminal(
   client: LocalClient,
   { input, output }: TerminalIO = { input: process.stdin, output: process.stdout },
-  location?: Location
+  location?: Location,
+  mode: StorageStatus = 'plain'
 ): Promise<void> {
   if (!input.isTTY || !output.isTTY) throw Error('Interactive terminal required');
+  let opening = mode !== 'open' && mode !== 'plain';
   const raw = input.isRaw;
   const flowing = input.readableFlowing;
   const keys = new PassThrough();
@@ -77,7 +91,7 @@ export async function runTerminal(
       output.write('\x1b[H\x1b[2JLocal service disconnected. Press Enter to exit.');
       return;
     }
-    if (location && !management.active()) {
+    if ((location || opening) && !management.active()) {
       quit();
       return;
     }
@@ -150,6 +164,11 @@ export async function runTerminal(
   let timer: NodeJS.Timeout | undefined;
   async function refresh() {
     try {
+      if (opening) {
+        await request(client, 'storage.status', null, stop.signal);
+        if (!stop.signal.aborted) timer = setTimeout(() => void refresh(), 1000);
+        return;
+      }
       const reply = await request(client, 'changes', cursor, stop.signal);
       if (stop.signal.aborted) return;
       cursor = { serviceId: reply.serviceId, sequence: reply.sequence };
@@ -180,10 +199,18 @@ export async function runTerminal(
     input.setRawMode(true);
     if (input === process.stdin && !input.isRaw) throw Error('Raw terminal required');
     output.write(enterTerminal);
-    if (!location) paint();
+    if (opening)
+      management.storage(
+        mode,
+        () => {
+          opening = false;
+        },
+        location
+      );
+    else if (!location) paint();
     keys.on('keypress', keypress);
     input.pipe(keys);
-    if (location) management.open(location);
+    if (location && !opening) management.open(location);
     void refresh();
     await finished;
     if (disconnected) throw Error('Local service disconnected');

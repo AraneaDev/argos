@@ -25,7 +25,8 @@ function record(input: unknown, ...keys: string[]): asserts input is Record<stri
 export function managementController(
   runtime: Runtime,
   service: ReturnType<typeof createDiagnostics>,
-  lifetime: AbortSignal
+  lifetime: AbortSignal,
+  encrypted = false
 ): Controller {
   const { connections, references } = service;
   const form = connectionForm(connections, () => ({
@@ -34,7 +35,7 @@ export function managementController(
       .entries<{ name: string }>('policy:')
       .map(([key, row]) => ({ id: key.slice(7), name: row.name })),
   }));
-  const files = filePages(runtime, connections, home);
+  const files = filePages(runtime, connections, home, encrypted);
   const credentials = credentialPages(references, home);
   const controls = quickControls(service);
   let current = new Map<string, Control>();

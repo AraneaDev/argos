@@ -1,3 +1,5 @@
+import { encryptedBackup, checkDestination, protection } from '../storage/bootstrap.js';
+import { RequestError } from '../service/protocol.js';
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute } from 'node:path';
 import { createImporter } from '../migration/import.js';
@@ -11,7 +13,8 @@ import { apply, back, describe, field, link, type Page } from './pages.js';
 export function filePages(
   runtime: Runtime,
   connections: Connections,
-  home: (hint?: string) => Page
+  home: (hint?: string) => Page,
+  encrypted: boolean
 ) {
   let pending: ReturnType<typeof importForm> | undefined;
   function cancel() {
@@ -100,6 +103,42 @@ export function filePages(
                 await restoreExport(connections, data, revision);
                 return home('Restored disabled');
               }
+            ),
+            back(home),
+          ],
+        };
+      }),
+      field('Encrypted backup · new absolute directory', '', (destination) => {
+        checkDestination(destination);
+        const expected = connections.revision();
+        return {
+          title: 'Encrypted backup',
+          items: [
+            apply(
+              'Create encrypted copy',
+              'storage-backup',
+              [
+                destination,
+                ...protection,
+                'Includes all records. External credentials stay with their provider.',
+                encrypted
+                  ? 'Original home remains active.'
+                  : 'Original home remains plaintext and active. Retain or remove it separately.',
+                'To restore, select the verified copy as a separate managed home.',
+              ],
+              async (signal, values) => {
+                await encryptedBackup(
+                  runtime.stores,
+                  destination,
+                  values.storagePassword,
+                  signal,
+                  () => {
+                    if (connections.revision() !== expected) throw new RequestError('stale');
+                  }
+                );
+                return home('Verified encrypted copy · original still active');
+              },
+              ['storagePassword']
             ),
             back(home),
           ],
