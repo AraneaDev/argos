@@ -1,3 +1,4 @@
+import { reconcile } from '../migration/recovery.js';
 import { getLogger } from '../utils/logger.js';
 import { securityEvent } from '../utils/audit-logger.js';
 import { managementController } from '../management/controller.js';
@@ -27,6 +28,9 @@ async function start(home: string) {
     const runtime = await openRuntime(root, access?.key);
     try {
       if (access) securityEvent(runtime.stores.config, access.session, access.action, 'authorized');
+      // A locked vault must remain unlockable. A pending owner still blocks
+      // publication until the authenticated import or rotation retries cleanup.
+      await reconcile(runtime).catch(() => undefined);
       const encrypted = !!access;
       const diagnostics = createDiagnostics(runtime);
       const management = createManagement(runtime, (lifetime, sessionId) =>

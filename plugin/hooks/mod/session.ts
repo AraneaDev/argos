@@ -4,9 +4,10 @@
  */
 import type { UiPane } from 'claude-code'
 
-import { reloadConnections, reloadQueries } from './loaders'
+import { startPolling, stopPolling } from './loaders'
+import { cliEnv } from './cli'
 import type { Port } from './port'
-import { mod, PANE } from './state'
+import { INITIAL, mod, PANE } from './state'
 
 /** What `/argos` answers to anything it does not take. */
 const USAGE = 'Usage: /argos to toggle the Argos pane.'
@@ -24,7 +25,7 @@ const message = (err: unknown): string => (err instanceof Error ? err.message : 
 export async function registerCommand(io: Port): Promise<boolean> {
   if (mod.registration.registered) return true
   try {
-    await io.command.register({ name: 'argos', description: 'Toggle the Argos pane: connections, schema and every query Claude runs' })
+    await io.command.register({ name: 'argos', description: 'Toggle Argos connections, settings, activity and approvals' })
     mod.registration.registered = true
     return true
   } catch (err) {
@@ -39,7 +40,7 @@ export async function registerCommand(io: Port): Promise<boolean> {
 /** Retries a refused registration after the `attempt`-th delay, then the next; past the last, the end of a turn tries again. */
 export function retryRegister(io: Port, attempt: number, gen = mod.generations.register): void {
   const delay = REGISTER_RETRY_MS[attempt]
-  if (delay === undefined || mod.registration.registered || mod.session.disabled || gen !== mod.generations.register) return
+  if (delay === undefined || mod.registration.registered || gen !== mod.generations.register) return
   try {
     mod.registration.timer = io.clock.after(delay, () => {
       mod.registration.timer = null
@@ -53,32 +54,22 @@ export function retryRegister(io: Port, attempt: number, gen = mod.generations.r
   }
 }
 
-/** Start-up: the pane opens at once when the person asked for that (`openPaneOnStart`). */
-export async function startUp(io: Port, openOnStart: boolean): Promise<void> {
-  mod.session.startedAt = await io.clock.now()
-  if (openOnStart) await openPane(io)
-}
-
-/**
- * Opens the pane and reads the connections again: every open does, so the
- * pane never presents an old list as current. The read runs on a timer. A
- * pane left unplaced is the person's layout, not a failure of the mod.
- * The pane asks for no ground of its own, so the terminal's shows through; a
- * host older than that option refuses the open, and is asked again without it.
- * Resolves to why the pane could not be opened, or null when it was.
- */
+/** Reset the public snapshot each time the pane opens. */
 export async function openPane(io: Port): Promise<string | null> {
-  await reloadConnections(io)
-  await reloadQueries(io)
+  const env = await cliEnv(io)
+  if (!env.ok) return env.reason
+  await io.state.managed.update(() => INITIAL.managed)
   try {
     await io.ui.open({ id: PANE, title: 'Argos', backgroundColor: 'transparent' })
-    return null
   } catch {
-    return io.ui
-      .open({ id: PANE, title: 'Argos' })
-      .then(() => null)
-      .catch((err: unknown) => message(err))
+    try {
+      await io.ui.open({ id: PANE, title: 'Argos' })
+    } catch {
+      return 'no surface'
+    }
   }
+  startPolling(io)
+  return null
 }
 
 /** Whether the pane is open now. */
@@ -92,18 +83,19 @@ export async function runCommand(io: Port, args: string): Promise<string> {
   try {
     if (args.trim() !== '') return USAGE
     if (await paneOpen(io)) {
-      await io.ui.close({ id: PANE }).catch(() => undefined)
+      await io.ui.close({ id: PANE })
+      stopPolling()
       return 'Argos pane closed.'
     }
     const failed = await openPane(io)
     return failed === null ? 'Argos pane opened.' : `argos: the pane could not be opened (${failed})`
-  } catch (err) {
-    return `argos: ${message(err)}`
+  } catch {
+    return 'argos: pane unavailable'
   }
 }
 
 /** A turn of the main loop has ended: a registration still refused once the timed retries ran out is asked for again. */
 export async function endTurn(io: Port, agentId: string | undefined): Promise<void> {
-  if (agentId !== undefined || mod.session.disabled) return
+  if (agentId !== undefined) return
   if (!mod.registration.registered && mod.registration.timer === null) await registerCommand(io)
 }

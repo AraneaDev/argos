@@ -30,13 +30,11 @@ type Engine = EngineInterface
  * added in both places.
  */
 export type Port = {
-  clock: Pick<Engine['clock'], 'now' | 'after' | 'every'>
-  ui: Pick<Engine['ui'], 'log' | 'toast' | 'copy' | 'focus' | 'scroll' | 'panes' | 'invalidate' | 'open' | 'close'>
-  session: Pick<Engine['session'], 'root' | 'id'>
+  clock: Pick<Engine['clock'], 'after'>
+  ui: Pick<Engine['ui'], 'log' | 'toast' | 'focus' | 'panes' | 'open' | 'close'>
   process: Pick<Engine['process'], 'run'>
   fs: { read(path: string): Promise<string> }
   command: Pick<Engine['command'], 'register'>
-  prompt: Pick<Engine['prompt'], 'fill'>
   plugin: { root: string }
   state: Cells
 }

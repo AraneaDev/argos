@@ -7,17 +7,14 @@
 import { launcherRows } from './management'
 import type { Elements, RenderElement, RenderNode, RenderSurface, UiPressArgument } from 'claude-code'
 
-import { paneHeight } from '../lib/cards'
-import { paneLayout, shrinkRows } from '../lib/layout'
-import type { PaneModel } from '../lib/layout'
-import { dimRow, pressLabel, rowsHeight, textStyle } from '../lib/rows'
+import { dimRow, pressLabel, textStyle } from '../lib/rows'
 import { cells } from '../lib/text'
 import type { Row, Segment } from '../lib/types'
 import { managedHandlers, type Handlers } from './actions'
 import { privateTab, screenRows, screens } from '../shared/model'
 import { reduce, screenCommand } from '../shared/reduce'
 import type { Port } from './port'
-import { fieldKey, mod, seedOf } from './state'
+import { initialView } from '../shared/model'
 
 /** A segment no press or field sets apart: plain text. */
 const plain = (s: Segment): boolean => s.press === undefined && s.field === undefined
@@ -76,14 +73,13 @@ function drawSegment(act: Handlers, ui: Elements[RenderSurface], s: Segment, ter
   // A Button draws exactly its segment's cells: only a tint needs a Box under it.
   const ground = (key: string, element: RenderNode) => (s.bg === undefined ? element : framed(element, `${key}-bg`, s.bg))
   if (s.field && Input !== undefined) {
-    // The value is the field's seed, never the text as typed (see `seeds`). Under a new key at each run (`epoch`): the input empties itself on Enter, and only a new one holds the draft again.
-    const key = fieldKey(s.field.id, s.field.epoch)
+    const key = 'field:' + s.field.id
     return framed(
       <Input
         key={key}
-        value={s.field.id.startsWith('ordinary:') ? s.field.value : seedOf(key, s.field.value)}
+        value={s.field.value}
         placeholder={s.field.placeholder}
-        submitLabel={s.field.id.startsWith('ordinary:') ? 'apply' : 'run'}
+        submitLabel="apply"
         autoFocus
         onInput={(value: string) => act.type(s.field!.id, value)}
         onSubmit={(value: string) => act.submit(s.field!.id, value)}
@@ -181,24 +177,6 @@ function drawRow(act: Handlers, ui: Elements[RenderSurface], row: Row, columns: 
   )
 }
 
-/** The pane's model from state: everything a layout reads, read once per render. */
-async function paneModel(io: Port, terminal: boolean): Promise<PaneModel> {
-  return {
-    config: await io.state.config.read(),
-    connections: await io.state.connections.read(),
-    schema: await io.state.schema.read(),
-    history: await io.state.history.read(),
-    pins: await io.state.pins.read(),
-    result: await io.state.result.read(),
-    draft: await io.state.draft.read(),
-    editor: await io.state.editor.read(),
-    since: mod.session.startedAt,
-    view: await io.state.view.read(),
-    now: await io.clock.now(),
-    terminal,
-  }
-}
-
 /** The pane when it could not be drawn: one dim line saying why. */
 export function failurePane(act: Handlers, ui: Elements[RenderSurface], columns: number, terminal: boolean, err: unknown): RenderElement {
   const { Box } = ui
@@ -210,99 +188,11 @@ export function failurePane(act: Handlers, ui: Elements[RenderSurface], columns:
   )
 }
 
-/**
- * How much text the pane lets one drawing hold. The engine refuses no tree
- * for its size: it draws the first 100,000 characters of its texts (children,
- * labels, link texts, code) and cuts the rest, so the pane stays under that,
- * with room to spare, rather than see its last rows cut mid-line.
- */
-export const TEXT_BUDGET = 90_000
-
-/** The fewest rows the pane lays its lists out for when it gives rows back to fit its budget. */
-export const SHORT_ROWS = 16
-
-/**
- * A drawn tree's size as the engine bounds it: the characters of every text
- * it draws (children, labels, link texts, code sources, alts). The engine's
- * element keeps its children beside its props; a JSX element, as the specs
- * build one, inside them: both are read.
- */
-export function drawnText(tree: unknown): number {
-  if (typeof tree === 'string') return tree.length
-  if (Array.isArray(tree)) return tree.reduce((n: number, t) => n + drawnText(t), 0)
-  if (tree === null || typeof tree !== 'object') return 0
-  const { props = {}, children } = tree as { props?: Record<string, unknown>; children?: unknown }
-  const own = ['label', 'text', 'source', 'alt'].reduce((n, k) => n + (typeof props[k] === 'string' ? (props[k] as string).length : 0), 0)
-  return own + drawnText(children) + drawnText(props.children)
-}
-
-/**
- * The Argos pane, for a pane `bodyColumns` wide scrolled as `scroll` says.
- * When the rows are taller than the window the footer bar is drawn over its
- * last rows wherever it is scrolled to. A failure to draw is one dim line,
- * never a throw into the session.
- */
-export async function drawPane(io: Port, ui: Elements[RenderSurface], surface: RenderSurface, props: { bodyColumns: number; scroll?: { offset: number; bodyRows: number } }, act: Handlers): Promise<RenderElement> {
-  const { Box } = ui
-  const columns = Math.max(1, props.bodyColumns)
-  const terminal = surface === 'terminal'
-  let model: PaneModel
-  let height: number
-  try {
-    model = await paneModel(io, terminal)
-    height = paneHeight(props.scroll)
-  } catch (err) {
-    return failurePane(act, ui, columns, terminal, err)
-  }
-  const offset = Math.max(0, props.scroll?.offset ?? 0)
-  const build = (rows: number): RenderElement => {
-    const laidOut = paneLayout(model, columns, rows)
-    // Kept for the wheel: the last layout drawn is the one on screen.
-    mod.drawn.rows = laidOut.body
-    mod.drawn.offset = offset
-    if (!laidOut.pinned) {
-      return (
-        <Box key="pane" flexDirection="column">
-          {[...laidOut.body, ...laidOut.footer].map(row => drawRow(act, ui, row, columns, terminal))}
-        </Box>
-      )
-    }
-    // Taller than the window: the bar is drawn over its last rows wherever it is scrolled to, and the body ends in room for it.
-    const reserve: Row[] = laidOut.footer.map((_, i) => ({ key: `bar-room-${i}`, segments: [{ text: ' ' }] }))
-    const top = Math.min(offset, rowsHeight(laidOut.body) + reserve.length - rows) + rows - laidOut.footer.length
-    return (
-      <Box key="pane" flexDirection="column">
-        {[...laidOut.body, ...reserve].map(row => drawRow(act, ui, row, columns, terminal))}
-        <Box key="bar" position="absolute" top={Math.max(0, top)} left={0} width={columns} flexDirection="column">
-          {laidOut.footer.map(row => drawRow(act, ui, row, columns, terminal))}
-        </Box>
-      </Box>
-    )
-  }
-  try {
-    const first = build(height)
-    const weight = drawnText(first)
-    if (weight <= TEXT_BUDGET) return first
-    // Lists make most of the weight: fewer rows each try, in proportion to the budget, down to SHORT_ROWS at the last.
-    const fitted = shrinkRows(height, SHORT_ROWS, TEXT_BUDGET, { tree: first, weight }, rows => {
-      const smaller = build(rows)
-      return { tree: smaller, weight: drawnText(smaller) }
-    })
-    if (fitted.weight <= TEXT_BUDGET) return fitted.tree
-    // Still past the budget at the fewest rows: one line says so, rather than a tree the engine would cut mid-line.
-    if (!mod.pane.tooLargeLogged) {
-      mod.pane.tooLargeLogged = true
-      io.ui.log(`argos: the pane was too large to draw (${fitted.weight} characters at ${fitted.rows} rows), so it drew one line instead`, { to: 'debug' })
-    }
-    return failurePane(act, ui, columns, terminal, new Error('too large to draw here: make the pane narrower'))
-  } catch (err) {
-    return failurePane(act, ui, columns, terminal, err)
-  }
-}
-
 export async function drawManaged(io: Port, ui: Elements[RenderSurface], surface: RenderSurface, props: { bodyColumns: number; scroll?: { bodyRows: number } }): Promise<RenderElement> {
   const { Box } = ui
-  const view = reduce(await io.state.managed.read(), { type: 'resize', width: props.bodyColumns, height: paneHeight(props.scroll) })
+  const current = await io.state.managed.read().catch(() => null)
+  if (!current) return failurePane(managedHandlers(io, initialView()), ui, props.bodyColumns, surface === 'terminal', 'state unavailable')
+  const view = reduce(current, { type: 'resize', width: props.bodyColumns, height: props.scroll?.bodyRows || 40 })
   const act = managedHandlers(io, view)
   if (view.launcher) {
     const menu = launcherRows(view)

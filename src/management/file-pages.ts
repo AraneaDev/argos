@@ -22,6 +22,7 @@ export function filePages(
     pending = undefined;
   }
   function legacy(path: string): Page {
+    if (!isAbsolute(path)) throw Error('Absolute path required');
     let cwd = dirname(path),
       destination: Destination = 'vault';
     function page(): Page {
@@ -146,5 +147,5 @@ export function filePages(
       }),
     ];
   }
-  return { actions, cancel };
+  return { actions, cancel, legacy };
 }

@@ -8,4 +8,4 @@
 import { startSetup } from './setup/cli.js';
 
 process.stderr.write("argos-setup is deprecated and will be removed; run 'argos setup' instead.\n");
-startSetup(process.argv.slice(2));
+await startSetup(process.argv.slice(2));

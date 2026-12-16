@@ -1,85 +1,43 @@
-import { resolveCommand, usage } from '../../../src/cli/commands.js';
+import { options, resolveCommand, usage } from '../../../src/cli/commands.js';
+import { resolve } from 'node:path';
 
-// `argos` is one command with subcommands. With nothing to do it prints
-// usage rather than starting a silent stdio server.
-describe('resolveCommand', () => {
-  it('prints help when no subcommand is given', () => {
-    expect(resolveCommand([])).toEqual({ kind: 'help', args: [] });
-  });
-
-  it.each(['help', '--help', '-h'])('treats %s as help', (arg) => {
-    expect(resolveCommand([arg])).toEqual({ kind: 'help', args: [] });
-  });
-
-  it.each(['version', '--version', '-v'])('treats %s as version', (arg) => {
-    expect(resolveCommand([arg])).toEqual({ kind: 'version', args: [] });
-  });
-
-  it('starts the server on serve, passing what follows through', () => {
-    expect(resolveCommand(['serve', '--config', '/etc/argos/config.ini'])).toEqual({
-      kind: 'serve',
-      args: ['--config', '/etc/argos/config.ini'],
-    });
-  });
-
-  it('runs the wizard on setup, passing what follows through', () => {
-    expect(resolveCommand(['setup', '--template=minimal'])).toEqual({
-      kind: 'setup',
-      args: ['--template=minimal'],
-    });
-  });
-
-  it('names an unknown subcommand instead of guessing', () => {
-    expect(resolveCommand(['serv'])).toEqual({ kind: 'unknown', args: [], name: 'serv' });
-  });
-
-  it('does not take a flag before the subcommand as the subcommand', () => {
-    expect(resolveCommand(['--config', 'x.ini'])).toEqual({
-      kind: 'unknown',
-      args: [],
-      name: '--config',
-    });
-  });
-});
-
-describe('pane subcommands', () => {
-  it.each([
-    'connections',
-    'schema',
-    'query',
-    'history',
-    'result',
-    'pin',
-    'unpin',
-    'pins',
-    'install-plugin',
-  ])('resolves %s, passing what follows through', (kind) => {
-    expect(resolveCommand([kind, 'demo', '--refresh'])).toEqual({
+test.each(['help', '--help', '-h'])('%s shows help', (flag) =>
+  expect(resolveCommand([flag]).kind).toBe('help')
+);
+test.each(['version', '--version', '-v'])('%s shows the version', (flag) =>
+  expect(resolveCommand([flag]).kind).toBe('version')
+);
+test.each(['serve', 'tui', 'setup', 'doctor', 'install-plugin'])(
+  '%s is advertised and accepts options',
+  (kind) => {
+    expect(usage()).toContain('argos ' + kind);
+    expect(resolveCommand([kind, '--managed-home', resolve('.')])).toEqual({
       kind,
-      args: ['demo', '--refresh'],
+      args: ['--managed-home', resolve('.')],
     });
-  });
+  }
+);
+test('opens the terminal when invoked directly', () => {
+  expect(resolveCommand([]).kind).toBe('tui');
+  expect(resolveCommand(['--managed-home', resolve('.')]).kind).toBe('tui');
+  expect(resolveCommand(['serv']).kind).toBe('unknown');
+  expect(resolveCommand(['constructor']).kind).toBe('unknown');
 });
-
-describe('usage', () => {
-  it('lists every subcommand', () => {
-    const text = usage();
-    for (const sub of [
-      'serve',
-      'setup',
-      'help',
-      'version',
-      'connections',
-      'schema',
-      'query',
-      'history',
-      'result',
-      'pin',
-      'unpin',
-      'pins',
-      'install-plugin',
-    ]) {
-      expect(text).toContain(`argos ${sub}`);
-    }
-  });
+test.each([
+  ['--config'],
+  ['--config='],
+  ['--config', '--managed-home'],
+  ['--config=one', '--config', 'two'],
+  ['--managed-home', 'relative'],
+  ['--managed-home', resolve('.'), '--managed-home', resolve('two')],
+  ['--encrypt'],
+  ['--sql', 'invalid'],
+])('rejects invalid stdio arguments including %s', (...args) => {
+  expect(() => options(args, 'serve')).toThrow();
+});
+test('legacy mapping accepts both spellings and resolves against the client launch directory', () => {
+  for (const args of [['--config', 'legacy.ini'], ['--config=legacy.ini']]) {
+    expect(options(args, 'serve').config).toBe(resolve('legacy.ini'));
+    expect(() => options(args, 'doctor')).toThrow();
+  }
 });

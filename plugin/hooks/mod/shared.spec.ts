@@ -151,3 +151,23 @@ it('projects only pending IDs and deadlines, reports replacement and keeps a pub
   expect(port.runs.at(-1)?.argv.at(-1)).toBe('approvals')
   expect((await port.io.state.managed.read()).launcher).toEqual(launcher)
 })
+
+it('rejects a stale install with an INI, including mixed environment metadata', async () => {
+  const { cliEnv } = await import('./cli')
+  for (const extra of [{ config: '/legacy.ini' }, { config: '/legacy.ini', home: '/private' }]) {
+    reset({})
+    const port = fakePort({ files: { [ENV_PATH]: JSON.stringify({ node: '/node', cli: '/cli', ...extra }) } })
+    expect((await cliEnv(port.io)).ok).toBe(false)
+    expect(port.runs).toEqual([])
+  }
+})
+
+it('opens setup on a fresh empty snapshot without launching a privileged session', async () => {
+  const port = fixture()
+  port.snapshot.connections = []
+  port.snapshot.sequence = 0
+  await port.io.ui.open({id:PANE,title:'Argos'})
+  await refreshView(port.io,0)
+  expect((await port.io.state.managed.read()).launcher).toEqual({at:0})
+  expect(port.runs).toHaveLength(1)
+})

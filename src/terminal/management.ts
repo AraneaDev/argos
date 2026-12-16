@@ -25,6 +25,7 @@ type Review = { lines: string[]; page: number; last: number; finish: (yes: boole
 export interface Location {
   target: string;
   draft?: OrdinaryDraft;
+  legacyPath?: string;
 }
 const labels = {
   password: 'Management password',

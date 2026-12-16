@@ -3,7 +3,7 @@
  * of keys. Pure, like the rest of the layout; ported from the Knossos pane's
  * chrome so the two read as one family.
  */
-import type { PaneTab } from '../../types'
+import type { PaneTab } from './legacy'
 import type { ConnectionView } from './contract'
 import { widthGauge } from './gauge'
 import { ACCENT, CHIP_BG, engineColour, HEADING, ON_FILL, STATUS_COLOURS } from './palette'

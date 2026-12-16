@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
-import type { View } from '../../types'
+import type { View } from './legacy'
 import type { ConnectionView, JournalEntry, SchemaView } from './contract'
 import { INITIAL_VIEW, paneLayout, shrinkRows, withScrollsKept } from './layout'
 import { paneRows } from './__tests__/views'

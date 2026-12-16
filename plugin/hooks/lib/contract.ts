@@ -9,17 +9,17 @@ export type Source = 'claude' | 'pane'
 export type Outcome = 'ok' | 'error' | 'blocked'
 
 /** The schema shapes are declared in the mod's state contract, which must stand alone. */
-export type { ColumnInfo, ForeignKey, SchemaChange, SchemaView, TableInfo } from '../../types'
+export type { ColumnInfo, ForeignKey, SchemaChange, SchemaView, TableInfo } from './legacy'
 
 /** The query shapes are declared in the mod's state contract, which must stand alone. */
-export type { JournalEntry, Pin, SpoolPage } from '../../types'
+export type { JournalEntry, Pin, SpoolPage } from './legacy'
 
 /**
  * One configured connection, as `argos connections` lists it: declared in the
  * mod's state contract (`types/index.d.ts`), which must stand alone, since
  * the session state holds it.
  */
-export type { ConnectionView } from '../../types'
+export type { ConnectionView } from './legacy'
 
 /** What `argos unpin` prints. */
 export type Unpinned = { removed: boolean }

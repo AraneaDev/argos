@@ -2,7 +2,7 @@
   "name": "argos",
   "displayName": "Argos",
   "version": "6.2.1",
-  "description": "A pane beside the chat for Argos: the connections, the schema, and every query Claude runs against your databases.",
+  "description": "Local SQL management, inspection and approval review in Claude Code.",
   "author": {
     "name": "AraneaDev",
     "url": "https://github.com/AraneaDev"
@@ -30,12 +30,6 @@
       "title": "Open pane on start",
       "description": "Open the Argos pane when a session starts.",
       "default": false
-    },
-    "serverName": {
-      "type": "string",
-      "title": "MCP server name",
-      "description": "The name the Argos MCP server is registered under in Claude Code.",
-      "default": "argos"
     }
   }
 }

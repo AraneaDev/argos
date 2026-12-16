@@ -1,10 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, realpathSync, statSync } from 'node:fs';
-import { resolve, isAbsolute } from 'node:path';
+import { resolve, isAbsolute, dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { managedSshBind } from '../utils/managed-ssh.js';
 import type { ExternalIdentity, SecretRef } from '../credentials/providers.js';
-import { dataDirFor } from '../pane/store.js';
+import { isMapped as mapped, mapping } from './mapping.js';
 import { loadConfiguration, usesAzureCliAuth, type FullyParsedConfig } from '../utils/config.js';
 import type { DatabaseConfig } from '../types/index.js';
 import {
@@ -182,7 +182,7 @@ export function createImporter(runtime: Runtime, destination: Destination, legac
   if (!isAbsolute(legacyCwd)) throw new Error('Expected absolute legacy working directory');
   const { stores } = runtime;
   const store = stores.config;
-  const mapping = (path: string) => 'migration:path:' + path;
+  const isMapped = (path: string) => mapped(store, path);
   const revision = () => store.get<number>('revision') ?? 0;
   const connections = () => store.entries<{ name: string; enabled: boolean }>('connection:');
   const shared = () =>
@@ -191,15 +191,6 @@ export function createImporter(runtime: Runtime, destination: Destination, legac
       .map(([key, { name }]) => ({ id: key.slice('connection:'.length), name }))
       .sort((a, b) => a.id.localeCompare(b.id));
   let review: { input: string; digest: string; preview: ImportPreview } | undefined;
-
-  function isMapped(path: string) {
-    if (!isAbsolute(path)) return false;
-    try {
-      return store.get(mapping(realpathSync(path))) === true;
-    } catch {
-      return false;
-    }
-  }
 
   async function previewImport(input: string): Promise<ImportPreview> {
     review = undefined;
@@ -246,7 +237,7 @@ export function createImporter(runtime: Runtime, destination: Destination, legac
     const preview: ImportPreview = {
       path: canonical,
       legacyCwd,
-      history: dataDirFor(input),
+      history: join(dirname(input), '.argos'),
       mapped,
       revision: revision(),
       shared: enabled,

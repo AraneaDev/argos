@@ -8,7 +8,7 @@
  * stat tiles from `tiles.ts`; each tab's cards are dispatched from
  * {@link tabArrangement}.
  */
-import type { ConnectionsState, EditorState, HistoryState, PaneTab, PinsState, ResultState, SchemaState, View } from '../../types'
+import type { ConnectionsState, EditorState, HistoryState, PaneTab, PinsState, ResultState, SchemaState, View } from './legacy'
 import type { Arrangement, Block, Section } from './cards'
 import { arrange, scrolledTo } from './cards'
 import { editorArrangement } from './editor-view'

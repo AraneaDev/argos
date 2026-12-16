@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'nod
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { openRuntime } from '../../../src/service/runtime.js';
-import { SetupWizard } from '../../../src/setup/wizard.js';
+import { importForm } from '../../../src/ui/import.js';
 import { createImporter } from '../../../src/migration/import.js';
 import { loadConfiguration } from '../../../src/utils/config.js';
 import type { SecretRef } from '../../../src/credentials/providers.js';
@@ -221,15 +221,14 @@ test('guided setup only publishes after explicit consent and preserves inline Pu
   const inline = 'PuTTY-User-Key-File-3: ssh-ed25519\nEncryption: none\nComment: secret-canary';
   writeFileSync(path, source.replace('keyfile', JSON.stringify(inline)));
   const before = hash();
-  await expect(
-    SetupWizard.guidedImport(path, importer, async (preview) => {
-      expect(JSON.stringify(preview)).not.toMatch(/PuTTY|canary/);
-      expect(preview.connections).toHaveLength(4);
-      return false;
-    })
-  ).resolves.toBe(false);
+  const form = importForm(importer);
+  const review = await form.preview(path);
+  expect(JSON.stringify(review)).not.toMatch(/PuTTY|canary/);
+  expect(review.connections).toHaveLength(4);
+  form.cancel();
+  await expect(form.confirm(review.confirmationIds)).rejects.toThrow();
   expect(importer.isMapped(path)).toBe(false);
-  await expect(SetupWizard.guidedImport(path, importer, async () => true)).resolves.toBe(true);
+  await form.confirm((await form.preview(path)).confirmationIds);
   const rows = runtime.stores.config.entries<{ credentials: { ssh?: SecretRef } }>('connection:');
   const ssh = rows.find(([, r]) => r.credentials.ssh)![1].credentials.ssh!;
   const value = Buffer.from(await runtime.providers.resolveSecret(ssh)).toString();

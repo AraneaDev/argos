@@ -380,9 +380,15 @@ export function managementController(
   }
   async function start(input: unknown): Promise<Page> {
     if (typeof input === 'string') input = { target: input };
-    record(input, 'target', 'draft');
+    record(input, 'target', 'draft', 'legacyPath');
     if (typeof input.target !== 'string') throw Error('Invalid location');
     const { kind, id, revision: expected } = launchTarget(input.target);
+    if (input.legacyPath !== undefined) {
+      if (kind !== 'import' || typeof input.legacyPath !== 'string')
+        throw Error('Invalid import path');
+      checkText(input.legacyPath);
+      return files.legacy(input.legacyPath);
+    }
     const draft = ordinaryDraft(input.draft ?? {});
     await form.dispatch({ type: 'cancel' });
     if (id && connections.get(id).revision !== expected) throw new RequestError('stale');

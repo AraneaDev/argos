@@ -1,3 +1,4 @@
+import { isMapped } from '../migration/mapping.js';
 import type { createDiagnostics } from '../management/diagnostics.js';
 import type { createApprovals } from '../policy/approvals.js';
 import type { PendingApproval } from '../ui/approvals.js';
@@ -20,6 +21,7 @@ interface Connection {
 }
 type Listing = (Omit<Connection, 'enabled'> & { id: string })[];
 export interface Operations extends Controls {
+  'migration.mapped': { input: string; result: boolean };
   doctor: {
     input: null;
     result: ReturnType<typeof installationChecks>;
@@ -68,6 +70,8 @@ export function createRouter(
   async function route(session: Session, op: string, input: unknown): Promise<unknown> {
     session.signal.throwIfAborted();
     if (management && op.startsWith('management.')) return management.route(session, op, input);
+    if (op === 'migration.mapped' && typeof input === 'string')
+      return isMapped(stores.config, input);
     if (op === 'doctor' && input === null && doctor) return doctor();
     if (op === 'status' && input === null)
       return {

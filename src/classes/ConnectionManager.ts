@@ -29,7 +29,6 @@ import {
   recordSuccess,
 } from '../utils/circuit-breaker.js';
 import { CircuitOpenError, sanitizeError } from '../utils/error-handler.js';
-import { writeAuditLog } from '../utils/audit-logger.js';
 import {
   isPrivilegeReport,
   privilegeWarning,
@@ -830,14 +829,6 @@ export class ConnectionManager extends EventEmitter {
         this.queryCache.invalidate(dbName);
       }
 
-      // Fire-and-forget audit log
-      const dbConfig = this.getDatabaseConfig(dbName);
-      if (!this.managed && dbConfig?.audit_log) {
-        writeAuditLog(dbName, query, durationMs, 'success').catch(
-          /* audit is best-effort */ () => undefined
-        );
-      }
-
       return result;
     } catch (error) {
       const durationMs = Date.now() - startTime;
@@ -868,14 +859,6 @@ export class ConnectionManager extends EventEmitter {
       }
 
       this.metrics?.recordQuery(dbName, durationMs, false, category);
-
-      // Fire-and-forget audit log
-      const dbConfig = this.getDatabaseConfig(dbName);
-      if (!this.managed && dbConfig?.audit_log) {
-        writeAuditLog(dbName, query, durationMs, `error:${category}`).catch(
-          /* audit is best-effort */ () => undefined
-        );
-      }
 
       throw error;
     }

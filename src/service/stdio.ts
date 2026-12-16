@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
@@ -7,8 +9,19 @@ import { connectLocal } from './lifecycle.js';
 import { request, serviceDispatcher } from './router.js';
 
 /** One private connection per MCP client. Never reconnect or resubmit an interrupted call. */
-export async function managedStdio(home: string) {
+export async function managedStdio(home: string, legacyPath?: string) {
+  // The service owns all mappings. An uninitialized home cannot contain one.
+  // Avoid creating plaintext storage before the user chooses setup encryption.
+  if (legacyPath !== undefined && !existsSync(join(home, 'argos.db'))) throw Error('Unmapped INI');
   const client = await connectLocal(home);
+  if (legacyPath !== undefined) {
+    try {
+      if (!(await request(client, 'migration.mapped', legacyPath))) throw Error('Unmapped INI');
+    } catch (error) {
+      client.close();
+      throw error;
+    }
+  }
   const mcp = new Server(
     { name: SERVER_NAME, version: SERVER_VERSION },
     { capabilities: { tools: {} } }

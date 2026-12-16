@@ -20,23 +20,29 @@ diff -qr "$stage/package" "$stage/unzipped"
   test "$(node dist/cli.js --version)" = "Argos v$version"
   node --input-type=module <<'JS'
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { installPlugin } from './dist/cli/install-plugin.js';
 
 const root = process.cwd();
-const configPath = join(root, 'test.ini');
-writeFileSync(configPath, '[database.test]\n');
+const managedHome = join(root, 'managed');
+const marketplace = join(root, 'marketplace');
+for (const path of ['dist/cli/pane-commands.js', 'dist/setup/wizard.js', 'dist/classes/SQLMCPServer.js', 'dist/tools/handlers', 'dist/pane/store.js', 'plugin/hooks/mod/editor.ts']) {
+  assert.ok(!existsSync(path), 'unexpected legacy path ' + path);
+}
+assert.ok(existsSync('dist/service/main.js'));
 const calls = [];
 const result = await installPlugin({
-  repoRoot: root, scope: 'user', execute: true, configPath,
+  repoRoot: root, scope: 'user', execute: true, managedHome, marketplace, list: async () => [],
   run: async argv => { calls.push(argv); return 0; },
 });
 assert.equal(calls.length, 2);
 const plugin = join(result.outDir, 'plugins/argos');
 const json = path => JSON.parse(readFileSync(path, 'utf8'));
 assert.equal(json(join(plugin, '.claude-plugin/plugin.json')).version, json('package.json').version);
-assert.equal(json(join(plugin, 'hooks/argos.env.json')).config, configPath);
+assert.deepEqual(json(join(plugin, 'hooks/argos.env.json')), { node: process.execPath, cli: join(root, 'dist/cli.js'), home: managedHome });
+assert.ok(!existsSync(managedHome));
+for (const shared of ['model', 'menu', 'reduce']) assert.ok(existsSync(join(plugin,'hooks/shared', shared + '.ts')));
 for (const name of json(join(plugin, 'hooks/hooks.json')).modules) {
   assert.ok(readFileSync(join(plugin, 'hooks', name)).length);
 }
