@@ -205,5 +205,8 @@ jobs:
           test -f dist/setup.js
           test -x dist/index.js
 
+      - name: Verify the npm tarball and ZIP include a working pane installer
+        run: sh scripts/package-release.sh
+
       - name: Verify docs stay in sync with the released version
         run: npm run validate-docs
