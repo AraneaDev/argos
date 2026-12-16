@@ -405,3 +405,55 @@ test('completion audit failure reports an uncertain outcome without replay or dr
     expect.objectContaining({ decision: 'uncertain' })
   );
 });
+
+// Simulate crossing a deadline while SQLite acquires its write lock. Keep the
+// transaction and all reads/writes real, advancing just the injected clock.
+function crossDeadlineOnBegin(at: number) {
+  const { stores } = runtime;
+  const transaction = stores.transaction.bind(stores);
+  jest.setSystemTime(at - 1);
+  jest.spyOn(stores, 'transaction').mockImplementationOnce(<T>(run: () => T) =>
+    transaction(() => {
+      jest.setSystemTime(at);
+      return run();
+    })
+  );
+}
+
+test('the configuration transaction applies one cutoff to history, drafts and audit even across a deadline', async () => {
+  jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+  service.retention.configure(id, { historyDays: 1, auditDays: 1 });
+  await query();
+  service.recording.saveDraft(target(), sql);
+  const [{ at }] = history();
+  crossDeadlineOnBegin(at + day);
+  service.retention.configure(id, null);
+  expect(history()).toEqual([]);
+  expect(service.recording.draft(target())).toBeNull();
+  expect(runtime.stores.config.entries('audit:')).toEqual([]);
+});
+
+test('pinning across a history deadline refuses the expired record and commits cleanup', async () => {
+  jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+  service.retention.configure(id, { historyDays: 1 });
+  await query();
+  const [{ key, at }] = history();
+  crossDeadlineOnBegin(at + day);
+  expect(() => service.recording.pin(target(), key, true)).toThrow('Recording unavailable');
+  expect(runtime.stores.activity.entries()).toEqual([]);
+  expect(service.retention.status().cleanupFailed).toBe(false);
+});
+
+test('pinning across a result deadline keeps only the still-valid summary', async () => {
+  jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+  await query();
+  const [{ key, at }] = history();
+  crossDeadlineOnBegin(at + 7 * day);
+  service.recording.pin(target(), key, true);
+  expect(JSON.stringify(runtime.stores.activity.entries())).not.toContain('private_title');
+  expect(service.recording.list(target(), 'pins').entries[0]).toMatchObject({
+    key,
+    available: 0,
+    truncated: true,
+  });
+});

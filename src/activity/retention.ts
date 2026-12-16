@@ -159,11 +159,12 @@ export function createRetention(
     const removedAudit = pruneAudit(now);
     return { next, changed: !!(tighten || removedAudit || expired.length || changes.size) };
   }
-  function refresh(now: number, update?: () => void) {
+  function refresh(cutoff?: number, update?: (now: number) => void) {
     try {
-      if (!Number.isSafeInteger(now)) throw Error('Invalid time');
       const { next, changed } = stores.transaction(() => {
-        update?.();
+        const now = cutoff ?? Date.now();
+        if (!Number.isSafeInteger(now)) throw Error('Invalid time');
+        update?.(now);
         return sweep(now, !!update);
       });
       if (changed) revoke();
@@ -174,26 +175,39 @@ export function createRetention(
       throw Error('Activity cleanup failed');
     }
   }
-  let usage = refresh(Date.now());
+  let usage = refresh();
   function ensure() {
-    if (Date.now() >= usage.due || cleanupFailed) usage = refresh(Date.now());
+    if (Date.now() >= usage.due || cleanupFailed) usage = refresh();
   }
   function configure(id: string | null, change: Partial<Limits> | null) {
     const ids = id === null ? connections.list().map((row) => row.id) : [connections.get(id).id];
     const value = change && validateLimits({ ...saved(id), ...change });
     // Expire under the old settings first. Raising a limit between timer ticks
     // must not make an expired draft, result, history entry or audit event visible.
-    ensure();
-    const now = Date.now();
-    usage = refresh(now, () => {
-      pruneAudit(now);
+    usage = refresh(undefined, (now) => {
+      if (now >= usage.due || cleanupFailed) sweep(now);
+      else pruneAudit(now);
       if (value) config.set(setting(id), value);
       else config.delete(setting(id));
       config.set('revision', connections.revision() + 1);
     });
     invalidate(ids);
   }
-  function write(key: string, value: RecordingEntry | Draft | null, replace = false) {
+  function pin(key: string, guard: string, pinned: boolean) {
+    let found = false;
+    usage = refresh(undefined, (now) => {
+      // A lookup before acquiring the write lock may include expired rows.
+      // Commit due cleanup even when there is no longer an entry to pin.
+      if (now >= usage.due || cleanupFailed) sweep(now);
+      const entry = activity.get<RecordingEntry>(key);
+      if (entry?.guard !== guard) return;
+      entry.summary.pinned = pinned;
+      activity.set(key, entry);
+      found = true;
+    });
+    if (!found) throw Error('Recording unavailable');
+  }
+  function write(key: string, value: RecordingEntry | Draft | null) {
     ensure();
     const id = key.split(':')[1];
     const cap = limits(id);
@@ -201,7 +215,6 @@ export function createRetention(
     // Keep minimal metadata if eviction cannot relieve pressure. Stop growing
     // the affected store until expiry, deletion or a larger budget frees space.
     if (
-      !replace &&
       value &&
       usage.pressure &&
       (usage.bytes > budget || (usage.byId.get(id) ?? 0) > cap.storageMB * mb)
@@ -213,13 +226,12 @@ export function createRetention(
     const publish = () => (value ? activity.set(key, value) : activity.delete(key));
     try {
       if (
-        replace ||
         !value ||
         !('summary' in value) ||
         usage.bytes + size > budget ||
         (usage.byId.get(id) ?? 0) + size > cap.storageMB * mb
       ) {
-        usage = refresh(Date.now(), publish);
+        usage = refresh(undefined, publish);
       } else {
         activity.set(key, value);
         add(usage, id, size);
@@ -248,6 +260,7 @@ export function createRetention(
     limits,
     saved,
     ensure,
+    pin,
     write,
     fit: (id: string, result: PublicResult) => fit(result, limits(id)),
     async enforceRetention(nowMs: number): Promise<void> {

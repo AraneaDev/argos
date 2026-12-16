@@ -422,8 +422,7 @@ export function createRecording(
   function pin(target: RecordingTarget, key: string, pinned: boolean) {
     key = retainedKey(key);
     const { entry } = lookup(target, key, 'history');
-    entry.summary.pinned = pinned;
-    retention.write(entryKey(target.id, key), entry, true);
+    retention.pin(entryKey(target.id, key), entry.guard, pinned);
     for (const item of live.values())
       if (item.historyKey === key) item.entry.summary.pinned = pinned;
   }
