@@ -129,9 +129,10 @@ function valueEnd(message: string, start: number) {
     return message.length;
   }
   for (let i = start + 1; i < message.length; i++) {
-    if (message[i] === '\\') {
-      i++;
-    } else if (message[i] === quote) {
+    if (message[i] === quote) {
+      // A backslash can be literal in SQL or escape the quote in other formats.
+      // Continuing under either assumption could expose the next credential.
+      if (message[i - 1] === '\\') return message.length;
       if (message[i + 1] === quote) {
         i++;
         continue;
