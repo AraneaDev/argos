@@ -1,9 +1,17 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { createServer } from 'node:net';
+import { createServer, type Socket } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { claim, dial, endpoint, ensurePrivateHome, bindPath, publish } from './endpoint.js';
+import {
+  claim,
+  dial,
+  endpoint,
+  ensurePrivateHome,
+  bindPath,
+  publish,
+  pipeServer,
+} from './endpoint.js';
 import { handshake, serve, type LocalClient } from './protocol.js';
 
 export type { LocalClient } from './protocol.js';
@@ -38,7 +46,7 @@ async function start(home: string) {
   if (process.platform !== 'win32') process.umask(0o077);
   const root = ensurePrivateHome(home);
   const lock = await claim(root, endpoint(root));
-  const path = bindPath(root);
+  const address = bindPath(root);
   const serviceId = randomUUID();
   const idle = Number(process.env.ARGOS_SERVICE_IDLE_MS ?? 60000);
   if (!Number.isSafeInteger(idle) || idle <= 0 || idle > 2147483647)
@@ -54,22 +62,14 @@ async function start(home: string) {
     if (op === 'status') return { serviceId, pid: process.pid };
     throw new Error('Unknown operation');
   }
-  let ready = false;
-  const server = createServer((socket) => {
-    if (!ready) {
-      // Keep the ACL probe open briefly, without reading or serving any requests.
-      socket.on('error', () => socket.destroy());
-      socket.setTimeout(5000, () => socket.destroy());
-      socket.resume();
-      return;
-    }
+  function accept(socket: Socket) {
     activity(1);
     socket.once('close', () => activity(-1));
     serve(socket, serviceId, dispatch, activity);
-  });
-  server.listen({ path, exclusive: true }, async () => {
-    await publish(root, path);
-    ready = true;
+  }
+  const server = address.key ? pipeServer(address.key, accept) : createServer(accept);
+  server.listen({ path: address.path, exclusive: true }, async () => {
+    await publish(root, address);
     activity(0);
   });
 }

@@ -148,3 +148,62 @@ unix('active clients survive idle expiry, then the service exits', async () => {
   expect(existsSync(endpoint)).toBe(false);
   expect((await client()).serviceId).not.toBe(a.serviceId);
 });
+
+const windows = process.platform === 'win32' ? test : test.skip;
+
+windows('a replacement pipe cannot impersonate the previously published service', async () => {
+  await client();
+  const { name } = JSON.parse(readFileSync(join(home, 'service.pipe'), 'utf8'));
+  await delay(1200);
+  const replacement = createServer((socket) => {
+    socket.on('error', () => socket.destroy());
+    socket.write('{"version":1,"serviceId":"replacement"}\n');
+    socket.on('data', () => socket.end('{"id":1,"result":"forged"}\n'));
+  });
+  await new Promise<void>((resolve, reject) =>
+    replacement.once('error', reject).listen('\\\\.\\pipe\\' + name, resolve)
+  );
+  try {
+    await expect(client()).rejects.toThrow(/pipe authentication/i);
+  } finally {
+    replacement.close();
+  }
+});
+
+unix(
+  'pipe transport binds the key to the same stream and rejects a different server key',
+  async () => {
+    const { stdout } = await promisify(execFile)(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `
+ import {randomBytes} from 'node:crypto';
+ import {once} from 'node:events';
+ import {createConnection} from 'node:net';
+ import assert from 'node:assert/strict';
+ import {pipeServer,authenticatePipe} from './endpoint.js';
+ const key=randomBytes(32);
+ const server=pipeServer(key,socket=>socket.end('authenticated'));
+ server.listen(process.argv[1]);
+ await once(server,'listening');
+ const connect=async(secret)=>{
+   const socket=createConnection(process.argv[1]);
+   await once(socket,'connect');
+   return authenticatePipe(socket,secret);
+ };
+ try{
+   await assert.rejects(connect(randomBytes(32)),/pipe authentication/i);
+   const socket=await connect(key);
+   const [data]=await once(socket,'data');
+   console.log(data.toString());
+ } finally {server.close();}
+ `,
+        endpoint,
+      ],
+      { cwd: build, timeout: 8000 }
+    );
+    expect(stdout.trim()).toBe('authenticated');
+  }
+);

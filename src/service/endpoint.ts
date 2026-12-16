@@ -1,5 +1,5 @@
 import { execFile, execFileSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, randomBytes } from 'node:crypto';
 import { promisify } from 'node:util';
 import {
   readFileSync,
@@ -12,13 +12,14 @@ import {
 } from 'node:fs';
 import { createConnection, type Socket } from 'node:net';
 import { join, resolve } from 'node:path';
+import { connect, createServer, type TlsOptions } from 'node:tls';
 import { DatabaseSync } from 'node:sqlite';
 
 const windows = process.platform === 'win32';
 
 // Node's pipe flags cannot express an owner-only DACL. Use Windows PowerShell
 // and fail closed if the owner or effective allow list cannot be verified.
-function checkWindowsAccess(path: string, action: 'home' | 'bind' | 'connect') {
+function checkWindowsAccess(path: string, action: 'home' | 'bind') {
   const shell = join(
     process.env.SystemRoot!,
     'System32',
@@ -37,7 +38,7 @@ function checkWindowsAccess(path: string, action: 'home' | 'bind' | 'connect') {
    $acl = Get-Acl -LiteralPath $env:ARGOS_PATH
  } else {
    $rights = [IO.Pipes.PipeAccessRights]::ReadPermissions
-   if ($env:ARGOS_CHECK -eq 'bind') { $rights = $rights -bor [IO.Pipes.PipeAccessRights]::ChangePermissions }
+   $rights = $rights -bor [IO.Pipes.PipeAccessRights]::ChangePermissions
    $pipe = [IO.Pipes.NamedPipeClientStream]::new('.', $env:ARGOS_PATH, $rights, [IO.Pipes.PipeOptions]::None, [Security.Principal.TokenImpersonationLevel]::Identification, [IO.HandleInheritability]::None)
    $pipe.Connect(1500)
    $acl = $pipe.GetAccessControl()
@@ -78,18 +79,29 @@ export function ensurePrivateHome(home: string): string {
   return realpathSync(path);
 }
 
+interface Endpoint {
+  path: string;
+  key?: Buffer;
+}
+
 /** Resolve one endpoint for each private home. */
-export function endpoint(home: string) {
+export function endpoint(home: string): Endpoint {
   if (windows) {
     const file = join(home, 'service.pipe');
-    if (!lstatSync(file, { throwIfNoEntry: false })) return '';
-    const name = readFileSync(file, 'utf8');
-    if (!/^argos-[a-f0-9-]{36}$/.test(name)) throw new Error('Unsafe pipe name');
-    return pipePrefix + name;
+    if (!lstatSync(file, { throwIfNoEntry: false })) return { path: '' };
+    const { name, key } = JSON.parse(readFileSync(file, 'utf8'));
+    if (
+      typeof name !== 'string' ||
+      typeof key !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(key) ||
+      !/^argos-[a-f0-9-]{36}$/.test(name)
+    )
+      throw new Error('Unsafe pipe name');
+    return { path: pipePrefix + name, key: Buffer.from(key, 'hex') };
   }
   const path = join(home, 'service.sock');
   if (Buffer.byteLength(path) > 103) throw new Error('Argos service socket path too long');
-  return path;
+  return { path };
 }
 
 function checkSocket(path: string) {
@@ -102,22 +114,68 @@ function checkSocket(path: string) {
 const pipePrefix = '\\\\.\\pipe\\';
 
 /** Avoid publishing the Windows listener until the DACL has been applied. */
-export function bindPath(home: string) {
-  return windows ? pipePrefix + 'argos-' + randomUUID() : endpoint(home);
+export function bindPath(home: string): Endpoint {
+  return windows
+    ? { path: pipePrefix + 'argos-' + randomUUID(), key: randomBytes(32) }
+    : endpoint(home);
 }
 
 /** Refuse connections while administrative access to the pipe is being restricted. */
-export async function publish(home: string, path: string) {
-  if (!windows) return;
+export async function publish(home: string, { path, key }: Endpoint) {
+  if (!key) return;
   const name = path.slice(pipePrefix.length);
   await checkWindowsAccess(name, 'bind');
   const file = join(home, 'service.pipe');
-  writeFileSync(file + '.new', name);
+  writeFileSync(file + '.new', JSON.stringify({ name, key: key.toString('hex') }));
   renameSync(file + '.new', file);
 }
 
+// Only the PSK suite is enabled. Both peers must prove knowledge of the
+// per-launch key on this very stream, including integrity for every record.
+const pipeTLS = {
+  minVersion: 'TLSv1.2',
+  maxVersion: 'TLSv1.2',
+  ciphers: 'PSK-AES256-GCM-SHA384',
+} satisfies TlsOptions;
+
+/** Only authenticated connections reach the application protocol. */
+export function pipeServer(key: Buffer, accept: (socket: Socket) => void) {
+  return createServer(
+    {
+      ...pipeTLS,
+      handshakeTimeout: 3000,
+      pskCallback: (_socket, identity) => (identity === 'argos' ? key : null),
+    },
+    accept
+  );
+}
+
+/** Certificate verification is replaced by mandatory PSK authentication. */
+export function authenticatePipe(socket: Socket, key: Buffer): Promise<Socket> {
+  return new Promise((resolve, reject) => {
+    const secure = connect({
+      ...pipeTLS,
+      socket,
+      rejectUnauthorized: false,
+      pskCallback: () => ({ identity: 'argos', psk: key }),
+    });
+    const fail = () => {
+      secure.destroy();
+      reject(new Error('Pipe authentication failed'));
+    };
+    secure.setTimeout(3000, fail);
+    secure.once('error', fail);
+    secure.once('close', fail);
+    secure.once('secureConnect', () => {
+      secure.setTimeout(0);
+      secure.off('close', fail);
+      resolve(secure);
+    });
+  });
+}
+
 /** Only an absent or explicitly refused endpoint is eligible for recovery. */
-export async function dial(path: string): Promise<Socket | undefined> {
+export async function dial({ path, key }: Endpoint): Promise<Socket | undefined> {
   if (!path || (!windows && !checkSocket(path))) return;
   return new Promise((resolve, reject) => {
     const socket = createConnection(path);
@@ -128,23 +186,18 @@ export async function dial(path: string): Promise<Socket | undefined> {
     });
     socket.once('connect', () => {
       socket.setTimeout(0);
-      try {
-        if (windows) checkWindowsAccess(path.slice(pipePrefix.length), 'connect');
-        resolve(socket);
-      } catch (error) {
-        socket.destroy();
-        reject(error);
-      }
+      resolve(key ? authenticatePipe(socket, key) : socket);
     });
   });
 }
 
 /** Hold the OS-backed SQLite lock until the listener and every request have drained. */
-export async function claim(home: string, path: string) {
+export async function claim(home: string, address: Endpoint) {
   const lock = new DatabaseSync(join(home, 'service.lock'));
   try {
     lock.exec('BEGIN EXCLUSIVE');
-    const existing = await dial(path);
+    const { path } = address;
+    const existing = await dial(address);
     if (existing) {
       existing.destroy();
       throw new Error('Already running');
