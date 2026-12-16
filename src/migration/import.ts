@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { realpathSync, statSync } from 'node:fs';
+import { existsSync, realpathSync, statSync } from 'node:fs';
 import { resolve, isAbsolute } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type { ExternalIdentity, SecretRef } from '../credentials/providers.js';
@@ -148,14 +148,23 @@ function separate(db: DatabaseConfig, cwd: string) {
     ...config
   } = db;
   if (config.file && config.file !== ':memory:') config.file = resolve(cwd, config.file);
-  const privateKey =
-    ssh_private_key && !ssh_private_key.includes('-----BEGIN')
-      ? resolve(cwd, ssh_private_key)
-      : ssh_private_key;
+  // Legacy ssh2 accepts key text as well as file paths. Never prepend a
+  // directory to inline key material or guess when a path cannot be verified.
+  let privateKey = ssh_private_key;
+  let ambiguousKey = false;
+  if (
+    ssh_private_key &&
+    !ssh_private_key.includes('-----BEGIN') &&
+    !/^PuTTY-User-Key-File-\d+:/i.test(ssh_private_key.trimStart())
+  ) {
+    const path = resolve(cwd, ssh_private_key);
+    if (existsSync(path)) privateKey = path;
+    else ambiguousKey = true;
+  }
   const ssh = db.ssh_host
     ? JSON.stringify({ ssh_password, ssh_private_key: privateKey, ssh_passphrase })
     : undefined;
-  return { config, password, ssh };
+  return { config, password, ssh, ambiguousKey };
 }
 
 /**
@@ -196,7 +205,8 @@ export function createImporter(runtime: Runtime, destination: Destination, legac
       for (const [name, db] of Object.entries(parsed.databases)) {
         if (names.has(normalize(name))) conflicts.push('Existing connection ' + name);
         names.add(normalize(name));
-        const { config, password, ssh } = separate(db, legacyCwd);
+        const { config, password, ssh, ambiguousKey } = separate(db, legacyCwd);
+        if (ambiguousKey) conflicts.push('Ambiguous SSH key for ' + name);
         if (
           [config.host, config.ssh_host, config.database, config.file].some(
             (field) => field && (typeof field !== 'string' || /[^@]+:[^@]+@/.test(field))
@@ -268,6 +278,9 @@ export function createImporter(runtime: Runtime, destination: Destination, legac
       const current = snapshot(input);
       if (
         current.digest !== digest ||
+        p.connections.some(
+          ({ name }) => separate(current.parsed.databases[name], legacyCwd).ambiguousKey
+        ) ||
         current.canonical !== p.path ||
         revision() !== p.revision ||
         !isDeepStrictEqual(p.shared, shared()) ||
@@ -288,7 +301,8 @@ export function createImporter(runtime: Runtime, destination: Destination, legac
       }
       try {
         for (const { id, name, config, providers } of p.connections) {
-          const { password, ssh } = separate(parsed.databases[name], legacyCwd);
+          const { password, ssh, ambiguousKey } = separate(parsed.databases[name], legacyCwd);
+          if (ambiguousKey) throw new Error('Review SSH key again');
           const credentials: { database?: SecretRef; ssh?: SecretRef } = {};
           if (providers.database === 'azure-cli') {
             const identity: ExternalIdentity = {

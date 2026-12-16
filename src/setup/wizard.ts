@@ -1,3 +1,4 @@
+import type { createImporter, ImportPreview } from '../migration/import.js';
 import readline from 'readline';
 import fs from 'fs';
 import path from 'path';
@@ -26,6 +27,22 @@ export interface SetupWizardOptions {
  *
  */
 export class SetupWizard {
+  /**
+   * Internal interactive entry point for the service-backed wizard. Keep it
+   * separate from run() so no legacy readline, INI save or tests are started.
+   * The trusted callback must present the entire review and ask for consent.
+   */
+  static async guidedImport(
+    explicitPath: string,
+    importer: Pick<ReturnType<typeof createImporter>, 'previewImport' | 'commitImport'>,
+    confirm: (review: ImportPreview) => Promise<boolean>
+  ): Promise<boolean> {
+    const preview = await importer.previewImport(explicitPath);
+    if ((await confirm(preview)) !== true) return false;
+    await importer.commitImport(preview, preview.confirmationIds);
+    return true;
+  }
+
   private rl: readline.Interface;
   private config: SetupConfig = {};
   private existingDatabases: string[] = [];

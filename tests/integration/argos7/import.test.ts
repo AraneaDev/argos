@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'nod
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { openRuntime } from '../../../src/service/runtime.js';
+import { SetupWizard } from '../../../src/setup/wizard.js';
 import { createImporter } from '../../../src/migration/import.js';
 import { loadConfiguration } from '../../../src/utils/config.js';
 import type { SecretRef } from '../../../src/credentials/providers.js';
@@ -53,6 +54,7 @@ function hash() {
 beforeEach(async () => {
   home = mkdtempSync(join(tmpdir(), 'argos-import-'));
   mkdirSync(join(home, 'legacy'));
+  writeFileSync(join(home, 'keyfile'), 'fake key', { mode: 0o600 });
   path = join(home, 'legacy', 'config.ini');
   writeFileSync(path, source, { mode: 0o600 });
   runtime = await openRuntime(home);
@@ -212,5 +214,34 @@ test('unsupported settings and malformed values never disclose their contents', 
   await expect(importer.previewImport(path)).rejects.toThrow(
     /^Cannot read legacy configuration. Check the explicit path and INI settings\.$/
   );
+  expect(importer.isMapped(path)).toBe(false);
+});
+
+test('guided setup only publishes after explicit consent and preserves inline PuTTY credentials', async () => {
+  const inline = 'PuTTY-User-Key-File-3: ssh-ed25519\nEncryption: none\nComment: secret-canary';
+  writeFileSync(path, source.replace('keyfile', JSON.stringify(inline)));
+  const before = hash();
+  await expect(
+    SetupWizard.guidedImport(path, importer, async (preview) => {
+      expect(JSON.stringify(preview)).not.toMatch(/PuTTY|canary/);
+      expect(preview.connections).toHaveLength(4);
+      return false;
+    })
+  ).resolves.toBe(false);
+  expect(importer.isMapped(path)).toBe(false);
+  await expect(SetupWizard.guidedImport(path, importer, async () => true)).resolves.toBe(true);
+  const rows = runtime.stores.config.entries<{ credentials: { ssh?: SecretRef } }>('connection:');
+  const ssh = rows.find(([, r]) => r.credentials.ssh)![1].credentials.ssh!;
+  const value = Buffer.from(await runtime.providers.resolveSecret(ssh)).toString();
+  expect(JSON.parse(value).ssh_private_key).toBe(inline);
+  expect(hash()).toBe(before);
+});
+
+test('missing key path blocks publication without exposing ambiguous content', async () => {
+  writeFileSync(path, source.replace('keyfile', 'missing-key-canary'));
+  const p = await importer.previewImport(path);
+  expect(p.conflicts).toContain('Ambiguous SSH key for my');
+  expect(JSON.stringify(p)).not.toContain('missing-key-canary');
+  await expect(importer.commitImport(p, p.confirmationIds)).rejects.toThrow('conflicts');
   expect(importer.isMapped(path)).toBe(false);
 });
