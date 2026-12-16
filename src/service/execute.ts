@@ -138,7 +138,11 @@ export function createExecution(
       policyRevision: q.profile.revision,
     });
   }
-  async function execute(request: QueryRequest, signal: AbortSignal): Promise<PublicResult> {
+  async function execute(
+    request: QueryRequest,
+    signal: AbortSignal,
+    disconnected?: AbortSignal
+  ): Promise<PublicResult> {
     const canonical = prepare(request.target.id, request);
     if (!isDeepStrictEqual(request, canonical)) refuse();
     request = canonical;
@@ -146,9 +150,25 @@ export function createExecution(
     const { id, revision, adapter, extension } = target;
     const auditId = randomUUID();
     let dispatched = false;
+    const origin = disconnected ? AbortSignal.any([signal, disconnected]) : signal;
+    const reveals: (string | undefined)[] = [];
+    const began = performance.now();
+    let statementIndex = 0;
+    function record(
+      index: number,
+      status: 'ok' | 'failed',
+      result: Pick<ReadResult, 'elapsedMs' | 'truncated' | 'rowCount'> & Partial<ReadResult>
+    ) {
+      try {
+        service.recording.record(request, index, status, result, origin, reveals[index]);
+      } catch {
+        // Optional history must never turn a committed operation into an apparent failure.
+        if (reveals[index]) service.disclosure.forget(reveals[index]);
+      }
+    }
     try {
       const watched = service.watch(id, revision);
-      const live = AbortSignal.any([signal, watched]);
+      const live = AbortSignal.any([origin, watched]);
       current(request, live);
       const entry = active.get(id) ?? state();
       if (!active.has(id)) {
@@ -302,6 +322,7 @@ export function createExecution(
           }
         }
         const cacheKey =
+          service.recording.level(id) === 'full' &&
           path === 'query' &&
           !restricted &&
           /^\s*select\b/i.test(statements[0].sql) &&
@@ -331,6 +352,7 @@ export function createExecution(
                 refuse();
             }
             for (const statement of statements) {
+              statementIndex = results.length;
               if (restricted) await verifyCatalog();
               check();
               if (!cacheKey) cache.clear();
@@ -341,7 +363,16 @@ export function createExecution(
               const elapsedMs = Math.round(performance.now() - start);
               if (restricted) await verifyCatalog();
               check();
+              const level = service.recording.level(id);
               const projected = service.disclosure.protectResult(id, raw.rows, {
+                ...(path !== 'analysis' && (level === 'full' || level === 'ephemeral')
+                  ? {
+                      origin,
+                      live: (key: string) => {
+                        reveals[statementIndex] = key;
+                      },
+                    }
+                  : {}),
                 revision,
                 sql: statement.sql,
               });
@@ -358,7 +389,7 @@ export function createExecution(
               results.push(result);
             }
             check();
-            if (cacheKey) cache.put(cacheKey, results[0]);
+            if (cacheKey && service.recording.level(id) === 'full') cache.put(cacheKey, results[0]);
             return path === 'batch' ? { results } : results[0];
           },
           options.transaction === true
@@ -370,8 +401,17 @@ export function createExecution(
       });
       check();
       audit(q, auditId, 'completed');
+      if ('results' in result) result.results.forEach((value, i) => record(i, 'ok', value));
+      else if ('rowCount' in result) record(0, 'ok', result);
       return result;
     } catch (error) {
+      for (const key of reveals) if (key) service.disclosure.forget(key);
+      if (dispatched)
+        record(statementIndex, 'failed', {
+          rowCount: 0,
+          truncated: false,
+          elapsedMs: Math.round(performance.now() - began),
+        });
       audit(request, auditId, dispatched ? 'uncertain' : 'refused');
       const reason =
         error instanceof Refusal

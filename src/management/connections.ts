@@ -1,3 +1,4 @@
+import { purgeRecording } from '../activity/recording.js';
 import { randomUUID } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -410,9 +411,11 @@ export function createConnections(runtime: Runtime, hooks: Hooks) {
         if (names.has(label(row.name))) throw Error('Connection name conflict');
         names.add(label(row.name));
         store.set('connection:' + row.id, { ...row, revision: next });
-        for (const [key] of stores.cache.entries('connection:' + row.id + ':'))
-          stores.cache.delete(key);
       }
+      purgeRecording(
+        stores,
+        rows.map((r) => r.id)
+      );
       store.set('revision', next);
     });
     if (rows.length) hooks.invalidate(rows.map((r) => r.id));
@@ -517,6 +520,10 @@ export function createConnections(runtime: Runtime, hooks: Hooks) {
           }
         }
         if (failures.size) throw rollback;
+        purgeRecording(
+          stores,
+          rows.map((r) => r.id)
+        );
         store.set('revision', next);
       });
     } catch (error) {

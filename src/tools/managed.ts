@@ -117,7 +117,10 @@ export function managedDispatcher(
           results.push(
             name === 'sql_list_databases'
               ? item
-              : { ...item, metrics: await execution.execute(request, session.signal) }
+              : {
+                  ...item,
+                  metrics: await execution.execute(request, session.signal, session.disconnected),
+                }
           );
         }
         if (revision !== connections.revision()) invalid();
@@ -127,7 +130,7 @@ export function managedDispatcher(
       const matches = rows.filter((row) => row.id === db || row.name === db);
       if (matches.length !== 1) invalid();
       const request = execution.prepare(matches[0].id, q);
-      const result = await execution.execute(request, session.signal);
+      const result = await execution.execute(request, session.signal, session.disconnected);
       execution.current(request, session.signal);
       return result;
     });
@@ -141,7 +144,7 @@ export function managedDispatcher(
         statements: [{ sql: text(sql) }],
       });
       if (q.target.revision !== revision) invalid();
-      const result = await execution.execute(q, session.signal);
+      const result = await execution.execute(q, session.signal, session.disconnected);
       execution.current(q, session.signal);
       return result;
     });

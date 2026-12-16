@@ -16,6 +16,7 @@ export async function authorize(session: Session, action: SensitiveAction): Prom
 }
 
 interface Plan {
+  guard?: AbortSignal;
   action: SensitiveAction;
   review: unknown;
   fields?: ('secret' | 'passphrase' | 'storagePassword')[];
@@ -27,7 +28,12 @@ interface Plan {
 export interface Controller {
   clearReveals?(): void;
   reviewId?(): string | undefined;
-  read(operation: string, input: unknown, signal: AbortSignal): unknown;
+  read(
+    operation: string,
+    input: unknown,
+    signal: AbortSignal,
+    guard?: Session['guardResponse']
+  ): unknown;
   prepare(operation: string, input: unknown): Plan;
 }
 interface State {
@@ -291,6 +297,7 @@ export function createManagement(
         for (const other of states.values()) other.controller?.clearReveals?.();
       }
       const values = Object.fromEntries((plan.fields ?? []).map((field) => [field, input[field]]));
+      if (plan.guard) session.guardResponse?.(AbortSignal.any([plan.guard, state.lifetime.signal]));
       const result = await plan.run(
         AbortSignal.any([session.signal, state.lifetime.signal]),
         values
@@ -378,7 +385,8 @@ export function createManagement(
         const result = await state.controller.read(
           input.operation,
           input.input,
-          AbortSignal.any([session.signal, state.lifetime.signal])
+          AbortSignal.any([session.signal, state.lifetime.signal]),
+          session.guardResponse
         );
         assertLive(state, session);
         return result ?? null;

@@ -3,6 +3,7 @@ import type { Runtime } from '../migration/recovery.js';
 import type { Controller } from '../policy/session.js';
 import { RequestError } from '../service/protocol.js';
 import { adapters, connectionForm, type ConnectionIntent } from '../ui/connections.js';
+import { recordingControls } from '../ui/activity.js';
 import { redactionPages } from '../ui/redaction.js';
 import { policyPages } from '../ui/policies.js';
 import { quickControls } from '../ui/diagnostics.js';
@@ -33,6 +34,7 @@ export function managementController(
   const { connections, references } = service;
   service.disclosure.attach(lifetime);
   const reviewer = service.approvals.reviewer(lifetime);
+  const recordings = recordingControls(service, home);
   const redactions = redactionPages(runtime, service, home);
   const policies = policyPages(runtime, service, home);
   const form = connectionForm(connections, () => ({
@@ -118,6 +120,7 @@ export function managementController(
         link('Redaction profiles', redactions.index),
         uri(),
         ...files.actions(),
+        link('Recording · ' + recordings.label(null), recordings.index),
       ],
     };
   }
@@ -182,6 +185,7 @@ export function managementController(
         ...items,
         back(home),
         ...(status.checks ?? []).map((c) => link(c.stage + ' · ' + c.status, () => details(id))),
+        link('Recording · ' + recordings.label(id), () => recordings.choices(id)),
         ...redactions
           .review(row.redactionId, row.allowReveal)
           .map((line) => link(line, () => details(id))),
@@ -366,6 +370,7 @@ export function managementController(
       return editor();
     }
     if (id) return details(id, kind);
+    if (kind === 'recording') return recordings.index();
     if (kind === 'redaction') return redactions.index();
     if (kind === 'policies') return policies.index();
     if (kind === 'credentials') return credentials.index();
@@ -381,10 +386,14 @@ export function managementController(
       reviewer.clear();
       service.disclosure.clear();
     },
-    async read(operation, input, signal) {
+    async read(operation, input, signal, guard) {
       signal.throwIfAborted();
       if (operation.startsWith('approval-')) return reviewer.read(operation, input);
       reviewer.clear();
+      if (operation.startsWith('activity-')) {
+        guard?.(signal);
+        return recordings.read(operation, input, guard);
+      }
       if (operation === 'menu') {
         current = new Map();
         const page = await start(input);
@@ -401,6 +410,7 @@ export function managementController(
     prepare(operation, input) {
       if (operation.startsWith('approval-')) return reviewer.prepare(operation, input);
       reviewer.clear();
+      if (operation.startsWith('activity-')) return recordings.prepare(operation, input);
       if (operation === 'reveal' && typeof input === 'string')
         return service.disclosure.prepareReveal(input);
       if (operation !== 'apply') throw Error('Invalid operation');

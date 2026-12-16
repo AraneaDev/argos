@@ -400,6 +400,7 @@ export function createDisclosure(store: Store, connections: Connections) {
     attach: reveals.attach,
     clear: reveals.clear,
     forget: reveals.forget,
+    available: reveals.available,
     prepareReveal: reveals.prepare,
     close() {
       closed = true;

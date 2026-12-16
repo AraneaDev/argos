@@ -1,3 +1,4 @@
+import { purgeRecording } from '../activity/recording.js';
 import { randomUUID } from 'node:crypto';
 import type { Runtime } from '../migration/recovery.js';
 import { RequestError } from '../service/protocol.js';
@@ -204,9 +205,11 @@ export function profileSave<T extends { id: string; name: string; revision: numb
         stores.config.set(kind + ':' + id, { ...profile, revision: next });
         for (const row of affected) {
           stores.config.set('connection:' + row.id, { ...row, revision: next });
-          for (const [key] of stores.cache.entries('connection:' + row.id + ':'))
-            stores.cache.delete(key);
         }
+        purgeRecording(
+          stores,
+          affected.map((r) => r.id)
+        );
         stores.config.set('revision', next);
       });
       service.invalidate(affected.map((row) => row.id));

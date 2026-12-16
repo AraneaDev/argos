@@ -1,3 +1,4 @@
+import { purgeRecording } from '../activity/recording.js';
 import { randomUUID } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import { stagedRef, type ExternalIdentity, type SecretRef } from '../credentials/providers.js';
@@ -278,6 +279,10 @@ export function createReferences(
         }
         store.set('connection:' + row.id, { ...row, revision: revision + 1 });
       }
+      purgeRecording(
+        stores,
+        impact.connections.map((r) => r.id)
+      );
       store.set('revision', revision + 1);
       return impact.connections.map((r) => r.id);
     });

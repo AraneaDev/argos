@@ -156,6 +156,7 @@ test('policy denies analysis, partial batches, writable editor and disabled targ
   expect(deniedDriverCalls).toBe(0);
 });
 test('only projected rows reach cache, editor, batch and analysis', async () => {
+  await service.recording.applyRecording(id, 'full');
   const run = jest.spyOn(SQLiteAdapter.prototype, 'executeQuery');
   expect(data(await query(read)).rows[0]).toMatchObject({ id: 1 });
   expect(data(await query(read)).cached).toBe(true);
@@ -286,6 +287,7 @@ test('exact SQL and parameter values remain distinct, an approval is required ev
     { ...service.connections.get(id), policyId: profile.id },
     1
   );
+  await service.recording.applyRecording(id, 'full');
   const approval = jest.spyOn(service.approvals, 'awaitDecision').mockResolvedValue(true);
   const driver = jest.spyOn(SQLiteAdapter.prototype, 'executeQuery');
   for (const value of ['A  B', 'a b'])

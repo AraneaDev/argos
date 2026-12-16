@@ -21,6 +21,8 @@ export interface Store {
   set(name: string, value: unknown): void;
   delete(name: string): boolean;
   entries<T = unknown>(prefix?: string): [string, T][];
+  /** Consume synchronously before writing. Do not retain decoded payloads while scanning large stores. */
+  rows<T = unknown>(prefix?: string): IterableIterator<[string, T]>;
   clear(): void;
   transaction: Transaction;
 }
@@ -176,10 +178,13 @@ function openPaths(home: string, paths: string[], fresh: boolean, input?: Uint8A
           throw new Error('Invalid storage record');
         return [pair[0], pair[1]];
       }
-      function* rows<T>() {
+      function* rows<T>(prefix = '') {
         check();
-        for (const row of db.prepare('SELECT id,payload FROM ' + table).iterate())
-          yield decode<T>(row);
+        for (const row of db.prepare('SELECT id,payload FROM ' + table).iterate()) {
+          check();
+          const pair = decode<T>(row);
+          if (pair[0].startsWith(prefix)) yield pair;
+        }
       }
       return {
         transaction,
@@ -208,7 +213,7 @@ function openPaths(home: string, paths: string[], fresh: boolean, input?: Uint8A
             .changes;
         },
         entries<T = unknown>(prefix = '') {
-          return Array.from(rows<T>()).filter(([name]) => name.startsWith(prefix));
+          return Array.from(rows<T>(prefix));
         },
         clear() {
           check();
@@ -228,7 +233,12 @@ function openPaths(home: string, paths: string[], fresh: boolean, input?: Uint8A
       transaction(() => {
         for (const name of ['config', 'activity', 'cache'] as const) {
           records[name].clear();
-          for (const [id, value] of source[name].rows()) records[name].set(id, value);
+          for (const [id, value] of source[name].rows()) {
+            // A detached backup cannot honor future revocation or retention changes.
+            if (name === 'activity' && id.startsWith('recording:')) continue;
+            if (name === 'cache' && /^connection:[^:]+:results(?:$|:)/.test(id)) continue;
+            records[name].set(id, value);
+          }
         }
       });
     }

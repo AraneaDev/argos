@@ -91,6 +91,7 @@ export const sections = {
   uri: 'Paste URI',
   export: 'Export',
   restore: 'Restore',
+  recording: 'Recording',
 };
 export const ordinaryFields = ['name', 'file', 'host', 'port', 'database', 'username'] as const;
 export type OrdinaryDraft = Partial<Record<(typeof ordinaryFields)[number], string>>;

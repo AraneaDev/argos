@@ -120,6 +120,14 @@ export function liveReveals(store: Store, connections: Connections) {
     clear,
     capture,
     prepare,
+    available(key: string) {
+      try {
+        current(key);
+        return true;
+      } catch {
+        return false;
+      }
+    },
     forget,
     close() {
       clear();

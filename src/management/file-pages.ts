@@ -120,7 +120,7 @@ export function filePages(
               [
                 destination,
                 ...protection,
-                'Includes all records. External credentials stay with their provider.',
+                'Excludes recorded queries, results, pins and drafts. External credentials stay with their provider.',
                 encrypted
                   ? 'Original home remains active.'
                   : 'Original home remains plaintext and active. Retain or remove it separately.',

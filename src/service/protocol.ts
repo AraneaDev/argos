@@ -11,6 +11,8 @@ export interface Session {
   readonly requestId: string;
   readonly signal: AbortSignal;
   readonly disconnected?: AbortSignal;
+  /** Fence a private response until the socket finishes writing it. */
+  readonly guardResponse?: (signal: AbortSignal) => void;
 }
 
 /** Only explicitly safe error codes cross the IPC boundary. */
@@ -28,10 +30,19 @@ export interface LocalClient {
   close(): void;
 }
 
-function send(socket: Socket, message: Frame) {
+function send(socket: Socket, message: Frame, guard?: AbortSignal): void {
+  if (guard?.aborted) return send(socket, { version, id: message.id, error: 'stale' });
   const frame = JSON.stringify(message) + '\n';
   if (Buffer.byteLength(frame) > frameLimit) throw new Error('Service message too large');
-  socket.write(frame);
+  if (!guard) {
+    socket.write(frame);
+    return;
+  }
+  // Bytes handed off to the OS cannot be recalled. Destroy a blocked socket
+  // on revocation so queued private frames cannot drain after a policy change.
+  const revoke = () => socket.destroy();
+  guard.addEventListener('abort', revoke, { once: true });
+  socket.write(frame, () => guard.removeEventListener('abort', revoke));
 }
 
 function receive(socket: Socket, handle: (message: Frame) => void) {
@@ -200,7 +211,11 @@ export function serve(
     last = id;
     const controller = new AbortController();
     running.set(id, controller);
+    let guard: AbortSignal | undefined;
     const session: Session = Object.freeze({
+      guardResponse(signal: AbortSignal) {
+        guard = AbortSignal.any([signal, guard ?? controller.signal]);
+      },
       id: sessionId,
       disconnected: lifetime.signal,
       channel: 'local',
@@ -210,7 +225,7 @@ export function serve(
     activity(1);
     void dispatch(session, op, input)
       .then(
-        (result) => send(socket, { version, id, result }),
+        (result) => send(socket, { version, id, result }, guard),
         (error) =>
           send(socket, {
             version,
