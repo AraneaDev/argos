@@ -303,3 +303,36 @@ test('concurrent managed opens share one pool and stale opens never publish', as
   expect(destroyPool).toHaveBeenCalledTimes(1);
   expect(connectionManager.getAdapter(row.id)).toBeUndefined();
 });
+
+test('shutdown waits for a blocked managed opening and its disposal', async () => {
+  const row = newConnection('sqlite');
+  row.name = 'blocked';
+  row.enabled = true;
+  row.config.file = ':memory:';
+  await service.connections.saveConnection(row, 0);
+  const { connectionManager } = await service.acquire(row.id, 1);
+  const events: string[] = [];
+  let start!: () => void, release!: () => void;
+  const started = new Promise<void>((resolve) => {
+    start = resolve;
+  });
+  const blocked = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  jest.spyOn(AdapterFactory, 'createAdapter').mockReturnValue({
+    connect: async () => {
+      start();
+      await blocked;
+      return {};
+    },
+    disconnect: async () => events.push('disconnect'),
+    destroyPool: async () => events.push('destroy'),
+  } as unknown as ReturnType<typeof AdapterFactory.createAdapter>);
+  const opening = expect(connectionManager.getConnection(row.id)).rejects.toThrow(/revision/);
+  await started;
+  const shutdown = service.close().then(() => events.push('closed'));
+  await new Promise((resolve) => setImmediate(resolve));
+  release();
+  await Promise.all([opening, shutdown]);
+  expect(events).toEqual(['disconnect', 'destroy', 'closed']);
+});

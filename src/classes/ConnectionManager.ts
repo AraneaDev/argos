@@ -207,6 +207,15 @@ export class ConnectionManager extends EventEmitter {
    */
   async createConnection(dbName: string, config: DatabaseConfig): Promise<ConnectionInfo> {
     this.assertCurrent(dbName);
+    if (!this.managed) return this.openConnection(dbName, config);
+    // Track direct opens and lazy gets alike so retirement can drain either.
+    this.opening ??= this.openConnection(dbName, config).finally(() => {
+      this.opening = undefined;
+    });
+    return this.opening;
+  }
+
+  private async openConnection(dbName: string, config: DatabaseConfig): Promise<ConnectionInfo> {
     if (this.managed) {
       config = await this.managed.resolve();
       this.assertCurrent(dbName);
@@ -492,14 +501,7 @@ export class ConnectionManager extends EventEmitter {
       throw new Error(`Database ${dbName} is not registered`);
     }
 
-    // Every managed instance owns a single revision. Concurrent callers share
-    // the same opening, including its failure, until a fresh explicit attempt.
-    if (this.managed) {
-      this.opening ??= this.createConnection(dbName, config).finally(() => {
-        this.opening = undefined;
-      });
-      return this.opening;
-    }
+    if (this.managed) return this.createConnection(dbName, config);
 
     // Create new connection with retry for transient failures
     return await withRetry(
@@ -577,6 +579,9 @@ export class ConnectionManager extends EventEmitter {
    * Close all connections
    */
   async closeAllConnections(): Promise<void> {
+    // Retirement aborts first. A late opening disposes its own unpublished
+    // connection and tunnel before rejecting. Its caller receives the error.
+    if (this.opening) await this.opening.catch(() => undefined);
     const dbNames = Array.from(this.connections.keys());
     // Audit H3: capture the adapters BEFORE closeConnection deletes them from
     // this.adapters. The previous code iterated this.adapters *after* the close
