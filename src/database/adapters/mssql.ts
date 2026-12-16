@@ -51,6 +51,14 @@ export class MSSQLAdapter extends DatabaseAdapter {
   /**
    *
    */
+  override requiresTls(): boolean {
+    return (
+      this.config.authentication === 'azure-cli' ||
+      this.parseConfigValue(this.config.encrypt, 'boolean', true)
+    );
+  }
+
+  /** Open the pool with the effective encryption settings. */
   async connect(): Promise<DatabaseConnection> {
     const azureCli = this.config.authentication === 'azure-cli';
 
@@ -68,7 +76,7 @@ export class MSSQLAdapter extends DatabaseAdapter {
         // A bearer token on an unencrypted wire is worse than a password: it is
         // replayable against every database the signed-in identity can reach.
         // Azure SQL requires TLS anyway, so encrypt=false is refused, not honoured.
-        encrypt: azureCli ? true : this.parseConfigValue(this.config.encrypt, 'boolean', true),
+        encrypt: this.requiresTls(),
         // encrypt=true alone is not protection. An attacker who presents a
         // forged certificate still terminates the TLS and captures the bearer
         // token, so ssl_verify=false cannot reach the token-auth path either.

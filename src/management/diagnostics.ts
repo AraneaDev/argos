@@ -59,10 +59,6 @@ async function probe(
   const tunnels = new EnhancedSSHTunnelManager();
   const local = config.type === 'sqlite';
   const ssh = !!(row.sshProfileId || config.ssh_host);
-  const sqlServer = config.type === 'mssql' || config.type === 'sqlserver';
-  const tls =
-    config.authentication === 'azure-cli' ||
-    (sqlServer ? config.encrypt !== false : config.ssl === true);
   let stage: Stage = 'credentials';
   const manager = new ConnectionManager(tunnels, undefined, undefined, {
     id,
@@ -84,6 +80,7 @@ async function probe(
       return resolved;
     },
     diagnostic(event, error) {
+      if (event === 'tls-required') checks.set('tls', 'unavailable');
       if (event === 'ssh') {
         checks.set('ssh', 'passed');
         stage = 'database';
@@ -91,7 +88,7 @@ async function probe(
       if (event === 'failed') stage = failure(error) ?? 'database';
       if (event === 'connected' && !local) {
         checks.set('socket', 'passed');
-        if (tls) checks.set('tls', 'passed');
+        if (checks.has('tls')) checks.set('tls', 'passed');
         checks.set('authentication', 'passed');
       }
     },
@@ -99,7 +96,6 @@ async function probe(
   if (ssh) checks.set('ssh', 'unavailable');
   if (!local) {
     checks.set('socket', 'unavailable');
-    if (tls) checks.set('tls', 'unavailable');
     checks.set('authentication', 'unavailable');
   }
   checks.set('database', 'unavailable');

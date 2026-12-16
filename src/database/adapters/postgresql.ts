@@ -71,6 +71,13 @@ export class PostgreSQLAdapter extends DatabaseAdapter {
   // Connection Management
   // ============================================================================
 
+  /** Azure CLI authentication always requires verified TLS. */
+  override requiresTls(): boolean {
+    return (
+      usesAzureCliAuth(this.config) || this.parseConfigValue(this.config.ssl, 'boolean', false)
+    );
+  }
+
   private getPool(): pg.Pool {
     if (!this._pool) {
       const host = this.config.host as string;
@@ -107,8 +114,7 @@ export class PostgreSQLAdapter extends DatabaseAdapter {
         poolConfig.ssl = this.verifiedTls();
       } else if (this.config.ssl !== undefined) {
         // Mirror the same SSL branches as the old connect() to avoid behavior change
-        const sslEnabled = this.parseConfigValue(this.config.ssl, 'boolean', false);
-        if (sslEnabled) {
+        if (this.requiresTls()) {
           const sslVerify = this.verifyServerCertificate();
           poolConfig.ssl = sslVerify ? this.verifiedTls() : { rejectUnauthorized: false };
         } else {

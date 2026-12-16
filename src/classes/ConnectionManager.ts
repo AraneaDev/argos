@@ -109,7 +109,10 @@ export class ConnectionManager extends EventEmitter {
     metrics?: MetricsManager,
     queryCache?: QueryCache,
     private readonly managed?: {
-      diagnostic?: (stage: 'ssh' | 'connected' | 'failed', error?: unknown) => void;
+      diagnostic?: (
+        stage: 'ssh' | 'tls-required' | 'connected' | 'failed',
+        error?: unknown
+      ) => void;
       signal: AbortSignal;
       resolve: () => Promise<DatabaseConfig>;
       maxBatchSize: number;
@@ -333,6 +336,8 @@ export class ConnectionManager extends EventEmitter {
       let connection: DatabaseConnection;
       try {
         this.assertCurrent(dbName);
+        if (this.managed?.diagnostic && adapter.requiresTls())
+          this.managed.diagnostic('tls-required');
         connection = this.managed?.diagnostic
           ? await adapter.connect({ existingOnly: true })
           : await adapter.connect();

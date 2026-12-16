@@ -41,6 +41,18 @@ export class MySQLAdapter extends DatabaseAdapter {
   // Connection Management
   // ============================================================================
 
+  private azureHost(): boolean {
+    const host = this.config.host ?? '';
+    return (
+      host.includes('.mariadb.database.azure.com') || host.includes('.mysql.database.azure.com')
+    );
+  }
+
+  /** Azure MySQL and MariaDB require TLS even with password authentication. */
+  override requiresTls(): boolean {
+    return this.azureHost() || this.parseConfigValue(this.config.ssl, 'boolean', false);
+  }
+
   private getPool(): MySQLPool {
     if (!this._pool) {
       const host = this.config.host as string;
@@ -59,25 +71,12 @@ export class MySQLAdapter extends DatabaseAdapter {
         connectTimeout: this.connectionTimeout,
       };
 
-      // Handle SSL configuration. No presence check is needed: parseConfigValue
-      // already maps an absent or null value to the default, so guarding on
-      // `!== undefined` only restated what the next line does.
-      const sslEnabled = this.parseConfigValue(this.config.ssl, 'boolean', false);
-      if (sslEnabled) {
+      if (this.requiresTls()) {
         poolConfig.ssl = { rejectUnauthorized: this.verifyServerCertificate() };
       }
-
-      // Azure MariaDB/MySQL: force SSL and rewrite username to user@server
-      if (
-        host.includes('.mariadb.database.azure.com') ||
-        host.includes('.mysql.database.azure.com')
-      ) {
-        const sslVerify = this.verifyServerCertificate();
-        poolConfig.ssl = { rejectUnauthorized: sslVerify };
-        if (!username.includes('@')) {
-          const serverName = host.split('.')[0];
-          poolConfig.user = `${username}@${serverName}`;
-        }
+      if (this.azureHost() && !username.includes('@')) {
+        const serverName = host.split('.')[0];
+        poolConfig.user = `${username}@${serverName}`;
       }
 
       this._pool = mysql.createPool(poolConfig);

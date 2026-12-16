@@ -25,6 +25,11 @@ export abstract class DatabaseAdapter {
   protected connectionTimeout: number;
   protected redactionManager?: RedactionManager;
 
+  /** Whether opening this adapter requires TLS, after tunnel host substitution. */
+  requiresTls(): boolean {
+    return false;
+  }
+
   constructor(config: DatabaseConfig) {
     this.config = config;
     this.connectionTimeout =

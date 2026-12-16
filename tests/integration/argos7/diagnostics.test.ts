@@ -1,4 +1,7 @@
 jest.unmock('sqlite3');
+import type * as dns from 'node:dns/promises';
+import { MySQLAdapter } from '../../../src/database/adapters/mysql.js';
+import { EnhancedSSHTunnelManager } from '../../../src/classes/EnhancedSSHTunnelManager.js';
 import { randomBytes } from 'node:crypto';
 import { PostgreSQLAdapter } from '../../../src/database/adapters/postgresql.js';
 import { doctor } from '../../../src/cli/doctor.js';
@@ -178,4 +181,45 @@ test('quick disable still revokes a connection after reference loss', async () =
   expect(signal.aborted).toBe(true);
   expect(d.connections.discover()).toEqual([]);
   await expect(ui.dispatch({ kind: 'enable', id: row.id, revision: 4 })).rejects.toThrow();
+});
+test.each(['mysql', 'mariadb'])('Azure %s password TLS follows the driver host', async (engine) => {
+  runtime.providers.vault.initialize(randomBytes(32));
+  const row = newConnection('mysql');
+  row.name = 'network';
+  row.credentials.database = await d.references.createCredential(
+    'db',
+    'database',
+    { provider: 'vault', value: 'canary' },
+    0
+  );
+  Object.assign(row.config, {
+    host: 'app.' + engine + '.database.azure.com',
+    database: 'app',
+    username: 'reader',
+    ssl: false,
+  });
+  await d.connections.saveConnection(row, 1);
+  jest
+    .spyOn(jest.requireActual<typeof dns>('node:dns/promises'), 'lookup')
+    .mockResolvedValue({ address: '127.0.0.1', family: 4 });
+  jest.spyOn(MySQLAdapter.prototype, 'connect').mockResolvedValue({} as never);
+  jest.spyOn(MySQLAdapter.prototype, 'disconnect').mockResolvedValue();
+  jest.spyOn(MySQLAdapter.prototype, 'probePrivileges').mockRejectedValue(Error('unavailable'));
+  jest.spyOn(MySQLAdapter.prototype, 'executeQuery').mockResolvedValue({ rows: [] } as never);
+  expect(await d.diagnose(row.id)).toContainEqual({ stage: 'tls', status: 'passed' });
+  row.credentials.ssh = await d.references.createCredential(
+    'jump',
+    'ssh',
+    { provider: 'vault', value: { ssh_password: 'canary' } },
+    2
+  );
+  Object.assign(row.config, { ssh_host: 'localhost', ssh_username: 'operator' });
+  await d.connections.saveConnection(row, 3);
+  jest
+    .spyOn(EnhancedSSHTunnelManager.prototype, 'createTunnel')
+    .mockResolvedValue({ localHost: '127.0.0.1', localPort: 12345 } as never);
+  const checks = await d.diagnose(row.id);
+  expect(checks).toContainEqual({ stage: 'ssh', status: 'passed' });
+  expect(checks).toContainEqual({ stage: 'database', status: 'passed' });
+  expect(checks.map((c) => c.stage)).not.toContain('tls');
 });
