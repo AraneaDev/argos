@@ -237,6 +237,17 @@ test('small terminal masks setup and fresh login, cancels and clears on lock', a
     await wait('Confirm');
     input.write('y');
     await wait('Management password');
+    input.write(secret);
+    await wait('••••');
+    // Let readline resolve the single byte past its escapeCodeTimeout.
+    input.write('\x1b');
+    await wait('Cancelled');
+    expect(await client.request('management.status', null)).toMatchObject({ authenticated: false });
+    expect(all).not.toContain(secret);
+    input.write('\r');
+    await wait('Confirm');
+    input.write('y');
+    await wait('Management password');
     input.write(secret + '\r');
     await wait('New connection');
     input.write('j\r');

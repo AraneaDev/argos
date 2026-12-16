@@ -94,7 +94,7 @@ test('renders only projected fields, ignores pasted shortcuts, and exits on raw 
   });
   const running = runTerminal({ serviceId: 'x', request, close: jest.fn() }, { input, output });
   await new Promise((resolve) => setImmediate(resolve));
-  input.write('\x1b[200~q3i\x1b[201~\x1b[B\r\x03');
+  input.write('\x1bq\x1b[200~q3i\x1b[201~\x1b[B\r\x03');
   await running;
   const text = output.read().toString();
   expect(text).toContain('Demo\\u001b[2J');

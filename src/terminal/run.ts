@@ -120,7 +120,9 @@ export async function runTerminal(
       pasting = false;
       return;
     }
-    if ((pasting && !management.active()) || key.meta) return;
+    // Readline marks a standalone Escape as meta, just like Alt shortcuts.
+    const bareEscape = !pasting && key.name === 'escape' && key.sequence === '\x1b';
+    if ((pasting && !management.active()) || (key.meta && !bareEscape)) return;
     const name = key.ctrl
       ? 'ctrl+' + key.name
       : key.shift && key.name === 'tab'
