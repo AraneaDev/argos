@@ -5,6 +5,8 @@
 
 import { jest } from '@jest/globals';
 import * as net from 'net';
+import { Client } from 'ssh2';
+import { once } from 'node:events';
 import { PortManager } from '../../src/utils/port-manager.js';
 import { EnhancedSSHTunnelManager } from '../../src/classes/EnhancedSSHTunnelManager.js';
 import type {
@@ -746,6 +748,37 @@ describe('EnhancedSSHTunnelManager', () => {
       // closeAllTunnels has a 5-second per-tunnel timeout
       // We use a 10-second jest timeout to allow it
       await expect(tunnelManager.closeAllTunnels()).resolves.not.toThrow();
+      expect(mockConn.endCalled).toBe(true);
+      expect(tunnelManager.hasTunnel('slow-db')).toBe(false);
+    }, 15000);
+
+    it('destroys a stalled forward and permits reopening the same listener', async () => {
+      const ssh = new MockSSHClient();
+      jest.spyOn(ssh, 'forwardOut').mockImplementation(() => undefined);
+      jest.mocked(Client).mockImplementationOnce(() => ssh as unknown as jest.Mocked<Client>);
+      let socket: net.Socket | undefined;
+      try {
+        const first = await tunnelManager.createTunnel('db', createValidTunnelOptions());
+        const accepted = once(first.server, 'connection');
+        socket = net.connect(first.localPort, '127.0.0.1');
+        const [peer] = await accepted;
+        await tunnelManager.closeAllTunnels();
+        expect(peer.destroyed).toBe(true);
+        expect(tunnelManager.hasTunnel('db')).toBe(false);
+        jest
+          .mocked(Client)
+          .mockImplementationOnce(() => new MockSSHClient() as unknown as jest.Mocked<Client>);
+        const second = await tunnelManager.createTunnel(
+          'db',
+          createValidTunnelOptions({ localPort: first.localPort })
+        );
+        expect(second.localPort).toBe(first.localPort);
+        first.connection.emit('end');
+        expect(second.isActive).toBe(true);
+      } finally {
+        socket?.destroy();
+        await tunnelManager.closeAllTunnels();
+      }
     }, 15000);
   });
 

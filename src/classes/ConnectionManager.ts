@@ -4,6 +4,7 @@
 
 import { managedSshBind } from '../utils/managed-ssh.js';
 import { EventEmitter } from 'events';
+import { closeBy, closeDeadline } from '../utils/close-deadline.js';
 import { createHash } from 'crypto';
 import type {
   DatabaseConfig,
@@ -586,12 +587,13 @@ export class ConnectionManager extends EventEmitter {
   private readonly closing = new Map<string, Promise<void>>();
 
   private async shutdownConnection(dbName: string): Promise<void> {
+    const deadline = closeDeadline();
     const connectionInfo = this.connections.get(dbName);
     const adapter = this.adapters.get(dbName);
 
     if (connectionInfo && adapter) {
       try {
-        await adapter.disconnect(connectionInfo.connection);
+        await closeBy(deadline, adapter.disconnect(connectionInfo.connection));
         this.logger.info(`Database connection closed for '${dbName}'`);
       } catch (error) {
         this.logger.error(`Error closing connection for '${dbName}'`, {
@@ -603,7 +605,7 @@ export class ConnectionManager extends EventEmitter {
       // pool before waiting for the local SSH server to finish closing.
       try {
         const pool = adapter as DatabaseAdapter & { destroyPool?: () => Promise<void> };
-        await pool.destroyPool?.();
+        if (pool.destroyPool) await closeBy(deadline, pool.destroyPool());
       } catch {
         this.logger.error(`Error destroying connection pool for '${dbName}'`);
       }
@@ -614,7 +616,7 @@ export class ConnectionManager extends EventEmitter {
 
     // Close SSH tunnel if exists
     try {
-      await this.sshTunnelManager.closeTunnel(dbName);
+      await this.sshTunnelManager.closeTunnel(dbName, deadline);
     } catch (error) {
       this.logger.error(`Error closing SSH tunnel for '${dbName}'`, {
         error: (error as Error).message,
@@ -634,21 +636,7 @@ export class ConnectionManager extends EventEmitter {
     // connection and tunnel before rejecting. Its caller receives the error.
     if (this.opening) await this.opening.catch(() => undefined);
     const dbNames = Array.from(this.connections.keys());
-    const PER_CONNECTION_TIMEOUT = 5000;
-    const results = await Promise.allSettled(
-      dbNames.map((dbName) =>
-        Promise.race([
-          this.closeConnection(dbName),
-          new Promise<void>((_, reject) => {
-            const timer = setTimeout(
-              () => reject(new Error(`Timeout closing connection '${dbName}'`)),
-              PER_CONNECTION_TIMEOUT
-            );
-            timer.unref();
-          }),
-        ])
-      )
-    );
+    const results = await Promise.allSettled(dbNames.map((dbName) => this.closeConnection(dbName)));
 
     for (let i = 0; i < results.length; i++) {
       if (results[i].status === 'rejected') {

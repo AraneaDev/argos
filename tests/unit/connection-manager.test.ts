@@ -1300,14 +1300,16 @@ describe('ConnectionManager', () => {
         TestConfigFixtures.validPostgresConfig
       );
       // Make disconnect hang
-      jest.spyOn(mockAdapter, 'disconnect').mockReturnValue(new Promise(() => {}));
+      jest.spyOn(mockAdapter, 'disconnect').mockReturnValueOnce(new Promise(() => {}));
       jest.spyOn(connectionManager as any, 'createAdapter').mockReturnValue(mockAdapter);
 
       connectionManager.registerDatabase('slow_db', TestConfigFixtures.validPostgresConfig);
-      await connectionManager.getConnection('slow_db');
+      const first = await connectionManager.getConnection('slow_db');
 
       // closeAllConnections has 5s per-connection timeout
       await expect(connectionManager.closeAllConnections()).resolves.not.toThrow();
+      expect(mockSSHTunnelManager.closeTunnel).toHaveBeenCalledWith('slow_db', expect.any(Number));
+      expect(await connectionManager.getConnection('slow_db')).not.toBe(first);
     }, 15000);
 
     test('should handle multiple connection close errors', async () => {
