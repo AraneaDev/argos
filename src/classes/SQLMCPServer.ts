@@ -22,13 +22,14 @@ import type { ParsedServerConfig, TestConnectionResult } from '../types/index.js
 
 import { SERVER_VERSION, SERVER_NAME } from '../types/index.js';
 
-import { MetricsManager } from './MetricsManager.js';
-import { QueryCache } from './QueryCache.js';
-import { ConnectionManager } from './ConnectionManager.js';
-import { SecurityManager } from './SecurityManager.js';
+import { createManagers } from '../service/runtime.js';
+import type { MetricsManager } from './MetricsManager.js';
+import type { QueryCache } from './QueryCache.js';
+import type { ConnectionManager } from './ConnectionManager.js';
+import type { SecurityManager } from './SecurityManager.js';
 import { SchemaWatch } from '../schema/watch.js';
-import { SchemaManager } from './SchemaManager.js';
-import { EnhancedSSHTunnelManager } from './EnhancedSSHTunnelManager.js';
+import type { SchemaManager } from './SchemaManager.js';
+import type { EnhancedSSHTunnelManager } from './EnhancedSSHTunnelManager.js';
 import { getLogger, type Logger } from '../utils/logger.js';
 import { getErrorMessage, sanitizeError, sanitizeMessage } from '../utils/error-handler.js';
 import { getToolDefinitions } from '../tools/tool-definitions.js';
@@ -122,16 +123,13 @@ export class SQLMCPServer extends EventEmitter {
       { capabilities: { tools: {}, logging: {} } }
     );
 
-    this.sshTunnelManager = new EnhancedSSHTunnelManager();
-    this.securityManager = new SecurityManager();
-    this.metricsManager = new MetricsManager();
-    this.queryCache = new QueryCache();
-    this.connectionManager = new ConnectionManager(
-      this.sshTunnelManager,
-      this.metricsManager,
-      this.queryCache
-    );
-    this.schemaManager = new SchemaManager(this.connectionManager, join(PROJECT_ROOT, 'schemas'));
+    const managers = createManagers(join(PROJECT_ROOT, 'schemas'));
+    this.sshTunnelManager = managers.sshTunnelManager;
+    this.securityManager = managers.securityManager;
+    this.metricsManager = managers.metricsManager;
+    this.queryCache = managers.queryCache;
+    this.connectionManager = managers.connectionManager;
+    this.schemaManager = managers.schemaManager;
     this.schemaWatch = new SchemaWatch(
       this.connectionManager,
       this.schemaManager,

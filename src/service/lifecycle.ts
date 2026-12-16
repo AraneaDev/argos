@@ -1,18 +1,8 @@
 import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
-import { createServer, type Socket } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import {
-  claim,
-  dial,
-  endpoint,
-  ensurePrivateHome,
-  bindPath,
-  publish,
-  pipeServer,
-} from './endpoint.js';
-import { handshake, serve, type LocalClient } from './protocol.js';
+import { dial, endpoint, ensurePrivateHome } from './endpoint.js';
+import { handshake, type LocalClient } from './protocol.js';
 
 export type { LocalClient } from './protocol.js';
 
@@ -22,11 +12,21 @@ export async function connectLocal(home: string): Promise<LocalClient> {
   const path = endpoint(root);
   const socket = await dial(path);
   if (socket) return handshake(socket);
-  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), '--serve', root], {
-    detached: true,
-    stdio: 'ignore',
-    windowsHide: true,
-  });
+  const child = spawn(
+    process.execPath,
+    [
+      fileURLToPath(
+        new URL(import.meta.url.endsWith('.ts') ? './main.ts' : './main.js', import.meta.url)
+      ),
+      '--serve',
+      root,
+    ],
+    {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true,
+    }
+  );
   let failure: Error | undefined;
   child.on('error', (error) => {
     failure = error;
@@ -40,42 +40,4 @@ export async function connectLocal(home: string): Promise<LocalClient> {
     if (peer) return handshake(peer);
   } while (Date.now() < deadline);
   throw new Error('Service startup timed out');
-}
-
-async function start(home: string) {
-  if (process.platform !== 'win32') process.umask(0o077);
-  const root = ensurePrivateHome(home);
-  const lock = await claim(root, endpoint(root));
-  const address = bindPath(root);
-  const serviceId = randomUUID();
-  const idle = Number(process.env.ARGOS_SERVICE_IDLE_MS ?? 60000);
-  if (!Number.isSafeInteger(idle) || idle <= 0 || idle > 2147483647)
-    throw new Error('Invalid idle timeout');
-  let active = 0;
-  let timer: NodeJS.Timeout;
-  function activity(delta: number) {
-    active += delta;
-    clearTimeout(timer);
-    if (!active) timer = setTimeout(() => server.close(() => lock.close()), idle);
-  }
-  async function dispatch(op: string) {
-    if (op === 'status') return { serviceId, pid: process.pid };
-    throw new Error('Unknown operation');
-  }
-  function accept(socket: Socket) {
-    activity(1);
-    socket.once('close', () => activity(-1));
-    serve(socket, serviceId, dispatch, activity);
-  }
-  const server = address.key ? pipeServer(address.key, accept) : createServer(accept);
-  server.listen({ path: address.path, exclusive: true }, async () => {
-    await publish(root, address);
-    activity(0);
-  });
-}
-
-if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === '--serve') {
-  start(process.argv[3]).catch(() => {
-    process.exitCode = 1;
-  });
 }

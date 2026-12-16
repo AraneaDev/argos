@@ -8,30 +8,22 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { stripTypeScriptTypes } from 'node:module';
+import { pathToFileURL } from 'node:url';
 import { once } from 'node:events';
 import { createConnection, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 
 const unix = process.platform === 'win32' ? test.skip : test;
-const build = mkdtempSync(join(tmpdir(), 'argos-build-'));
+const env = {
+  ...process.env,
+  NODE_OPTIONS: '--import=' + pathToFileURL(resolve('tests/fixtures/ts-loader.mjs')).href,
+};
 let home: string;
 let endpoint: string;
 
-beforeAll(() => {
-  // Run the same ESM files as the packaged client and detached child, independently of dist.
-  for (const name of ['lifecycle', 'endpoint', 'protocol']) {
-    writeFileSync(
-      join(build, name + '.js'),
-      stripTypeScriptTypes(readFileSync('src/service/' + name + '.ts', 'utf8'))
-    );
-  }
-  writeFileSync(join(build, 'package.json'), '{"type":"module"}');
-});
-afterAll(() => rmSync(build, { recursive: true, force: true }));
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'argos-owner-'));
   endpoint = join(home, 'service.sock');
@@ -50,7 +42,7 @@ async function client(hold = 0) {
       '--input-type=module',
       '-e',
       `
- import {connectLocal} from './lifecycle.js';
+ import {connectLocal} from './src/service/lifecycle.ts';
  import {setTimeout as delay} from 'node:timers/promises';
  const c=await connectLocal(process.argv[1]);
  try {
@@ -62,7 +54,7 @@ async function client(hold = 0) {
  `,
       home,
     ],
-    { cwd: build, env: { ...process.env, ARGOS_SERVICE_IDLE_MS: '600' }, timeout: 8000 }
+    { env: { ...env, ARGOS_SERVICE_IDLE_MS: '600' }, timeout: 8000 }
   );
   return JSON.parse(stdout) as { serviceId: string; status: { pid: number; serviceId: string } };
 }
@@ -118,14 +110,14 @@ unix('rejects wrong owner', async () => {
         '--input-type=module',
         '-e',
         `
- import {ensurePrivateHome} from './endpoint.js';
+ import {ensurePrivateHome} from './src/service/endpoint.ts';
  process.getuid=()=>Number(process.argv[2])+1;
  ensurePrivateHome(process.argv[1]);
  `,
         home,
         String(process.getuid!()),
       ],
-      { cwd: build }
+      { env }
     )
   ).rejects.toThrow(/current owner/i);
 });
@@ -183,7 +175,7 @@ unix(
  import {once} from 'node:events';
  import {createConnection} from 'node:net';
  import assert from 'node:assert/strict';
- import {pipeServer,authenticatePipe} from './endpoint.js';
+ import {pipeServer,authenticatePipe} from './src/service/endpoint.ts';
  const key=randomBytes(32);
  const server=pipeServer(key,socket=>socket.end('authenticated'));
  server.listen(process.argv[1]);
@@ -202,7 +194,7 @@ unix(
  `,
         endpoint,
       ],
-      { cwd: build, timeout: 8000 }
+      { env, timeout: 8000 }
     );
     expect(stdout.trim()).toBe('authenticated');
   }

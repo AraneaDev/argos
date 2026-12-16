@@ -1,12 +1,29 @@
+import { randomUUID } from 'node:crypto';
 import type { Socket } from 'node:net';
 
-const version = 1;
+const version = 2;
 const frameLimit = 1024 * 1024;
 type Frame = Record<string, unknown>;
 
+export interface Session {
+  readonly id: string;
+  readonly channel: 'local';
+  readonly requestId: string;
+  readonly signal: AbortSignal;
+}
+
+/** Only explicitly safe error codes cross the IPC boundary. */
+export class RequestError extends Error {
+  readonly code: 'stale';
+  constructor(code: 'stale') {
+    super(code);
+    this.code = code;
+  }
+}
+
 export interface LocalClient {
   readonly serviceId: string;
-  request(op: string, input: unknown): Promise<unknown>;
+  request(op: string, input: unknown, signal?: AbortSignal): Promise<unknown>;
   close(): void;
 }
 
@@ -49,19 +66,29 @@ export function handshake(socket: Socket): Promise<LocalClient> {
     let sequence = 0;
     const calls = new Map<
       number,
-      { resolve: (value: unknown) => void; reject: (reason: Error) => void }
+      { resolve: (value: unknown) => void; reject: (reason: Error) => void; cleanup: () => void }
     >();
     socket.on('close', () => {
       clearTimeout(timer);
       closed = true;
-      const error = new Error('Service disconnected');
+      const error = new Error(
+        'Service disconnected. Outcome unknown. Do not retry writes automatically.'
+      );
       reject(error);
-      for (const call of calls.values()) call.reject(error);
+      for (const call of calls.values()) {
+        call.cleanup();
+        call.reject(error);
+      }
       calls.clear();
     });
     receive(socket, (message) => {
       if (!ready) {
-        if (message.version !== version || typeof message.serviceId !== 'string') {
+        if (
+          message.version !== version ||
+          typeof message.serviceId !== 'string' ||
+          !message.serviceId ||
+          Object.keys(message).length !== 2
+        ) {
           reject(
             new Error('Incompatible service protocol. Upgrade Argos and restart the service.')
           );
@@ -72,12 +99,21 @@ export function handshake(socket: Socket): Promise<LocalClient> {
         ready = true;
         resolve({
           serviceId: message.serviceId,
-          request(op, input) {
+          request(op, input, signal) {
             return new Promise((resolve, reject) => {
               if (closed || socket.destroyed) throw new Error('Service client closed');
+              signal?.throwIfAborted();
               const id = ++sequence;
+              const cancel = () => {
+                if (!socket.destroyed) send(socket, { version, cancel: id });
+              };
               send(socket, { id, op, input, version });
-              calls.set(id, { resolve, reject });
+              calls.set(id, {
+                resolve,
+                reject,
+                cleanup: () => signal?.removeEventListener('abort', cancel),
+              });
+              signal?.addEventListener('abort', cancel, { once: true });
             });
           },
           close() {
@@ -88,10 +124,29 @@ export function handshake(socket: Socket): Promise<LocalClient> {
         return;
       }
       const id = message.id;
-      if (typeof id !== 'number' || !calls.has(id)) return void socket.destroy();
+      if (
+        message.version !== version ||
+        typeof id !== 'number' ||
+        !calls.has(id) ||
+        Object.keys(message).length !== 3 ||
+        (!Object.hasOwn(message, 'result') &&
+          (typeof message.error !== 'string' ||
+            !['stale', 'cancelled', 'failed'].includes(message.error)))
+      )
+        return void socket.destroy();
       const call = calls.get(id)!;
       calls.delete(id);
-      if (message.error) call.reject(new Error('Service operation failed'));
+      call.cleanup();
+      if (message.error)
+        call.reject(
+          new Error(
+            message.error === 'stale'
+              ? 'Stale revision. Refresh the snapshot.'
+              : message.error === 'cancelled'
+                ? 'Request cancelled. Outcome unknown.'
+                : 'Service operation failed'
+          )
+        );
       else call.resolve(message.result);
       if (closed && !calls.size) socket.end();
     });
@@ -102,20 +157,67 @@ export function handshake(socket: Socket): Promise<LocalClient> {
 export function serve(
   socket: Socket,
   serviceId: string,
-  dispatch: (op: string, input: unknown) => Promise<unknown>,
+  dispatch: (session: Session, op: string, input: unknown) => Promise<unknown>,
   activity: (delta: number) => void
 ) {
+  const sessionId = randomUUID();
+  const running = new Map<number, AbortController>();
+  let last = 0;
+  socket.once('close', () => {
+    for (const controller of running.values()) controller.abort();
+  });
   send(socket, { serviceId, version });
-  receive(socket, ({ id, op, input, version: peerVersion }) => {
-    if (peerVersion !== version || !Number.isSafeInteger(id) || typeof op !== 'string')
+  receive(socket, (frame) => {
+    if (socket.destroyed) return;
+    const { id, op, input, cancel } = frame;
+    if (frame.version !== version) return void socket.destroy();
+    if (
+      typeof cancel === 'number' &&
+      Number.isSafeInteger(cancel) &&
+      cancel > 0 &&
+      cancel <= last &&
+      Object.keys(frame).length === 2
+    ) {
+      running.get(cancel)?.abort();
+      return;
+    }
+    if (
+      typeof id !== 'number' ||
+      !Number.isSafeInteger(id) ||
+      id <= last ||
+      typeof op !== 'string' ||
+      !Object.hasOwn(frame, 'input') ||
+      Object.keys(frame).length !== 4
+    )
       return void socket.destroy();
+    last = id;
+    const controller = new AbortController();
+    running.set(id, controller);
+    const session: Session = Object.freeze({
+      id: sessionId,
+      channel: 'local',
+      requestId: randomUUID(),
+      signal: controller.signal,
+    });
     activity(1);
-    void dispatch(op, input)
+    void dispatch(session, op, input)
       .then(
-        (result) => send(socket, { id, result }),
-        () => send(socket, { id, error: true })
+        (result) => send(socket, { version, id, result }),
+        (error) =>
+          send(socket, {
+            version,
+            id,
+            error: controller.signal.aborted
+              ? 'cancelled'
+              : error instanceof RequestError
+                ? error.code
+                : 'failed',
+          })
       )
       .catch(() => socket.destroy())
-      .finally(() => activity(-1));
+      .finally(() => {
+        running.delete(id);
+        activity(-1);
+      });
   });
 }

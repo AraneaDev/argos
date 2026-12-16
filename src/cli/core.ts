@@ -6,12 +6,10 @@
 import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ConnectionManager } from '../classes/ConnectionManager.js';
-import { EnhancedSSHTunnelManager } from '../classes/EnhancedSSHTunnelManager.js';
-import { MetricsManager } from '../classes/MetricsManager.js';
-import { QueryCache } from '../classes/QueryCache.js';
-import { SchemaManager } from '../classes/SchemaManager.js';
-import { SecurityManager } from '../classes/SecurityManager.js';
+import { createManagers } from '../service/runtime.js';
+import type { ConnectionManager } from '../classes/ConnectionManager.js';
+import type { SchemaManager } from '../classes/SchemaManager.js';
+import type { SecurityManager } from '../classes/SecurityManager.js';
 import { resolveConfigPathFromArgv } from '../classes/SQLMCPServer.js';
 import { PaneStore, dataDirFor } from '../pane/store.js';
 import { SchemaWatch } from '../schema/watch.js';
@@ -52,18 +50,9 @@ export async function openCore(args: string[], schemaPath?: string): Promise<Cor
   }
   const config = loadConfiguration(configPath);
 
-  const sshTunnelManager = new EnhancedSSHTunnelManager();
-  const securityManager = new SecurityManager();
-  const connectionManager = new ConnectionManager(
-    sshTunnelManager,
-    new MetricsManager(),
-    new QueryCache()
-  );
-  const schemaManager = new SchemaManager(
-    connectionManager,
+  const { sshTunnelManager, securityManager, connectionManager, schemaManager } = createManagers(
     schemaPath ?? join(PROJECT_ROOT, 'schemas')
   );
-
   securityManager.initialize(config);
   await schemaManager.initialize();
   const globalTimeout = config.extension?.query_timeout ?? 30000;
