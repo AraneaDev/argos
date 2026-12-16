@@ -57,7 +57,7 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
   const viewer = approvalViewer(client, paint, consent);
   let approvals: PendingApproval[] = [];
   let suspended: { menu: Menu; at: number } | undefined;
-  let queue = false;
+  let queue: { id?: string } | undefined;
   let opening: (() => void) | undefined;
   function show(next: Menu, index = 0) {
     menu = next;
@@ -72,7 +72,7 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
     review = undefined;
   }
   function clear() {
-    queue = false;
+    queue = undefined;
     suspended = undefined;
     cancel();
     action?.abort();
@@ -111,7 +111,7 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
         action === 'login' ? 'Sign in to manage this local store' : action.replaceAll('-', ' '),
       ];
     else return null;
-    if (stop.aborted) return null;
+    if (stop.aborted || (queue && !queue.id)) return null;
     const yes = await new Promise<boolean>((finish) => {
       review = { lines, page: 0, last: Infinity, finish };
       paint();
@@ -241,7 +241,7 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
     show(page, Math.max(index, 0));
   }
   function list() {
-    queue = true;
+    queue = {};
     const previous = menu.items[at]?.key;
     const items: Choice[] = approvals.map(({ id, deadline }) =>
       entry(
@@ -263,7 +263,7 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
     );
   }
   function decision(id: string) {
-    queue = true;
+    queue = { id };
     show({
       title: 'Pending ' + id.slice(0, 8),
       hint: id,
@@ -275,7 +275,7 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
     });
   }
   function leaveQueue() {
-    queue = false;
+    queue = undefined;
     if (!suspended) return clear();
     show(suspended.menu, suspended.at);
     suspended = undefined;
@@ -427,10 +427,11 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
         try {
           await refresh(stop);
           if (!status?.authenticated) {
-            queue = false;
+            queue = undefined;
             suspended = undefined;
             locked();
           } else if (queue) {
+            if (!queue.id) return;
             notice =
               error.message === 'Cancelled'
                 ? 'Cancelled'
@@ -472,6 +473,7 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
       // Never pass the tail of a password to the underlying host after another window locks.
       if (!paste && (key === 'return' || key === 'enter' || key === 'escape')) {
         revoked = false;
+        if (queue) list();
         notice = '';
         paint();
       }
@@ -513,7 +515,7 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
     } else if (queue && key === 'q') leaveQueue();
     else if (queue && key === 'r') return;
     else if (key === 'x' && status?.authenticated) {
-      queue = false;
+      queue = undefined;
       suspended = undefined;
       run((stop) => choose(entry('Lock', 'lock'), stop));
     } else if (key === 'q') {
@@ -600,7 +602,16 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
         approvals.length !== next.length ||
         approvals.some(({ id }, index) => id !== next[index]?.id);
       approvals = next;
-      if (changed && queue && menu.title === 'Approvals' && !busy) list();
+      const selected = queue?.id;
+      if (selected && !next.some((item) => item.id === selected)) {
+        // Expiry, caller withdrawal or a decision in another window also ends a local prompt.
+        revoked = !!prompt;
+        cancel();
+        list();
+        notice = revoked ? 'Request ended · press Enter' : 'Request ended';
+        return true;
+      }
+      if (changed && queue && !selected && !revoked) list();
       return changed;
     },
     resetReview: () => {
@@ -617,7 +628,7 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
         paint();
       }
       if (!next.authenticated && previous === status) {
-        const wasEntering = !!prompt;
+        const wasEntering = !!prompt || revoked;
         clear();
         active = true;
         status = next;

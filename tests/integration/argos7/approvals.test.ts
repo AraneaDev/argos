@@ -545,3 +545,63 @@ test.each(['approve', 'deny'])(
     }
   }
 );
+
+test.each(['expiry', 'withdrawal', 'another reviewer'])(
+  '%s removes stale private decision controls',
+  async (reason) => {
+    const { a, b, origin, post, pending } = await fixture();
+    const wait = post();
+    const [{ id, deadline }] = await pending();
+    const ui = terminal(a, 'approval:' + id);
+    try {
+      await ui.wait('Inspect exact input');
+      if (reason === 'another reviewer') {
+        await interactive(b, 'approval-deny', { id }, async () => ({}));
+      } else {
+        ui.send('d');
+        await ui.wait('Confirm');
+        ui.send('y');
+        await ui.wait(canary);
+        if (reason === 'expiry') jest.spyOn(Date, 'now').mockReturnValue(deadline + 1);
+        else {
+          ui.send('y');
+          await ui.wait('Approve once');
+          origin.abort();
+        }
+      }
+      await ui.wait('› Back');
+      await expect(wait).resolves.toBe(false);
+      expect(ui.last()).toContain('Approvals');
+      expect(ui.last()).not.toMatch(/Pending|Inspect exact input|Deny request|Approve once/);
+      expect(ui.last()).not.toContain(canary);
+    } finally {
+      jest.restoreAllMocks();
+      await ui.stop();
+    }
+  }
+);
+
+test('withdrawal during a password prompt discards the rest of the input before resuming the queue', async () => {
+  const { a, origin, post, pending } = await fixture(false, 'strict');
+  const wait = post();
+  const [{ id }] = await pending();
+  const ui = terminal(a, 'approval:' + id);
+  try {
+    await ui.wait('Inspect exact input');
+    ui.send('jd');
+    await ui.wait('Confirm');
+    ui.send('y');
+    await ui.wait('Management password');
+    ui.send('unfinished');
+    origin.abort();
+    await ui.wait('Request ended · press Enter');
+    ui.send('q' + canary);
+    expect(ui.last()).toContain('Request ended · press Enter');
+    expect(ui.last()).not.toContain(canary);
+    ui.send('\r');
+    await ui.wait('No pending requests');
+    await expect(wait).resolves.toBe(false);
+  } finally {
+    await ui.stop();
+  }
+});
