@@ -14,7 +14,7 @@ import { dimRow, pressLabel, rowsHeight, textStyle } from '../lib/rows'
 import { cells } from '../lib/text'
 import type { Row, Segment } from '../lib/types'
 import { managedHandlers, type Handlers } from './actions'
-import { queryTab, screenRows, screens } from '../shared/model'
+import { privateTab, screenRows, screens } from '../shared/model'
 import { reduce, screenCommand } from '../shared/reduce'
 import type { Port } from './port'
 import { fieldKey, mod, seedOf } from './state'
@@ -322,7 +322,7 @@ export async function drawManaged(io: Port, ui: Elements[RenderSurface], surface
     ['v', 'v', 'v Review '],
     ...commands.filter(([key]) => screenCommand(view, key)),
     ['m', 'm', 'm Manage '], ['left', 'h', 'h← '], ['right', 'l', 'l→ '], ['up', 'k', 'k↑ '], ['down', 'j', 'j↓ '],
-    ['escape', 'b', 'b Back '], ['enter', 'd', queryTab(view.screen) && !view.selectedId ? 'd Open ' : 'd Details '], ['a', 'a', 'a Approvals'],
+    ['escape', 'b', 'b Back '], ['enter', 'd', privateTab(view.screen) && !view.selectedId ? 'd Open ' : 'd Details '], ['a', 'a', 'a Approvals'],
   ] as const
   const footer = rows.find(row => row.key === 'keys')
   if (footer) {

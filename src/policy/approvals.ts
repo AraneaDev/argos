@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import { writeSecurityEvent } from '../utils/audit-logger.js';
 import type { Store } from '../storage/stores.js';
 import type { createConnections } from '../management/connections.js';
 import type { createDisclosure } from './disclosure.js';
@@ -91,10 +92,8 @@ export function createApprovals(
           if (!pending.delete(id)) throw Error('Consumed');
           clearTimeout(timer);
           controller.abort();
-          const at = new Date().toISOString();
           try {
-            store.set('audit:' + at + ':' + randomUUID(), {
-              at,
+            writeSecurityEvent(store, {
               action: 'approval',
               decision: outcome,
               session: frozen.session,

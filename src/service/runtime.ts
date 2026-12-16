@@ -157,6 +157,7 @@ export function createManagedRuntime(
     references,
     disclosure,
     recording,
+    retention: recording.retention,
     approvals,
     watch,
     acquire,

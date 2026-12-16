@@ -14,6 +14,7 @@ import {
 } from '../policy/evaluate.js';
 import { filterObjects, hasRestrictions, tokenize, type TableMetadata } from '../policy/objects.js';
 import type { Store } from '../storage/stores.js';
+import { AuditUnavailable, writeSecurityEvent } from '../utils/audit-logger.js';
 import { closeBy, closeDeadline } from '../utils/close-deadline.js';
 import { publicDriverError } from '../utils/error-handler.js';
 import { catalog, type RunQuery } from './catalog.js';
@@ -125,10 +126,12 @@ export function createExecution(
       refuse();
     return row;
   }
-  function audit(q: QueryRequest, request: string, decision: string) {
-    const at = new Date().toISOString();
-    store.set('audit:' + at + ':' + randomUUID(), {
-      at,
+  function audit(
+    q: QueryRequest,
+    request: string,
+    decision: 'authorized' | 'completed' | 'uncertain' | 'refused'
+  ) {
+    writeSecurityEvent(store, {
       action: 'execution',
       decision,
       session: q.session,
@@ -163,6 +166,7 @@ export function createExecution(
         service.recording.record(request, index, status, result, origin, reveals[index]);
       } catch {
         // Optional history must never turn a committed operation into an apparent failure.
+        service.retention.failed();
         if (reveals[index]) service.disclosure.forget(reveals[index]);
       }
     }
@@ -357,7 +361,7 @@ export function createExecution(
               check();
               if (!cacheKey) cache.clear();
               dispatched = true;
-              metrics.executions++;
+              if (service.recording.level(id) !== 'off') metrics.executions++;
               const start = performance.now();
               const raw = await run(statement.sql, statement.parameters);
               const elapsedMs = Math.round(performance.now() - start);
@@ -389,14 +393,19 @@ export function createExecution(
               results.push(result);
             }
             check();
-            if (cacheKey && service.recording.level(id) === 'full') cache.put(cacheKey, results[0]);
+            if (
+              cacheKey &&
+              service.recording.level(id) === 'full' &&
+              service.retention.fit(id, results[0]) === results[0].rows.length
+            )
+              cache.put(cacheKey, results[0]);
             return path === 'batch' ? { results } : results[0];
           },
           options.transaction === true
         );
       }
       const result = await exclusive(dispatch).catch((error) => {
-        if (dispatched) metrics.errors++;
+        if (dispatched && service.recording.level(id) !== 'off') metrics.errors++;
         throw error;
       });
       check();
@@ -412,7 +421,18 @@ export function createExecution(
           truncated: false,
           elapsedMs: Math.round(performance.now() - began),
         });
-      audit(request, auditId, dispatched ? 'uncertain' : 'refused');
+      let auditUnavailable = error instanceof AuditUnavailable;
+      try {
+        audit(request, auditId, dispatched ? 'uncertain' : 'refused');
+      } catch {
+        auditUnavailable = true;
+      }
+      if (auditUnavailable)
+        throw new ExecutionFailure(
+          dispatched
+            ? 'Security audit unavailable. Outcome unknown. Do not retry writes automatically.'
+            : 'Security audit unavailable. Check storage and permissions.'
+        );
       const reason =
         error instanceof Refusal
           ? 'Request refused by policy or approval.'

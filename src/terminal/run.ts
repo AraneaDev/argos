@@ -4,7 +4,7 @@ import { emitKeypressEvents, type Key } from 'node:readline';
 import { PassThrough } from 'node:stream';
 import type { LocalClient } from '../service/protocol.js';
 import { request, type Operations } from '../service/router.js';
-import { approvalItem, initialView, queryTab, type ViewState } from '../ui/model.js';
+import { approvalItem, initialView, privateTab, type ViewState } from '../ui/model.js';
 import { keyAction, reduce, screenCommand, unavailable } from '../ui/reduce.js';
 import { enterTerminal, leaveTerminal, render } from './render.js';
 
@@ -130,7 +130,7 @@ export async function runTerminal(
     }
     notice = '';
     if (
-      queryTab(view.screen) &&
+      privateTab(view.screen) &&
       (['return', 'enter', 'd'].includes(name) || (view.screen === 'editor' && name === 'i'))
     ) {
       management.open({ target: view.screen });

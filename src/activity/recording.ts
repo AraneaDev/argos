@@ -1,4 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { activityMetrics } from '../classes/MetricsManager.js';
+import { eventId } from '../utils/audit-logger.js';
+import { createRetention } from './retention.js';
 import type { Connections } from '../management/connections.js';
 import {
   loadRedaction,
@@ -184,6 +187,7 @@ export function createRecording(
     });
   }
   reconcile();
+  const retention = createRetention(stores, connections, invalidate);
   function forget(key: string) {
     const item = live.get(key);
     if (!item) return;
@@ -192,6 +196,7 @@ export function createRecording(
     live.delete(key);
   }
   function clear(ids?: string[]) {
+    if (!closed && ids) retention.invalidated(ids);
     if (ids) for (const id of ids) pending.delete(id);
     else pending.clear();
     for (const [key, item] of live) if (!ids || ids.includes(item.entry.summary.id)) forget(key);
@@ -264,8 +269,8 @@ export function createRecording(
         revision,
         key,
         at: Date.now(),
-        session: q.session,
-        client: q.client,
+        session: eventId(q.session),
+        client: q.client === 'Editor' || q.client === 'MCP' ? q.client : 'unknown',
         path: q.path,
         status,
         rowCount: result.rowCount,
@@ -279,10 +284,19 @@ export function createRecording(
     if (savesText(ceiling) || ceiling === 'ephemeral')
       entry.sql = boundedSql(publicStatement(q.statements[index], adapter).sql);
     if (showsRows(ceiling) && result.rows && result.transformed) {
-      const rows = result.rows.slice(0, 1000);
-      entry.result = structuredClone({ rows, transformed: result.transformed });
-      entry.summary.available = rows.length;
-      entry.summary.truncated ||= rows.length < result.rows.length;
+      const n = retention.fit(id, { rows: result.rows, transformed: result.transformed });
+      if (n >= 0) {
+        entry.result = structuredClone({
+          rows: result.rows.slice(0, n),
+          transformed: result.transformed,
+        });
+        entry.summary.available = n;
+      }
+      if (n < result.rows.length || result.truncated) {
+        entry.summary.truncated = true;
+        if (reveal) disclosure.forget(reveal);
+        reveal = undefined;
+      }
     }
     if (retains(ceiling)) {
       const retained =
@@ -293,11 +307,49 @@ export function createRecording(
               summary: { ...entry.summary, truncated: true, available: 0 },
             }
           : entry;
-      activity.set(entryKey(id, key), retained);
+      retention.write(entryKey(id, key), retained);
     }
     publish(entry, origin, reveal);
   }
+  function overview(
+    filter: Partial<Pick<Summary, 'id' | 'session' | 'client' | 'status'>>,
+    before?: Cursor
+  ) {
+    retention.ensure();
+    const metrics = activityMetrics();
+    const entries: (Summary & { level: RecordingLevel; name: string })[] = [];
+    const visible = new Map<string, ReturnType<typeof current>>();
+    for (const row of connections.list()) {
+      if (!row.enabled || (filter.id && row.id !== filter.id) || !retains(level(row.id))) continue;
+      visible.set(row.id, current(row));
+    }
+    for (const [key, entry] of activity.rows<RecordingEntry>('recording:')) {
+      const row = entry.summary;
+      if (!row || key !== entryKey(row.id, row.key)) continue;
+      const target = visible.get(row.id);
+      if (
+        !target ||
+        target.guard !== entry.guard ||
+        target.row.revision !== row.revision ||
+        (filter.client && row.client !== filter.client) ||
+        (filter.session && row.session !== filter.session) ||
+        (filter.status && row.status !== filter.status)
+      )
+        continue;
+      metrics.add(row);
+      if (before && compare(row, before) <= 0) continue;
+      entries.push({ ...row, level: target.ceiling, name: target.row.name });
+      if (entries.length >= 100) {
+        entries.sort(compare);
+        entries.length = 51;
+      }
+    }
+    entries.sort(compare);
+    const next = entries.length > 50 ? { key: entries[49].key, at: entries[49].at } : null;
+    return { entries: entries.slice(0, 50), next, metrics: metrics.totals };
+  }
   function list(target: RecordingTarget, source: ListSource, before?: Cursor) {
+    if (source !== 'live') retention.ensure();
     const { guard, ceiling } = current(target);
     const entries: Summary[] = [];
     const add = (entry?: RecordingEntry) => {
@@ -321,6 +373,7 @@ export function createRecording(
   }
   function lookup(target: RecordingTarget, key: string, source: 'history' | 'live') {
     const { guard, ceiling } = current(target);
+    if (source !== 'live') retention.ensure();
     const item = source === 'live' ? active(key) : undefined;
     const entry =
       source === 'live'
@@ -370,7 +423,7 @@ export function createRecording(
     key = retainedKey(key);
     const { entry } = lookup(target, key, 'history');
     entry.summary.pinned = pinned;
-    activity.set(entryKey(target.id, key), entry);
+    retention.write(entryKey(target.id, key), entry, true);
     for (const item of live.values())
       if (item.historyKey === key) item.entry.summary.pinned = pinned;
   }
@@ -395,6 +448,7 @@ export function createRecording(
   function draft(target: RecordingTarget) {
     const { guard, ceiling } = current(target);
     if (!savesText(ceiling)) return null;
+    retention.ensure();
     const value = activity.get<{ guard: string; sql: string }>(prefix(target.id) + 'draft');
     return value?.guard === guard ? value.sql : null;
   }
@@ -409,8 +463,10 @@ export function createRecording(
   function saveDraft(target: RecordingTarget, sql: string) {
     const sanitized = cleanDraft(target, sql);
     const key = prefix(target.id) + 'draft';
-    if (!sanitized) activity.delete(key);
-    else activity.set(key, { guard: current(target).guard, sql: sanitized, at: Date.now() });
+    retention.write(
+      key,
+      sanitized ? { guard: current(target).guard, sql: sanitized, at: Date.now() } : null
+    );
   }
   // The pending challenge only owns a token. Dropping the map on invalidation
   // removes even unconfirmed draft text, and abandoned tokens can be collected.
@@ -443,6 +499,11 @@ export function createRecording(
     };
   }
   return {
+    retention,
+    overview,
+    summary(target: RecordingTarget, key: string) {
+      return { ...lookup(target, key, 'history').entry.summary };
+    },
     applyRecording,
     level,
     saved,
@@ -458,6 +519,7 @@ export function createRecording(
     clear,
     close() {
       closed = true;
+      retention.close();
       clear();
     },
   };

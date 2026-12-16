@@ -58,6 +58,7 @@ export interface Controls {
     result: Settings & {
       configured: boolean;
       authenticated: boolean;
+      staleMenu?: boolean;
       reviewId?: string;
       revealId?: string;
       vaultConfigured: boolean;

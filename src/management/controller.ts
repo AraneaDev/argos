@@ -3,7 +3,8 @@ import type { Runtime } from '../migration/recovery.js';
 import type { Controller } from '../policy/session.js';
 import { RequestError } from '../service/protocol.js';
 import { adapters, connectionForm, type ConnectionIntent } from '../ui/connections.js';
-import { recordingControls } from '../ui/activity.js';
+import { auditPages } from '../ui/audit.js';
+import { activityPages, recordingControls } from '../ui/activity.js';
 import { redactionPages } from '../ui/redaction.js';
 import { policyPages } from '../ui/policies.js';
 import { quickControls } from '../ui/diagnostics.js';
@@ -44,6 +45,8 @@ export function managementController(
   service.disclosure.attach(lifetime);
   const reviewer = service.approvals.reviewer(lifetime);
   const recordings = recordingControls(service, home);
+  const activity = activityPages(service, home, recordings);
+  const audit = auditPages(runtime.stores.config, service.retention, home);
   const redactions = redactionPages(runtime, service, home);
   const policies = policyPages(runtime, service, home);
   const form = connectionForm(connections, () => ({
@@ -56,6 +59,7 @@ export function managementController(
   const controls = quickControls(service);
   let current = new Map<string, Control>();
   let revision = 0;
+  let pageGuard: AbortSignal | undefined;
   lifetime.addEventListener(
     'abort',
     () => {
@@ -66,8 +70,10 @@ export function managementController(
     },
     { once: true }
   );
-  function display(page: Page): Menu {
+  function display(page: Page, guard?: (signal: AbortSignal) => void): Menu {
     lifetime.throwIfAborted();
+    pageGuard = page.guard;
+    if (pageGuard) guard?.(pageGuard);
     revision = connections.revision();
     current = new Map();
     const items = page.items.map((control) => {
@@ -76,7 +82,7 @@ export function managementController(
       const { label, field, masked, back } = control;
       return { key, label, field, masked, back, confirm: !!control.prepare };
     });
-    return { title: page.title, hint: page.hint, items };
+    return { title: page.title, hint: page.hint, items, guarded: pageGuard ? true : undefined };
   }
   function lookup(input: unknown, write: boolean) {
     record(input, ...(write ? ['key'] : ['key', 'value']));
@@ -130,6 +136,8 @@ export function managementController(
         uri(),
         ...files.actions(),
         link('Recording · ' + recordings.label(null), recordings.index),
+        link('Activity', () => activity.page()),
+        link('Security audit', () => audit()),
       ],
     };
   }
@@ -382,6 +390,8 @@ export function managementController(
       return editor();
     }
     if (id) return details(id, kind);
+    if (kind === 'activity') return activity.page();
+    if (kind === 'audit') return audit();
     if (kind === 'recording') return recordings.index();
     if (kind === 'redaction') return redactions.index();
     if (kind === 'policies') return policies.index();
@@ -393,6 +403,7 @@ export function managementController(
     return home();
   }
   return {
+    staleMenu: () => pageGuard?.aborted,
     reviewId: reviewer.reviewId,
     revealId: recordings.revealId,
     clearReveals() {
@@ -408,18 +419,19 @@ export function managementController(
         guard?.(signal);
         return recordings.read(operation, input, guard);
       }
+      guard?.(signal);
       if (operation === 'menu') {
         current = new Map();
         const page = await start(input);
         signal.throwIfAborted();
-        return display(page);
+        return display(page, guard);
       }
       if (operation !== 'choose') throw Error('Invalid navigation');
       const { action, value } = lookup(input, false);
       if (action.field !== undefined && !action.masked) checkText(value);
       const page = await action.next!(value, signal);
       signal.throwIfAborted();
-      return display(page);
+      return display(page, guard);
     },
     prepare(operation, input) {
       if (operation.startsWith('approval-')) return reviewer.prepare(operation, input);

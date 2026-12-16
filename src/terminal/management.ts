@@ -674,10 +674,22 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
     },
     async check(rows?: { id: string; revision: number }[]) {
       const previous = status;
+      const checkedMenu = menu;
       const inspecting = viewer.id();
       const revealing = queries.revealing();
       if (!active || !previous?.authenticated) return;
       const next = await request(client, 'management.status', null, signal);
+      if (next.authenticated && previous === status && next.staleMenu) {
+        if (suspended?.menu.guarded) suspended = undefined;
+        if (menu === checkedMenu && menu.guarded && !queue && !queries.active()) {
+          const entering = !!prompt;
+          clear();
+          open();
+          revoked = entering;
+          paint();
+          return;
+        }
+      }
       if (inspecting && inspecting === viewer.id() && next.reviewId !== inspecting) {
         viewer.cancel();
         paint();

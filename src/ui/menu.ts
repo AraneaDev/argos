@@ -9,6 +9,7 @@ export interface Choice {
   back?: boolean;
 }
 export interface Menu {
+  guarded?: boolean;
   title: string;
   hint?: string;
   items: Choice[];
@@ -92,6 +93,8 @@ export const sections = {
   export: 'Export',
   restore: 'Restore',
   recording: 'Recording',
+  activity: 'Activity',
+  audit: 'Security audit',
 };
 export const ordinaryFields = ['name', 'file', 'host', 'port', 'database', 'username'] as const;
 export type OrdinaryDraft = Partial<Record<(typeof ordinaryFields)[number], string>>;

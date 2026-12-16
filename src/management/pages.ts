@@ -5,6 +5,7 @@ import type { SensitiveAction } from '../ui/security.js';
 type Plan = ReturnType<Controller['prepare']>;
 export type Next = Page | Promise<Page>;
 export interface Page {
+  guard?: AbortSignal;
   title: string;
   hint?: string;
   items: Control[];
