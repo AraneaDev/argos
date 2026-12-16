@@ -33,7 +33,7 @@ argos="$HOME/.local/share/argos7/node_modules/.bin/argos"
 "$argos" setup --encrypt
 ```
 
-Choose storage encryption **before** starting a server or opening a new home normally. Keep the passphrase separately. To use unencrypted local storage instead, start with `"$argos" setup`. Choose management security, add a [connection](docs/connections.md), test it and explicitly enable it. [Migrating an INI?](docs/commands.md) Review the import before changing registrations.
+Choose storage encryption **before** starting a server or opening a new home normally. Keep the passphrase separately. If encrypted setup stops early, [check how to resume safely](docs/install.md#if-encryption-setup-stops-early) before continuing. To use unencrypted local storage instead, start with `"$argos" setup`. Choose management security, add a [connection](docs/connections.md), test it and explicitly enable it. [Migrating an INI?](docs/commands.md) Review the import before changing registrations.
 
 ## Use Claude Code
 

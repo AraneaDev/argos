@@ -28,10 +28,9 @@ Use a separate private home. Follow [the SQLite walkthrough](../guides/quick-sta
 ```bash
 dev_home="$(mktemp -d)"
 node dist/cli.js setup --encrypt --managed-home "$dev_home"
-node dist/cli.js connections --managed-home "$dev_home"
 ```
 
-Reopen with `node dist/cli.js tui --managed-home "$dev_home"` to unlock after the service exits. To use the local build with Claude Code, choose a distinct registration name and the same home.
+If setup was interrupted, [check the encryption reservation](../install.md#if-encryption-setup-stops-early) before doing anything else. Once encrypted setup succeeds, inspect with `node dist/cli.js connections --managed-home "$dev_home"`. Reopen with `node dist/cli.js tui --managed-home "$dev_home"` to unlock after the service exits. To use the local build with Claude Code, choose a distinct registration name and the same home.
 
 ```bash
 claude mcp add argos-dev -- node "$(pwd)/dist/cli.js" serve --managed-home "$dev_home"

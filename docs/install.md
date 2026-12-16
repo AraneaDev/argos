@@ -33,7 +33,14 @@ argos setup --encrypt
 
 Select **Create encrypted storage**, review the limitations and press `y`. Enter and repeat a separate storage passphrase. Keep it somewhere safe. The default home is `~/.argos7`. To choose another, add `--managed-home /absolute/private/path` consistently to setup, the server, the pane installer and inspection commands.
 
-If you accept plaintext settings and activity on disk, use `argos setup` instead. Even a normal server start can initialize an empty home this way. `--encrypt` requires an empty private home. To reopen or finish an interrupted setup, omit the flag. To move existing records to encrypted storage or recover a locked home, see [Backup and recovery](./operations/backup-recovery.md).
+If you accept plaintext settings and activity on disk, use `argos setup` instead. Even a normal server start can initialize an empty home this way. To move existing records to encrypted storage or recover a locked home, see [Backup and recovery](./operations/backup-recovery.md).
+
+### If encryption setup stops early
+
+**Keep the service and clients closed until you know which home to use.** A crash can leave only `service.lock` before Argos reserves encryption in `storage.kdf`. A normal launch there can create plaintext storage.
+
+- If setup failed to reserve encryption or you are unsure, leave that directory untouched. Start in a **fresh, empty private home** with `argos setup --encrypt --managed-home /absolute/new/private/home`. Use that same path for all subsequent commands and registrations.
+- Use `argos setup` without `--encrypt` to resume only when you have confirmed the selected home is already encrypted or its original `storage.kdf` contains exactly `pending`. For a custom home include its `--managed-home` path. Expect **Unlock storage** or **Create encrypted storage** when starting the service. Never create or edit the marker yourself.
 
 ## Set up access
 

@@ -74,6 +74,11 @@ Publishing to npm is wired up but dormant (`if: false` in `.github/workflows/rel
 npm run build
 dev_home="$(mktemp -d)"
 node dist/cli.js setup --encrypt --managed-home "$dev_home"
+```
+
+Confirm encrypted setup succeeded before registering. If setup stopped early, [check how to resume safely](docs/install.md#if-encryption-setup-stops-early).
+
+```bash
 claude mcp add argos-dev -- node "$(pwd)/dist/cli.js" serve --managed-home "$dev_home"
 claude mcp list
 ```
