@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createConnection, createServer } from 'node:net';
 import { once } from 'node:events';
+import { createDiagnostics } from '../../../src/management/diagnostics.js';
 import { authorize, createManagement } from '../../../src/policy/session.js';
 import { handshake, serve, type Session, type LocalClient } from '../../../src/service/protocol.js';
 import { createRouter } from '../../../src/service/router.js';
@@ -44,7 +45,15 @@ async function fixture() {
     },
     () => now
   );
-  const { route } = createRouter('owner', runtime.stores, undefined, manager);
+  const service = createDiagnostics(runtime);
+  const { route } = createRouter(
+    'owner',
+    runtime.stores,
+    undefined,
+    manager,
+    service.approvals,
+    service
+  );
   const path =
     process.platform === 'win32'
       ? '\\\\.\\pipe\\' + home.split('\\').pop()
@@ -64,6 +73,7 @@ async function fixture() {
     clients.forEach((c) => c.close());
     await new Promise<void>((resolve) => server.close(() => resolve()));
     manager.close();
+    await service.close();
     runtime.close();
     rmSync(home, { recursive: true, force: true });
   };
@@ -114,6 +124,10 @@ test('no caller role or reusable confirmation, Standard requires explicit intera
 });
 test('Protected idle expires through helper polling and ordinary MCP remains usable', async () => {
   const { a, b, setup, perform, advance, revoked } = await fixture();
+  const expectDiscovery = () =>
+    expect(
+      a.request('tool', { name: 'sql_list_databases', args: {}, expectedRevision: 0 })
+    ).resolves.toMatchObject({ isError: false, content: [{ type: 'text', text: '[]' }] });
   await setup('protected');
   await perform('decide');
   advance();
@@ -122,15 +136,14 @@ test('Protected idle expires through helper polling and ordinary MCP remains usa
   advance();
   await expect(perform('decide')).rejects.toThrow();
   expect(revoked).toHaveBeenCalled();
+  await expectDiscovery();
   await expect(perform('login', null, { password: 'wrong' })).rejects.toThrow();
   await perform('login', null, { password });
   await expect(perform('security', { mode: 'standard', idleMs: 60000 })).rejects.toThrow();
   await perform('login', null, { password }, b);
   await perform('security', { mode: 'standard', idleMs: 60000 }, { password });
   await expect(perform('decide', null, {}, b)).rejects.toThrow();
-  await expect(
-    a.request('tool', { name: 'sql_list_databases', args: {}, expectedRevision: 0 })
-  ).resolves.toHaveProperty('content');
+  await expectDiscovery();
 });
 test('Strict fresh authorization and mandatory metadata audit', async () => {
   const { setup, perform, runtime, count } = await fixture();
