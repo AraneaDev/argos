@@ -1,0 +1,68 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { fakePort, ENV_PATH } from './__tests__/fake-port'
+import { reset } from './state'
+import { managedHandlers } from './actions'
+import { drawManaged } from './render'
+import { initialView } from '../shared/model'
+import { reduce } from '../shared/reduce'
+
+afterEach(() => reset({}))
+it('offers a local review for the selected revision with no credential or proof in the pane', async () => {
+  const port = fakePort({
+    files: { [ENV_PATH]: JSON.stringify({ node: '/node', cli: '/cli', home: '/private' }) },
+    run: () => ({ exitCode: 0, stdout: '{"opened":true,"secret":"canary"}' }),
+  })
+  const view = reduce(initialView(40, 8), { type: 'refresh', screen: 'connections', items: [{ id: 'abc', name: 'Demo', revision: 4 }] })
+  await port.io.state.managed.update(() => view)
+  const press = async (key: string) => {
+    managedHandlers(port.io, await port.io.state.managed.read()).press('hotkey:' + key)
+    await port.advance()
+  }
+  await press('m')
+  const ui = { Box: 'Box', Button: 'Button', Text: 'Text' } as never
+  const tree = await drawManaged(port.io, ui, 'terminal', { bodyColumns: 40, scroll: { bodyRows: 8 } })
+  expect(JSON.stringify(tree)).toContain('Manage')
+  await press('escape')
+  expect(port.runs).toEqual([])
+  await press('m')
+  managedHandlers(port.io, await port.io.state.managed.read()).press('manage:test')
+  await port.advance()
+  expect(port.runs[0]?.argv).toEqual(['/node', '/cli', 'pane-helper', 'manage', '/private', 'test:abc:4'])
+  expect(JSON.stringify(await port.io.state.managed.read())).not.toContain('canary')
+})
+it('fails closed without terminal handoff and shows how to continue', async () => {
+  const port = fakePort({ files: { [ENV_PATH]: JSON.stringify({ node: '/node', cli: '/cli', home: '/private' }) }, run: () => ({ exitCode: 1, stdout: 'canary' }) })
+  const toast = vi.spyOn(port.io.ui, 'toast')
+  const view = initialView()
+  await port.io.state.managed.update(() => view)
+  managedHandlers(port.io, view).press('hotkey:m')
+  await port.advance()
+  managedHandlers(port.io, await port.io.state.managed.read()).press('hotkey:enter')
+  await port.advance()
+  expect(toast).toHaveBeenLastCalledWith(expect.stringContaining('argos tui --managed-home'))
+  expect(JSON.stringify(toast.mock.calls)).not.toContain('canary')
+})
+
+it('stages ordinary fields, drops a pasted URI and hands over a real terminal with no input in arguments', async () => {
+  const port = fakePort({ files: { [ENV_PATH]: JSON.stringify({ node: '/node', cli: '/cli', home: '/private' }) } })
+  const run = vi.spyOn(port.io.process, 'run')
+  const press = async (id: string) => {
+    managedHandlers(port.io, await port.io.state.managed.read()).press(id)
+    await port.advance()
+  }
+  await press('hotkey:m')
+  await press('manage:sqlite')
+  await press('manage:name')
+  const handlers = managedHandlers(port.io, await port.io.state.managed.read())
+  handlers.submit('ordinary:name', 'mysql://user:canary@host/db')
+  await port.advance()
+  expect(JSON.stringify(await port.io.state.managed.read())).not.toContain('canary')
+  handlers.submit('ordinary:name', 'Read replica')
+  await port.advance()
+  await press('manage:local')
+  expect(run).toHaveBeenCalledWith(['/node', '/cli', 'pane-helper', 'manage', '/private', 'sqlite'], {
+    terminal: true,
+    env: { ARGOS_PUBLIC_DRAFT: JSON.stringify({ name: 'Read replica' }) },
+  })
+  expect((await port.io.state.managed.read()).launcher).toBeUndefined()
+})

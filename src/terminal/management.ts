@@ -1,0 +1,430 @@
+import type { LocalClient } from '../service/protocol.js';
+import { request, type Operations } from '../service/router.js';
+import { interactive, type Challenge, type Answers, type Mode } from '../ui/security.js';
+import { menuRows, reviewLines, type Choice, type Menu, type OrdinaryDraft } from '../ui/menu.js';
+import { fit, printable } from '../ui/model.js';
+
+type Status = Operations['management.status']['result'];
+type Prompt = {
+  label: string;
+  value: string;
+  masked: boolean;
+  finish: (value: string | null) => void;
+};
+type Review = { lines: string[]; page: number; last: number; finish: (yes: boolean) => void };
+export interface Location {
+  target: string;
+  draft?: OrdinaryDraft;
+}
+const labels = {
+  password: 'Management password',
+  newPassword: 'New password',
+  vaultPassword: 'Vault password',
+  secret: 'Credential or SSH key path',
+  passphrase: 'Passphrase (optional)',
+};
+const modes: Mode[] = ['standard', 'protected', 'strict'];
+const title = (mode: Mode) => mode[0].toUpperCase() + mode.slice(1);
+const modeLabel = ({ mode, idleMs }: Pick<Status, 'mode' | 'idleMs'>) =>
+  title(mode) + (mode === 'standard' ? ' · no idle expiry' : ' · ' + idleMs / 60000 + ' min idle');
+const entry = (label: string, key: string) => ({ label, key });
+const back = { ...entry('Back', 'back'), back: true };
+const empty: Menu = { title: 'Management', items: [] };
+
+/** Private overlay on a single local socket. No answer or review enters shared state. */
+export function terminalManagement(client: LocalClient, paint: () => void, signal: AbortSignal) {
+  let active = false,
+    busy = false,
+    at = 0,
+    notice = '';
+  let status: Status | undefined,
+    menu = empty;
+  let prompt: Prompt | undefined, review: Review | undefined;
+  let action: AbortController | undefined;
+  let location: Location = { target: 'home' };
+  let idleMs = 300000;
+  let revoked = false;
+  function show(next: Menu, index = 0) {
+    menu = next;
+    at = Math.min(Math.max(0, next.items.length - 1), index);
+    notice = '';
+  }
+  function cancel() {
+    prompt?.finish(null);
+    review?.finish(false);
+    prompt = undefined;
+    review = undefined;
+  }
+  function clear() {
+    cancel();
+    action?.abort();
+    action = undefined;
+    busy = false;
+    status = undefined;
+    location = { target: 'home' };
+    show(empty);
+    active = false;
+    revoked = false;
+  }
+  signal.addEventListener('abort', clear, { once: true });
+  function ask(label: string, value = '', masked = true) {
+    return new Promise<string | null>((finish) => {
+      prompt = { label, value, masked, finish };
+      paint();
+    });
+  }
+  async function consent(challenge: Challenge, stop: AbortSignal) {
+    const { fields, action, review: data } = challenge;
+    let lines: string[];
+    if (Array.isArray(data) && data.every((line) => typeof line === 'string')) lines = data;
+    else if (action === 'setup' || action === 'security') {
+      const { mode, idleMs } = data as Status;
+      lines = [
+        modeLabel({ mode, idleMs }),
+        mode === 'standard'
+          ? 'No management password. Same-user processes can act.'
+          : mode === 'strict'
+            ? 'Password at sign-in and every change.'
+            : 'Password at sign-in.',
+        ...(action === 'security' ? ['Ends all management sessions.'] : []),
+      ];
+    } else if (data === null)
+      lines = [
+        action === 'login' ? 'Sign in to manage this local store' : action.replaceAll('-', ' '),
+      ];
+    else return null;
+    if (stop.aborted) return null;
+    const yes = await new Promise<boolean>((finish) => {
+      review = { lines, page: 0, last: Infinity, finish };
+      paint();
+    });
+    if (!yes || stop.aborted) return null;
+    const answers: Answers = {};
+    for (const field of fields) {
+      const value = await ask(labels[field]);
+      if (value === null || stop.aborted) return null;
+      if (field === 'newPassword' || (field === 'vaultPassword' && action === 'vault-create')) {
+        if (value !== (await ask('Repeat password'))) {
+          notice = 'Passwords do not match';
+          return null;
+        }
+      }
+      answers[field] = value;
+    }
+    return answers;
+  }
+  function settings() {
+    show({
+      title: status?.configured ? 'Change security' : 'Choose management security',
+      hint: 'Confirm mode · password if required',
+      items: [
+        ...modes.map((mode) => entry(title(mode), mode)),
+        entry('Idle minutes · ' + idleMs / 60000, 'idle'),
+        back,
+      ],
+    });
+  }
+  function locked() {
+    if (!status?.configured) return settings();
+    show({
+      title: 'Management locked',
+      hint: title(status.mode),
+      items: [entry('Sign in', 'login'), back],
+    });
+  }
+  function security() {
+    const vault = !status!.vaultConfigured
+      ? 'vault-create'
+      : status!.vaultUnlocked
+        ? 'vault-lock'
+        : 'vault-unlock';
+    show({
+      title: 'Security and vault',
+      hint: modeLabel(status!),
+      items: [
+        entry('Change mode or idle time', 'settings'),
+        entry(
+          vault === 'vault-create'
+            ? 'Create vault'
+            : vault === 'vault-lock'
+              ? 'Lock vault'
+              : 'Unlock vault',
+          vault
+        ),
+        entry('Lock all management sessions', 'lock'),
+        entry('Sign out here', 'logout'),
+        back,
+      ],
+    });
+  }
+  async function refresh(stop: AbortSignal) {
+    const value = await request(client, 'management.status', null, stop);
+    stop.throwIfAborted();
+    status = value;
+    idleMs = value.idleMs;
+  }
+  function received(page: Menu, previous?: Choice) {
+    if (page.title === 'Manage connections')
+      page.items.splice(1, 0, entry('Security and vault', 'security'));
+    const index =
+      previous && menu.title === page.title
+        ? page.items.findIndex((i) => i.label.split(' · ')[0] === previous.label.split(' · ')[0])
+        : 0;
+    show(page, Math.max(index, 0));
+  }
+  async function start(stop: AbortSignal) {
+    await refresh(stop);
+    if (!status?.authenticated) return locked();
+    if (location.target === 'security') return security();
+    const page = await request(
+      client,
+      'management.read',
+      { operation: 'menu', input: location },
+      stop
+    );
+    stop.throwIfAborted();
+    location = { target: 'home' };
+    received(page as Menu);
+  }
+  async function choose(item: Choice, stop: AbortSignal) {
+    const { key } = item;
+    if (key === 'back') {
+      if (!status?.authenticated) {
+        clear();
+        return;
+      }
+      location = { target: 'home' };
+      return start(stop);
+    }
+    if (key === 'security') return security();
+    if (key === 'settings') return settings();
+    if (key === 'idle') {
+      const value = await ask('Idle minutes · 1 to 1440', String(idleMs / 60000), false);
+      if (value === null) return;
+      if (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > 1440) {
+        notice = 'Enter 1 to 1440';
+        return;
+      }
+      idleMs = Number(value) * 60000;
+      return settings();
+    }
+    if (key === 'lock' || key === 'logout') {
+      show(empty);
+      await request(client, key === 'lock' ? 'management.lock' : 'management.logout', null, stop);
+      location = { target: 'home' };
+      return start(stop);
+    }
+    if (key === 'login' || modes.some((mode) => mode === key) || key.startsWith('vault-')) {
+      const mode = modes.some((mode) => mode === key);
+      await interactive(
+        client,
+        mode ? (status!.configured ? 'security' : 'setup') : key,
+        mode ? { mode: key, idleMs } : null,
+        (challenge) => consent(challenge, stop),
+        stop
+      );
+      stop.throwIfAborted();
+      if (key.startsWith('vault-')) {
+        await refresh(stop);
+        return security();
+      }
+      return start(stop);
+    }
+    if (item.confirm) {
+      const result = await interactive(
+        client,
+        'apply',
+        { key },
+        (challenge) => consent(challenge, stop),
+        stop
+      );
+      stop.throwIfAborted();
+      return received(result as Menu);
+    }
+    const value =
+      item.field !== undefined
+        ? await ask(item.label.split(' · ')[0], item.field, !!item.masked)
+        : undefined;
+    if (value === null) return;
+    const next = await request(
+      client,
+      'management.read',
+      { operation: 'choose', input: { key, value } },
+      stop
+    );
+    stop.throwIfAborted();
+    received(next as Menu, item);
+  }
+  function run(task: (stop: AbortSignal) => Promise<void>) {
+    if (busy) return;
+    busy = true;
+    notice = '';
+    const controller = new AbortController();
+    action = controller;
+    const stop = controller.signal;
+    void task(stop)
+      .catch(async (error) => {
+        if (stop.aborted) return;
+        try {
+          await refresh(stop);
+          if (!status?.authenticated) locked();
+          else if (!menu.items.length || error.message.includes('Stale')) {
+            location = { target: 'home' };
+            await start(stop);
+          }
+          notice =
+            notice ||
+            (error.message === 'Cancelled'
+              ? 'Cancelled'
+              : error.message.includes('Stale')
+                ? 'Changed elsewhere · review again'
+                : error.message.includes('audit')
+                  ? 'Audit unavailable · check storage'
+                  : status?.authenticated
+                    ? 'Rejected · check fields, vault and access'
+                    : 'Sign-in failed · try again');
+        } catch {
+          if (!stop.aborted) clear();
+        }
+      })
+      .finally(() => {
+        if (stop.aborted) return;
+        busy = false;
+        paint();
+      });
+    paint();
+  }
+  function open(target: Location = { target: 'home' }) {
+    active = true;
+    location = target;
+    run(start);
+  }
+  function press(key: string, text?: string, paste = false) {
+    if (revoked) {
+      // Never pass the tail of a password to the underlying host after another window locks.
+      if (!paste && (key === 'return' || key === 'enter' || key === 'escape')) {
+        revoked = false;
+        notice = '';
+        paint();
+      }
+      return;
+    }
+    if (key === 'return' || (key === 'd' && !prompt)) key = 'enter';
+    if (key === 'b' && !prompt) key = 'escape';
+    if (prompt) {
+      if (!paste && (key === 'escape' || key === 'enter')) {
+        const pending = prompt;
+        prompt = undefined;
+        pending.finish(key === 'enter' ? pending.value : null);
+      } else if (!paste && key === 'backspace')
+        prompt.value = Array.from(prompt.value).slice(0, -1).join('');
+      else if (!paste && key === 'ctrl+u') prompt.value = '';
+      else if (text && !/[\p{Cc}\p{Cf}]/u.test(text) && prompt.value.length + text.length <= 65536)
+        prompt.value += text;
+      else if (paste) {
+        cancel();
+        notice = 'Paste rejected · use a single line';
+      }
+    } else if (paste) return;
+    else if (review) {
+      if (key === 'escape' || key === 'n' || (key === 'y' && review.page === review.last)) {
+        const pending = review;
+        review = undefined;
+        pending.finish(key === 'y');
+      } else if (
+        ['j', 'down', 'pagedown', 'enter', 'space'].includes(key) &&
+        review.page < review.last
+      )
+        review.page++;
+      else if (['k', 'up', 'pageup'].includes(key) && review.page > 0) review.page--;
+    } else if (busy) return;
+    else if (key === 'x' && status?.authenticated)
+      run((stop) => choose(entry('Lock', 'lock'), stop));
+    else if (key === 'q') {
+      clear();
+    } else if (key === 'r' && status?.authenticated) {
+      location = { target: 'home' };
+      run(start);
+    } else if (key === 'escape') {
+      const item = menu.items.find((i) => i.back);
+      if (item) run((stop) => choose(item, stop));
+      else clear();
+    } else if (key === 'enter' || key === 's') {
+      const item =
+        key === 's' ? menu.items.find((i) => i.label === 'Save offline') : menu.items[at];
+      if (item) run((stop) => choose(item, stop));
+    } else if (['j', 'down', 'tab'].includes(key)) at = Math.min(at + 1, menu.items.length - 1);
+    else if (['k', 'up', 'shift+tab'].includes(key)) at = Math.max(at - 1, 0);
+    else if (key === 'home') at = 0;
+    else if (key === 'end') at = menu.items.length - 1;
+    else if (key === 'pagedown') at = Math.min(menu.items.length - 1, at + 8);
+    else if (key === 'pageup') at = Math.max(0, at - 8);
+    paint();
+  }
+  function render(width: number, height: number) {
+    const lines: string[] = [];
+    if (width < 16 || height < 5) {
+      if (review) review.last = Infinity;
+      lines.push(fit('Enlarge terminal', width));
+    } else if (prompt) {
+      const { masked, value } = prompt;
+      lines.push(
+        fit(printable(prompt.label), width),
+        masked ? (value ? '••••' : '[hidden]') : reviewLines([value + '▏'], width).at(-1)!,
+        fit('Enter OK · Esc Cancel · Ctrl+U Clear', width)
+      );
+    } else if (review) {
+      const body = reviewLines(review.lines, width - 1);
+      const size = height - 2;
+      review.last = Math.max(0, Math.ceil(body.length / size) - 1);
+      const first = review.page * size;
+      lines.push(
+        'Review ' + (review.page + 1) + '/' + (review.last + 1),
+        ...body.slice(first, first + size),
+        fit(
+          review.page === review.last ? 'y Confirm · n Cancel' : 'j Next · k Prev · n Cancel',
+          width
+        )
+      );
+    } else if (busy) lines.push('Working…');
+    else
+      return menuRows(
+        { ...menu, hint: notice || menu.hint },
+        at,
+        width,
+        height,
+        '↑↓ Enter Esc · x Lock · r Refresh · q Close'
+      )
+        .map((row) =>
+          row.segments
+            .map((segment) => (segment.bg ? '\x1b[7m' + segment.text + '\x1b[0m' : segment.text))
+            .join('')
+        )
+        .join('\r\n');
+    return lines.join('\r\n');
+  }
+  return {
+    open,
+    press,
+    render,
+    active: () => active,
+    resetReview: () => {
+      if (review) review.page = 0;
+    },
+    async check() {
+      const previous = status;
+      if (!active || !previous?.authenticated) return;
+      const next = await request(client, 'management.status', null, signal);
+      if (!next.authenticated && previous === status) {
+        const wasEntering = !!prompt;
+        clear();
+        active = true;
+        status = next;
+        locked();
+        revoked = wasEntering;
+        if (wasEntering) notice = 'Session ended · press Enter';
+        paint();
+      }
+    },
+  };
+}

@@ -1,3 +1,4 @@
+import { terminalManagement, type Location } from './management.js';
 import { emitKeypressEvents, type Key } from 'node:readline';
 import { PassThrough } from 'node:stream';
 import type { LocalClient } from '../service/protocol.js';
@@ -52,7 +53,8 @@ interface TerminalIO {
 /** The caller owns the client. A pending refresh must never delay restoration. */
 export async function runTerminal(
   client: LocalClient,
-  { input, output }: TerminalIO = { input: process.stdin, output: process.stdout }
+  { input, output }: TerminalIO = { input: process.stdin, output: process.stdout },
+  location?: Location
 ): Promise<void> {
   if (!input.isTTY || !output.isTTY) throw Error('Interactive terminal required');
   const raw = input.isRaw;
@@ -68,10 +70,21 @@ export async function runTerminal(
     stop.signal.addEventListener('abort', () => resolve(), { once: true })
   );
   const quit = () => stop.abort();
-  const paint = () => {
-    output.write(render(view, !!field, notice));
-  };
+  const management = terminalManagement(client, paint, stop.signal);
+  function paint() {
+    if (stop.signal.aborted) return;
+    if (location && !management.active()) {
+      quit();
+      return;
+    }
+    output.write(
+      management.active()
+        ? '\x1b[H\x1b[2J' + management.render(view.width, view.height)
+        : render(view, !!field, notice)
+    );
+  }
   function resize() {
+    management.resetReview();
     view = reduce(view, { type: 'resize', width: output.columns, height: output.rows });
     paint();
   }
@@ -89,12 +102,22 @@ export async function runTerminal(
       pasting = false;
       return;
     }
-    if (pasting || key.meta) return;
+    if ((pasting && !management.active()) || key.meta) return;
     const name = key.ctrl
       ? 'ctrl+' + key.name
       : key.shift && key.name === 'tab'
         ? 'shift+tab'
         : (key.name ?? text ?? '');
+    if (management.active()) {
+      management.press(name, text, pasting);
+      return;
+    }
+    if (!field && name === 'm') {
+      management.open({
+        target: ['security', 'credentials'].includes(view.screen) ? view.screen : 'home',
+      });
+      return;
+    }
     notice = '';
     // Focused fields consume text before navigation, including q and digits.
     if (field) {
@@ -129,6 +152,8 @@ export async function runTerminal(
         });
         paint();
       }
+      await management.check();
+      if (stop.signal.aborted) return;
       timer = setTimeout(() => void refresh(), 1000);
     } catch {
       if (!stop.signal.aborted) {
@@ -143,10 +168,12 @@ export async function runTerminal(
     input.on('end', quit).on('error', quit);
     output.on('resize', resize).on('error', quit);
     input.setRawMode(true);
+    if (input === process.stdin && !input.isRaw) throw Error('Raw terminal required');
     output.write(enterTerminal);
-    paint();
+    if (!location) paint();
     keys.on('keypress', keypress);
     input.pipe(keys);
+    if (location) management.open(location);
     void refresh();
     await finished;
     if (disconnected) throw Error('Local service disconnected');

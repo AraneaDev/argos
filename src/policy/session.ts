@@ -3,7 +3,7 @@ import { RequestError, type Session } from '../service/protocol.js';
 import type { Runtime } from '../migration/recovery.js';
 import { createVault } from '../credentials/vault.js';
 import { securityEvent } from '../utils/audit-logger.js';
-import type { Challenge, Settings, SensitiveAction } from '../ui/security.js';
+import type { Answers, Challenge, Settings, SensitiveAction } from '../ui/security.js';
 import { derive, enroll, verify, type Verifier } from './password.js';
 
 const grants = new WeakMap<Session, SensitiveAction>();
@@ -18,7 +18,8 @@ export async function authorize(session: Session, action: SensitiveAction): Prom
 interface Plan {
   action: SensitiveAction;
   review: unknown;
-  run: (signal: AbortSignal) => unknown;
+  fields?: ('secret' | 'passphrase')[];
+  run: (signal: AbortSignal, values: Pick<Answers, 'secret' | 'passphrase'>) => unknown;
 }
 export interface Controller {
   read(operation: string, input: unknown, signal: AbortSignal): unknown;
@@ -162,6 +163,7 @@ export function createManagement(
         )
           throw Error('Reserved action');
       }
+      if (plan.fields) fields.push(...plan.fields);
       if (current.mode === 'strict' || plan.action === 'reveal') {
         if (current.verifier) fields.push('password');
         else if (config.get(saltKey)) fields.push('vaultPassword');
@@ -199,7 +201,12 @@ export function createManagement(
       exact(input, 'id', 'confirmed', ...challenge.fields);
       if (input.id !== challenge.id || input.confirmed !== true) throw Error('Not confirmed');
       check();
-      if (challenge.fields.length) {
+      for (const field of plan.fields ?? []) {
+        const value = input[field];
+        if (typeof value !== 'string' || value.length > 65536 || (field === 'secret' && !value))
+          throw Error('Missing secret');
+      }
+      if (challenge.fields.some((field) => field !== 'secret' && field !== 'passphrase')) {
         if (deriving) throw Error('Authentication busy');
         deriving = true;
         try {
@@ -270,7 +277,11 @@ export function createManagement(
         }
       } else if (action === 'vault-unlock') vault.unlock(key!);
       else if (action === 'vault-lock') vault.lock();
-      const result = await plan.run(AbortSignal.any([session.signal, state.lifetime.signal]));
+      const values = Object.fromEntries((plan.fields ?? []).map((field) => [field, input[field]]));
+      const result = await plan.run(
+        AbortSignal.any([session.signal, state.lifetime.signal]),
+        values
+      );
       assertLive(state, session);
       return result ?? null;
     } finally {
@@ -348,6 +359,8 @@ export function createManagement(
         return prepare(state, input.operation, input.input);
       }
       if (op === 'management.read' && state.controller) {
+        // Navigation can touch a draft even on a failed read. Never retain a prior consent.
+        clear(state);
         const result = await state.controller.read(
           input.operation,
           input.input,

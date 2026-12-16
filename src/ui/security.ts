@@ -25,7 +25,13 @@ export interface Settings {
   mode: Mode;
   idleMs: number;
 }
-export type Answers = { password?: string; newPassword?: string; vaultPassword?: string };
+export type Answers = {
+  password?: string;
+  newPassword?: string;
+  vaultPassword?: string;
+  secret?: string;
+  passphrase?: string;
+};
 export interface Challenge {
   id: string;
   action: SensitiveAction;

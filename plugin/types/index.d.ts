@@ -210,6 +210,7 @@ export type EditorState = {
 export type Screen = 'queries' | 'schema' | 'editor' | 'connections' | 'pins' | 'results' | 'settings' | 'security' | 'credentials' | 'audit' | 'activity' | 'approvals'
 export type Position = { selectedId: string | null; focus: 'list' | 'detail' | 'draft'; scroll: number; detailScroll: number }
 export type ManagedView = Position & {
+  launcher?: { at: number; target?: string; editing?: string; fields?: Record<string, string> }
   width: number
   height: number
   screen: Screen

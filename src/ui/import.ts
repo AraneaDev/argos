@@ -53,11 +53,11 @@ export function importForm(importer: ReturnType<typeof createImporter>) {
       review = await importer.previewImport(absolutePath);
       return structuredClone(review);
     },
-    async confirm(confirmationIds: string[]) {
+    async confirm(confirmationIds: string[], signal?: AbortSignal) {
       const current = review;
       review = undefined;
       if (!current) throw Error('Review import first');
-      await importer.commitImport(current, [...confirmationIds]);
+      await importer.commitImport(current, [...confirmationIds], signal);
     },
     cancel() {
       review = undefined;

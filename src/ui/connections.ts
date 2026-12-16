@@ -20,8 +20,9 @@ import type { SecretRef } from '../credentials/providers.js';
 import { reduce } from './reduce.js';
 import { initialView, type ViewState } from './model.js';
 import { parseUri } from './import.js';
+import { adapterNames } from './menu.js';
 
-export const adapters = ['sqlite', 'mysql', 'mssql', 'postgresql'] as const;
+export const adapters = adapterNames;
 export type ConnectionIntent =
   | { type: 'new'; adapter: (typeof adapters)[number] }
   | { type: 'uri'; value: string }
@@ -138,6 +139,22 @@ export function connectionForm(manager: Connections, catalog: () => Catalog = ()
       },
     });
   }
+  function prepareSave() {
+    if (!row) throw Error('Select a connection');
+    const { name, enabled, groupId, policyId, sshProfileId, ...config } = fields;
+    const draft = {
+      ...row,
+      name,
+      enabled: enabled === 'true',
+      groupId: groupId || undefined,
+      policyId,
+      sshProfileId: sshProfileId || undefined,
+      ...parseFields(config, row.credentials),
+    };
+    const revision = expected;
+    const proposal = structuredClone(draft);
+    return () => manager.saveConnection(proposal, revision);
+  }
   async function dispatch(input: ConnectionIntent) {
     switch (input.type) {
       case 'cancel':
@@ -187,23 +204,23 @@ export function connectionForm(manager: Connections, catalog: () => Catalog = ()
         else fields[input.field] = input.value;
         break;
       case 'save': {
-        if (!row) throw Error('Select a connection');
-        const { name, enabled, groupId, policyId, sshProfileId, ...config } = fields;
-        const draft = {
-          ...row,
-          name,
-          enabled: enabled === 'true',
-          groupId: groupId || undefined,
-          policyId,
-          sshProfileId: sshProfileId || undefined,
-          ...parseFields(config, row.credentials),
-        };
-        await manager.saveConnection(draft, expected);
+        await prepareSave()();
         start();
         break;
       }
     }
     return view();
   }
-  return { dispatch, view };
+  return {
+    dispatch,
+    view,
+    prepareSave,
+    discard: () => {
+      row = undefined;
+      fields = {};
+      review = undefined;
+      outcomes = [];
+      notice = '';
+    },
+  };
 }

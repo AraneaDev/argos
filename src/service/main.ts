@@ -1,3 +1,4 @@
+import { managementController } from '../management/controller.js';
 import { createManagement } from '../policy/session.js';
 import { randomUUID } from 'node:crypto';
 import { createServer, type Socket } from 'node:net';
@@ -19,7 +20,9 @@ async function start(home: string) {
   if (!Number.isSafeInteger(idle) || idle <= 0 || idle > 2147483647)
     throw new Error('Invalid idle timeout');
   const diagnostics = createDiagnostics(runtime);
-  const management = createManagement(runtime);
+  const management = createManagement(runtime, (lifetime) =>
+    managementController(runtime, diagnostics, lifetime)
+  );
   const { route } = createRouter(
     serviceId,
     runtime.stores,

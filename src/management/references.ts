@@ -161,12 +161,14 @@ export function createReferences(
     name: string,
     slot: Slot,
     input: CredentialInput,
-    expected: number
+    expected: number,
+    signal?: AbortSignal
   ) {
     required(name);
     if (!['ssh', 'database'].includes(slot)) throw Error('Invalid credential type');
     checkRevision(expected);
     function publish(ref: SecretRef, commit: () => void) {
+      signal?.throwIfAborted();
       stores.transaction(() => {
         checkRevision(expected);
         commit();
@@ -193,6 +195,7 @@ export function createReferences(
     await exclusive(runtime, async () => {
       await reconcile(runtime);
       try {
+        signal?.throwIfAborted();
         const staged = await stageCredential(runtime, provider, secret);
         result = publish(staged.ref, staged.commit);
       } finally {

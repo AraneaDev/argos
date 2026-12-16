@@ -4,6 +4,7 @@
  * ({@link Handlers}), and nothing it reads is started from here (the loaders
  * run on timers).
  */
+import { launcherRows } from './management'
 import type { Elements, RenderElement, RenderNode, RenderSurface, UiPressArgument } from 'claude-code'
 
 import { paneHeight } from '../lib/cards'
@@ -80,9 +81,9 @@ function drawSegment(act: Handlers, ui: Elements[RenderSurface], s: Segment, ter
     return framed(
       <Input
         key={key}
-        value={seedOf(key, s.field.value)}
+        value={s.field.id.startsWith('ordinary:') ? s.field.value : seedOf(key, s.field.value)}
         placeholder={s.field.placeholder}
-        submitLabel="run"
+        submitLabel={s.field.id.startsWith('ordinary:') ? 'apply' : 'run'}
         autoFocus
         onInput={(value: string) => act.type(s.field!.id, value)}
         onSubmit={(value: string) => act.submit(s.field!.id, value)}
@@ -303,6 +304,13 @@ export async function drawManaged(io: Port, ui: Elements[RenderSurface], surface
   const { Box } = ui
   const view = reduce(await io.state.managed.read(), { type: 'resize', width: props.bodyColumns, height: paneHeight(props.scroll) })
   const act = managedHandlers(io, view)
+  if (view.launcher) {
+    const menu = launcherRows(view)
+    if (!view.launcher.editing) menu[0]?.segments.push(...([['up', 'k'], ['down', 'j'], ['enter', 'd'], ['escape', 'b']] as const).map(([key, hotkey]) => ({
+      text: '', hidden: true as const, press: { id: 'hotkey:' + key, label: hotkey, hotkey },
+    })))
+    return <Box key="pane" flexDirection="column">{menu.map(row => drawRow(act, ui, row, view.width, surface === 'terminal'))}</Box>
+  }
   const rows: Row[] = screenRows(view)
   const badge = rows[0]?.segments[1]?.press
   if (badge) badge.id = 'pending'
@@ -312,7 +320,7 @@ export async function drawManaged(io: Port, ui: Elements[RenderSurface], surface
   ] as const
   const bindings = [
     ...commands.filter(([key]) => screenCommand(view, key)),
-    ['left', 'h', 'h← '], ['right', 'l', 'l→ '], ['up', 'k', 'k↑ '], ['down', 'j', 'j↓ '],
+    ['m', 'm', 'm Manage '], ['left', 'h', 'h← '], ['right', 'l', 'l→ '], ['up', 'k', 'k↑ '], ['down', 'j', 'j↓ '],
     ['escape', 'b', 'b Back '], ['enter', 'd', 'd Details '], ['a', 'a', 'a Approvals'],
   ] as const
   const footer = rows.find(row => row.key === 'keys')

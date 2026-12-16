@@ -264,7 +264,11 @@ export function createImporter(runtime: Runtime, destination: Destination, legac
     return JSON.parse(JSON.stringify(preview));
   }
 
-  async function commitImport(preview: ImportPreview, confirmedIds: string[]): Promise<void> {
+  async function commitImport(
+    preview: ImportPreview,
+    confirmedIds: string[],
+    signal?: AbortSignal
+  ): Promise<void> {
     const accepted = review;
     review = undefined;
     if (
@@ -280,6 +284,7 @@ export function createImporter(runtime: Runtime, destination: Destination, legac
     )
       throw new Error('Resolve import conflicts and unsupported settings');
     function validate() {
+      signal?.throwIfAborted();
       const current = snapshot(input);
       if (
         current.digest !== digest ||
@@ -300,6 +305,7 @@ export function createImporter(runtime: Runtime, destination: Destination, legac
       if (p.mapped) return;
       const publish: (() => void)[] = [];
       async function stage(value: string) {
+        signal?.throwIfAborted();
         const staged = await stageCredential(runtime, destination, value);
         publish.push(staged.commit);
         return staged.ref;

@@ -1,10 +1,25 @@
+import { launchTarget, ordinaryDraft } from '../ui/menu.js';
 import { isAbsolute } from 'node:path';
 import { connectLocal } from '../service/lifecycle.js';
 import { request } from '../service/router.js';
 
-/** Each poll owns a short-lived socket. The public cursor grants no authority. */
+/** Polls are public. Management always requires a fresh interactive terminal and socket. */
 export async function paneHelper(args: string[]) {
   const [operation, home, owner, revision] = args;
+  if (operation === 'manage' && home && isAbsolute(home) && owner && args.length === 3) {
+    if (!process.stdin.isTTY || !process.stdout.isTTY) throw Error('Interactive terminal required');
+    launchTarget(owner);
+    const draft = ordinaryDraft(JSON.parse(process.env.ARGOS_PUBLIC_DRAFT ?? '{}'));
+    delete process.env.ARGOS_PUBLIC_DRAFT;
+    const { runTerminal } = await import('../terminal/run.js');
+    const client = await connectLocal(home);
+    try {
+      await runTerminal(client, undefined, { target: owner, draft });
+      return;
+    } finally {
+      client.close();
+    }
+  }
   if (
     operation !== 'changes' ||
     !home ||

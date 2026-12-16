@@ -1,0 +1,341 @@
+jest.unmock('sqlite3');
+import { mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { once } from 'node:events';
+import { createConnection, createServer } from 'node:net';
+import { PassThrough } from 'node:stream';
+import { createManagement } from '../../../src/policy/session.js';
+import { handshake, serve, type LocalClient } from '../../../src/service/protocol.js';
+import { createRouter } from '../../../src/service/router.js';
+import { openRuntime } from '../../../src/service/runtime.js';
+import { createDiagnostics } from '../../../src/management/diagnostics.js';
+import { managementController } from '../../../src/management/controller.js';
+import { interactive, type Answers } from '../../../src/ui/security.js';
+import { runTerminal } from '../../../src/terminal/run.js';
+import type { Menu } from '../../../src/ui/menu.js';
+
+const secret = 'synthetic-canary';
+let cleanup: () => Promise<void>;
+async function fixture() {
+  const home = mkdtempSync(join(tmpdir(), 'argos-ui-'));
+  const runtime = await openRuntime(home);
+  const service = createDiagnostics(runtime);
+  const management = createManagement(runtime, (signal) =>
+    managementController(runtime, service, signal)
+  );
+  const { route } = createRouter('owner', runtime.stores, undefined, management);
+  const server = createServer((socket) => serve(socket, 'owner', route, () => undefined));
+  const path =
+    process.platform === 'win32' ? '\\\\.\\pipe\\' + home.split('\\').pop() : join(home, 'ui.sock');
+  server.listen(path);
+  await once(server, 'listening');
+  const client: LocalClient = await handshake(createConnection(path));
+  cleanup = async () => {
+    client.close();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    management.close();
+    await service.close();
+    runtime.close();
+    rmSync(home, { recursive: true, force: true });
+  };
+  let menu: Menu;
+  const read = async (operation: string, input: unknown) =>
+    (menu = (await client.request('management.read', { operation, input })) as Menu);
+  const open = () => read('menu', 'home');
+  const find = (label: string) => {
+    const choice = menu.items.find((item) => item.label.startsWith(label));
+    if (!choice)
+      throw Error('Missing ' + label + ' in ' + menu.items.map((item) => item.label).join(', '));
+    return choice.key;
+  };
+  const pick = (label: string, value?: string) => read('choose', { key: find(label), value });
+  const apply = async (label: string, answers: Answers = {}, review?: (s: string) => void) => {
+    menu = (await interactive(client, 'apply', { key: find(label) }, async (challenge) => {
+      const text = JSON.stringify(challenge);
+      expect(text).not.toContain(secret);
+      review?.(text);
+      return answers;
+    })) as Menu;
+    expect(JSON.stringify(menu)).not.toContain(secret);
+    return menu;
+  };
+  const setup = async () => {
+    await interactive(client, 'setup', { mode: 'standard', idleMs: 60000 }, async () => ({}));
+    await open();
+  };
+  return { home, client, service, runtime, setup, open, read, pick, find, apply };
+}
+afterEach(async () => cleanup?.());
+
+test('socket-bound offline editing, duplication, grouping, explicit diagnosis and revocation', async () => {
+  const { setup, open, pick, apply, service, read, find, runtime } = await fixture();
+  await expect(open()).rejects.toThrow();
+  await setup();
+  await pick('New group', 'Project');
+  await apply('Create group');
+  await pick('New connection');
+  await pick('sqlite');
+  await pick('name', 'Demo');
+  await pick('file', ':memory:');
+  await pick('group');
+  await pick('Project');
+  await apply('Save');
+  const [row] = service.connections.list();
+  expect(row).toMatchObject({
+    name: 'Demo',
+    enabled: false,
+    groupId: service.connections.groups()[0].id,
+  });
+  expect(service.last(row.id)).not.toHaveProperty('observedAt');
+  await pick('Demo');
+  const key = find('Edit');
+  await pick('Edit');
+  await expect(read('choose', { key })).rejects.toThrow();
+  await pick('name', 'Alpha');
+  await apply('Save');
+  await pick('Alpha');
+  await apply('Test');
+  expect(service.last(row.id)).toHaveProperty('observedAt');
+  await apply('Enable');
+  expect(service.connections.discover()).toHaveLength(1);
+  const cache = 'connection:' + row.id + ':table';
+  runtime.stores.cache.set(cache, 1);
+  await apply('Clear cache');
+  expect(runtime.stores.cache.get(cache)).toBeUndefined();
+  await apply('Disable');
+  await pick('Duplicate');
+  await apply('Save');
+  await pick('Groups');
+  await pick('Project');
+  await apply('Enable', {}, (s) => expect(s).toContain('Alpha copy'));
+  expect(service.connections.discover()).toHaveLength(2);
+  await open();
+  await pick('Alpha');
+  service.connections.createGroup('Changed', service.connections.revision());
+  await expect(apply('Disable')).rejects.toThrow();
+  expect(service.connections.discover()).toHaveLength(2);
+});
+
+test('protected URI, guided consent, disabled restore and secret-free export', async () => {
+  const { setup, home, pick, apply, service, client, find, open } = await fixture();
+  await setup();
+  const uri = await pick('Paste URI', 'mysql://user:' + secret + '@localhost/db');
+  expect(JSON.stringify(uri)).not.toContain(secret);
+  const source = join(home, 'legacy.ini');
+  writeFileSync(
+    source,
+    '[database.Legacy]\ntype=mysql\nhost=localhost\nusername=test\npassword=' +
+      secret +
+      '\ndatabase=db\n',
+    { mode: 0o600 }
+  );
+  await open();
+  await interactive(client, 'vault-create', null, async () => ({ vaultPassword: secret }));
+  await pick('Import INI', source);
+  await pick('Working directory', home);
+  await pick('Preview');
+  await expect(
+    interactive(client, 'apply', { key: find('Import') }, async () => null)
+  ).rejects.toThrow();
+  expect(service.connections.list()).toEqual([]);
+  await apply('Import', {}, (text) => {
+    expect(text).toContain('All clients');
+    expect(text).toContain('Legacy');
+  });
+  const path = join(home, 'export.json');
+  await pick('Export', path);
+  await apply('Write');
+  const data = readFileSync(path, 'utf8');
+  expect(data).not.toContain(secret);
+  const bundle = JSON.parse(data);
+  Object.assign(bundle.connections[0], { id: 'restored', name: 'Again', enabled: true });
+  writeFileSync(path, JSON.stringify(bundle));
+  await pick('Restore', path);
+  await apply('Restore');
+  expect(service.connections.get('restored').enabled).toBe(false);
+});
+
+test('vault provider, SSH profiles, and replacement after reviewing disabled dependents', async () => {
+  const { setup, client, pick, apply, service, open } = await fixture();
+  await setup();
+  await interactive(client, 'vault-create', null, async () => ({ vaultPassword: secret }));
+  await pick('Credentials');
+  for (const name of ['Old', 'Next']) {
+    await pick('New database');
+    await pick('vault');
+    await pick('Name', name);
+    await apply('Create', { secret });
+  }
+  await pick('New SSH credential');
+  await pick('ssh-agent');
+  await pick('Name', 'Agent');
+  await apply('Create');
+  await pick('New SSH profile');
+  await pick('Name', 'Bastion');
+  await pick('ssh host', 'jump');
+  await pick('ssh username', 'me');
+  await pick('Credential');
+  await pick('Agent');
+  await apply('Create');
+  await open();
+  for (const name of ['One', 'Two']) {
+    await pick('Paste URI', 'mysql://user@localhost/db');
+    await pick('name', name);
+    await pick('Database credential');
+    await pick('Old');
+    await pick('SSH profile');
+    await pick('Bastion');
+    await apply('Save');
+  }
+  await pick('Credentials');
+  await pick('Old');
+  await pick('Replace');
+  await apply('Next', {}, (s) => {
+    expect(s).toContain('One');
+    expect(s).toContain('Two');
+  });
+  const next = service.references.catalog().credentials.find((c) => c.name === 'Next');
+  for (const row of service.connections.list()) {
+    expect(row.credentials.database).toEqual(next?.ref);
+    expect(row.sshProfileId).toBeTruthy();
+  }
+});
+
+test('small terminal masks setup and fresh login, cancels and clears on lock', async () => {
+  const { client } = await fixture();
+  const input = Object.assign(new PassThrough(), {
+    isTTY: true,
+    isRaw: false,
+    setRawMode: jest.fn(),
+  });
+  const output = Object.assign(new PassThrough(), { isTTY: true, columns: 40, rows: 10 });
+  let all = '';
+  output.on('data', (data) => (all += data.toString()));
+  const running = runTerminal(client, { input, output });
+  const wait = async (text: string) => {
+    for (let i = 0; i < 300; i++) {
+      if (all.split('\x1b[2J').pop()?.includes(text)) return;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    throw Error('Missing ' + text + ' in ' + all.split('\x1b[2J').pop());
+  };
+  try {
+    input.write('m');
+    await wait('Standard');
+    input.write('j\r');
+    await wait('Confirm');
+    input.write('y');
+    await wait('New password');
+    input.write(secret + '\r');
+    await wait('Repeat');
+    input.write(secret + '\r');
+    await wait('New connection');
+    input.write('x');
+    await wait('Sign in');
+    input.write('\r');
+    await wait('Confirm');
+    input.write('y');
+    await wait('Management password');
+    input.write(secret + '\r');
+    await wait('New connection');
+    input.write('j\r');
+    await wait('Change mode');
+    input.write('\r');
+    await wait('Change security');
+    input.write('\r');
+    await wait('Confirm');
+    input.write('y');
+    await wait('Management password');
+    input.write(secret + '\r');
+    await wait('Sign in');
+    expect(await client.request('management.status', null)).toMatchObject({
+      mode: 'standard',
+      authenticated: false,
+    });
+    input.write('b');
+    await wait('m Manage');
+    expect(all).not.toContain(secret);
+  } finally {
+    input.write('\x03');
+    await running;
+  }
+});
+
+test('failed navigation during review invalidates consent and malformed restores are rejected before display', async () => {
+  const { client, setup, service, read, find, pick, open, home } = await fixture();
+  await setup();
+  await read('menu', { target: 'sqlite', draft: { name: 'Reviewed', file: ':memory:' } });
+  const challenge = (await client.request('management.prepare', {
+    operation: 'apply',
+    input: { key: find('Save') },
+  })) as { id: string };
+  await expect(
+    read('menu', { target: 'sqlite', draft: { name: 'Other', file: ':memory:', host: 'wrong' } })
+  ).rejects.toThrow();
+  await expect(
+    client.request('management.confirm', { id: challenge.id, confirmed: true })
+  ).rejects.toThrow();
+  expect(service.connections.list()).toHaveLength(0);
+  await open();
+  const file = join(home, 'wrong.json');
+  writeFileSync(
+    file,
+    JSON.stringify({ version: 1, groups: [], connections: [{ password: secret }] })
+  );
+  await expect(pick('Restore', file)).rejects.toThrow();
+  await expect(read('menu', { target: 'home', role: 'owner' })).rejects.toThrow();
+});
+
+test('growing the review window cannot skip earlier pages and a remote lock clears the review', async () => {
+  const { client, setup, service } = await fixture();
+  await setup();
+  const input = Object.assign(new PassThrough(), {
+    isTTY: true,
+    isRaw: false,
+    setRawMode: jest.fn(),
+  });
+  const output = Object.assign(new PassThrough(), { isTTY: true, columns: 24, rows: 6 });
+  let frame = '';
+  output.on('data', (data) => (frame = data.toString()));
+  const running = runTerminal(client, { input, output });
+  const wait = async (text: string) => {
+    for (let i = 0; i < 200; i++) {
+      if (frame.includes(text)) return;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    throw Error('Missing ' + text + ' in ' + frame);
+  };
+  try {
+    input.write('m');
+    await wait('New connection');
+    input.write('\r');
+    await wait('Choose adapter');
+    input.write('\r');
+    await wait('Save offline');
+    input.write('j\r');
+    await wait('Enter OK');
+    input.write('Demo\r');
+    await wait('Save offline');
+    input.write('jjjjjj\r');
+    await wait('Enter OK');
+    input.write(':memory:\r');
+    await wait('Edit · sqlite');
+    input.write('s');
+    await wait('Review 1/');
+    input.write('j');
+    await wait('Review 2/');
+    output.rows = 10;
+    output.emit('resize');
+    await wait('Review 1/');
+    input.write('y');
+    expect(frame).toContain('Review 1/');
+    expect(service.connections.list()).toHaveLength(0);
+    await client.request('management.lock', null);
+    await wait('Management locked');
+    expect(frame).not.toContain('Review');
+  } finally {
+    input.write('\x03');
+    await running;
+  }
+});

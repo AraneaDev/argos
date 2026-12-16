@@ -30,6 +30,7 @@ interface Position {
   detailScroll: number;
 }
 export interface ViewState extends Position {
+  launcher?: { at: number; target?: string; editing?: string; fields?: Record<string, string> };
   width: number;
   height: number;
   screen: Screen;
@@ -102,7 +103,8 @@ export function printable(text: string) {
     (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')
   );
 }
-function fit(text: string, width: number) {
+/** Clip an ordinary label at a display-cell boundary. */
+export function fit(text: string, width: number) {
   if (width <= 0) return '';
   let used = 0,
     prefix = '',
@@ -215,6 +217,7 @@ export function screenRows(v: ViewState): ScreenRow[] {
     controls.push(button(label, 'key:' + key));
     remaining -= label.length;
   }
+  control('m Manage ', 'm');
   control('← ', 'left');
   control('→ ', 'right');
   if (v.focus === 'detail' || v.returnTo) control('Esc Back ', 'escape');

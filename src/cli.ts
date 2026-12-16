@@ -85,7 +85,8 @@ switch (command.kind) {
   case 'pane-helper': {
     try {
       const { paneHelper } = await import('./cli/helper.js');
-      process.stdout.write(JSON.stringify(await paneHelper(command.args)) + '\n');
+      const reply = await paneHelper(command.args);
+      if (reply) process.stdout.write(JSON.stringify(reply) + '\n');
     } catch {
       process.stderr.write('Argos pane unavailable.\n');
       process.exitCode = 1;

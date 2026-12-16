@@ -430,7 +430,10 @@ export function createConnections(runtime: Runtime, hooks: Hooks) {
       members: rows.map(({ id, name, policyId, enabled }) => ({ id, name, policyId, enabled })),
     };
   }
-  async function bulk(review: ReturnType<typeof reviewGroup>): Promise<BulkOutcome[]> {
+  async function bulk(
+    review: ReturnType<typeof reviewGroup>,
+    signal?: AbortSignal
+  ): Promise<BulkOutcome[]> {
     const current = reviewGroup(review.groupId, review.action);
     if (!current.ids.length || !isDeepStrictEqual(copy(current), copy(review)))
       throw Error('Review affected connections again');
@@ -438,6 +441,7 @@ export function createConnections(runtime: Runtime, hooks: Hooks) {
     if (current.action === 'test') {
       const results = [];
       for (const row of rows) {
+        signal?.throwIfAborted();
         let ok = false;
         try {
           requireRevision(current.revision);
@@ -523,7 +527,8 @@ export function createConnections(runtime: Runtime, hooks: Hooks) {
         added,
         'restore'
       ),
-    sanitized: (row: ConnectionDraft) => validate(row, groups()),
+    sanitized: (row: ConnectionDraft, added: Group[] = []) =>
+      validate(row, [...groups(), ...added]),
   };
 }
 export type Connections = ReturnType<typeof createConnections>;
