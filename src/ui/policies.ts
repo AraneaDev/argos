@@ -4,7 +4,15 @@ import type { Runtime } from '../migration/recovery.js';
 import { RequestError } from '../service/protocol.js';
 import type { createDiagnostics } from '../management/diagnostics.js';
 import { checkText } from '../management/connections.js';
-import { apply, back, field, link, type Control, type Page } from '../management/pages.js';
+import {
+  apply,
+  back,
+  field,
+  link,
+  recordingWarning,
+  type Control,
+  type Page,
+} from '../management/pages.js';
 import {
   builtins,
   loadProfile,
@@ -185,6 +193,7 @@ export function profileSave<T extends { id: string; name: string; revision: numb
     'Save profile',
     'policy',
     [
+      ...recordingWarning(affected.length > 0),
       ...summary,
       'Affected connections · ' + affected.length,
       ...affected.map((row) => row.name + ' · ' + row.id + ' · revision ' + row.revision),

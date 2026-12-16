@@ -352,21 +352,25 @@ test('only authenticated management can configure, inspect, pin and reveal an el
   }
 });
 
-test('Full excludes literals and bound secrets echoed into results from durable inspection', async () => {
-  await service.recording.applyRecording(id, 'full');
-  const result = await service.tool(session(), 'sql_query', {
-    database: id,
-    query: "SELECT 'private_literal' AS value, ? AS other",
-    params: ['private_bind'],
-  });
-  expect(result.isError).toBeFalsy();
-  expect(result.content[0].text).toContain('private_literal');
-  expect(await findDurableCopies('private_')).toEqual([]);
-  expect(service.recording.list(target(), 'history').entries[0]).toMatchObject({
-    truncated: true,
-    available: 0,
-  });
-});
+test.each([
+  { query: "SELECT 'private_literal' AS value", params: [] },
+  { query: 'SELECT ? AS value', params: ['private_literal'] },
+  { query: 'SELECT "private_literal" AS value', params: [] },
+  { query: 'SELECT "private_""literal" AS value', params: [] },
+])(
+  'Full excludes reflected input from durable inspection for $query',
+  async ({ query, params }) => {
+    await service.recording.applyRecording(id, 'full');
+    const result = await service.tool(session(), 'sql_query', { database: id, query, params });
+    expect(result.isError).toBeFalsy();
+    expect(result.content[0].text).toContain('private_');
+    expect(await findDurableCopies('private_')).toEqual([]);
+    expect(service.recording.list(target(), 'history').entries[0]).toMatchObject({
+      truncated: true,
+      available: 0,
+    });
+  }
+);
 
 test('read-only editor and batch results are paged, and failures never echo raw driver text', async () => {
   const rec = service.recording;

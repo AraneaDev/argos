@@ -92,6 +92,9 @@ function echoesInput(q: QueryRequest, index: number, result: PublicResult) {
     parameters.filter((p) => typeof p === 'string' || typeof p === 'number').map(String)
   );
   for (const token of tokenize(sql, q.target.adapter)) {
+    // SQLite can resolve a quoted name as a literal. SQL Server quoting is
+    // session-dependent. MySQL already refuses ambiguous quotes in tokenize.
+    if (token.startsWith('"') && q.target.adapter !== 'postgresql') return true;
     if (token.startsWith("'")) values.add(token.slice(1, -1).replaceAll("''", "'"));
     if (/^\d/.test(token)) values.add(String(Number(token)));
   }

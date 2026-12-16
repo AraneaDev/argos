@@ -266,6 +266,7 @@ test('parameterized MySQL refuses ambiguous interpolation', () => {
   }
   expect(sqlDecision('SELECT name FROM users WHERE name = ?')).toBe('allow');
   for (const sql of [
+    'SELECT "private_literal" AS value FROM users WHERE name = ?',
     'SELECT ?? FROM users',
     "SELECT '?' FROM users",
     'SELECT /* ? */ name FROM users WHERE name = ?',
@@ -297,6 +298,7 @@ test('confirmed menu creates, assigns and edits reusable profiles, invalidating 
     expect(plan.action).toBe(action);
     expect(JSON.stringify(plan.review)).toContain(expected);
     page = (await plan.run(signal, {})) as Menu;
+    return JSON.stringify(plan.review);
   }
   try {
     await open();
@@ -355,7 +357,7 @@ test('confirmed menu creates, assigns and edits reusable profiles, invalidating 
     await choose('Team');
     await choose('read ·');
     await choose('Deny');
-    await apply('Save profile', 'policy', 'A2');
+    expect(await apply('Save profile', 'policy', 'A2')).toMatch(/delete.*history.*pins.*drafts/i);
     expect(watches.map((w) => w.aborted)).toEqual([true, true, false, false]);
     expect(cache.map((k) => runtime.stores.cache.get(k))).toEqual([undefined, undefined, 1, 1]);
     expect(connections.get(rows[0].id).revision).toBeGreaterThan(rows[0].revision);

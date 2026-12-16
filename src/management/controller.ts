@@ -10,7 +10,16 @@ import { quickControls } from '../ui/diagnostics.js';
 import { launchTarget, ordinaryDraft, quickActions, type Menu } from '../ui/menu.js';
 import { checkText, type BulkAction } from './connections.js';
 import type { createDiagnostics } from './diagnostics.js';
-import { apply, back, describe, field, link, type Control, type Page } from './pages.js';
+import {
+  apply,
+  back,
+  describe,
+  field,
+  link,
+  recordingWarning,
+  type Control,
+  type Page,
+} from './pages.js';
 import { credentialPages } from './credential-pages.js';
 import { filePages } from './file-pages.js';
 
@@ -157,6 +166,7 @@ export function managementController(
           'test' === kind ? 'test' : kind === 'clear-cache' ? 'cache' : 'connection',
           [
             row.name,
+            ...recordingWarning(kind === 'enable' || kind === 'disable'),
             'Revision ' + row.revision,
             ...describe({ id, policy: row.policyId, settings: row.config, limits: row.extension }),
             ...(kind === 'enable'
@@ -204,7 +214,7 @@ export function managementController(
     return editor();
   }
   function editor(): Page {
-    const { editor: draft, notice } = form.view();
+    const { editor: draft, notice, list } = form.view();
     if (!draft) throw Error('No draft');
     const slots = (['database', 'ssh'] as const).filter(
       (slot) => slot === 'ssh' || draft.adapter !== 'sqlite'
@@ -268,6 +278,7 @@ export function managementController(
           action: 'connection',
           review: [
             'Save offline',
+            ...recordingWarning(list.items.connections!.some((row) => row.id === draft.id)),
             draft.adapter,
             'ID ' + draft.id,
             ...draft.fields
@@ -320,6 +331,7 @@ export function managementController(
                 action === 'test' ? 'test' : 'connection',
                 [
                   name,
+                  ...recordingWarning(action !== 'test' && review.members.length > 0),
                   ...describe(review.members),
                   ...(action === 'enable' ? ['All clients share enabled connections.'] : []),
                 ],

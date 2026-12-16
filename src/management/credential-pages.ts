@@ -1,7 +1,16 @@
 import { referenceForm } from '../ui/references.js';
 import { sshFields } from './connections.js';
 import type { References, CredentialInput, SshProfile } from './references.js';
-import { apply, back, describe, field, link, type Control, type Page } from './pages.js';
+import {
+  apply,
+  back,
+  describe,
+  field,
+  link,
+  recordingWarning,
+  type Control,
+  type Page,
+} from './pages.js';
 
 /** Credential values only travel in the answer to an authenticated challenge. */
 export function credentialPages(manager: References, home: () => Page) {
@@ -61,6 +70,7 @@ export function credentialPages(manager: References, home: () => Page) {
                         review: [
                           'Reassign to ' + c.name,
                           'Old credential retained',
+                          ...recordingWarning(impact.connections.length > 0),
                           ...describe(impact),
                         ],
                         run: async () => {
@@ -188,7 +198,11 @@ export function credentialPages(manager: References, home: () => Page) {
             const { token, ...impact } = form.review(existing.id, proposal);
             return {
               action: 'credential',
-              review: ['Update SSH profile', ...describe(impact)],
+              review: [
+                'Update SSH profile',
+                ...recordingWarning(impact.connections.length > 0),
+                ...describe(impact),
+              ],
               run: async () => {
                 await form.confirm(token);
                 return index();

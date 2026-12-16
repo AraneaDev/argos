@@ -14,6 +14,15 @@ export interface Control extends Omit<Choice, 'key' | 'confirm'> {
   prepare?: () => Omit<Plan, 'run'> & { run: (...args: Parameters<Plan['run']>) => Next };
 }
 
+/** Include this in the confirmation whenever existing connection revisions will change. */
+export function recordingWarning(affected: boolean) {
+  return affected
+    ? [
+        'This change permanently deletes query history, results, pins, drafts and caches for the affected connections.',
+      ]
+    : [];
+}
+
 /** Ordinary navigation and field changes never publish to a store. */
 export const link = (label: string, next: () => Next): Control => ({ label, next });
 export const back = (next: () => Next): Control => ({ ...link('Back', next), back: true });

@@ -371,7 +371,8 @@ test('shared editor clones, previews, assigns and revokes safely across clients'
   await b.choose('Team');
   await b.choose('Allowed columns', 'id');
   await a.open();
-  await Promise.all([a.choose('Team'), b.save()]);
+  const [, review] = await Promise.all([a.choose('Team'), b.save()]);
+  expect(JSON.stringify(review)).toMatch(/delete.*history.*pins.*drafts/i);
   expect(signal.aborted).toBe(true);
   expect(runtime.stores.cache.get(cache)).toBeUndefined();
   await a.choose('Name', 'Renamed');

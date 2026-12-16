@@ -16,6 +16,8 @@ import { runTerminal } from '../../../src/terminal/run.js';
 import type { Menu } from '../../../src/ui/menu.js';
 
 const secret = 'synthetic-canary';
+const recordingLoss = /delete[^"]*history[^"]*pins[^"]*drafts/i;
+const warnsAboutLoss = (review: string) => expect(review).toMatch(recordingLoss);
 let cleanup: () => Promise<void>;
 async function fixture() {
   const home = mkdtempSync(join(tmpdir(), 'argos-ui-'));
@@ -80,7 +82,7 @@ test('socket-bound offline editing, duplication, grouping, explicit diagnosis an
   await pick('file', ':memory:');
   await pick('group');
   await pick('Project');
-  await apply('Save');
+  await apply('Save', {}, (s) => expect(s).not.toMatch(recordingLoss));
   const [row] = service.connections.list();
   expect(row).toMatchObject({
     name: 'Demo',
@@ -93,9 +95,9 @@ test('socket-bound offline editing, duplication, grouping, explicit diagnosis an
   await pick('Edit');
   await expect(read('choose', { key })).rejects.toThrow();
   await pick('name', 'Alpha');
-  await apply('Save');
+  await apply('Save', {}, warnsAboutLoss);
   await pick('Alpha');
-  await apply('Test');
+  await apply('Test', {}, (s) => expect(s).not.toMatch(recordingLoss));
   expect(service.last(row.id)).toHaveProperty('observedAt');
   await apply('Enable');
   expect(service.connections.discover()).toHaveLength(1);
@@ -103,12 +105,15 @@ test('socket-bound offline editing, duplication, grouping, explicit diagnosis an
   runtime.stores.cache.set(cache, 1);
   await apply('Clear cache');
   expect(runtime.stores.cache.get(cache)).toBeUndefined();
-  await apply('Disable');
+  await apply('Disable', {}, warnsAboutLoss);
   await pick('Duplicate');
   await apply('Save');
   await pick('Groups');
   await pick('Project');
-  await apply('Enable', {}, (s) => expect(s).toContain('Alpha copy'));
+  await apply('Enable', {}, (s) => {
+    expect(s).toContain('Alpha copy');
+    warnsAboutLoss(s);
+  });
   expect(service.connections.discover()).toHaveLength(2);
   await open();
   await pick('Alpha');
@@ -192,9 +197,14 @@ test('vault provider, SSH profiles, and replacement after reviewing disabled dep
   await pick('Old');
   await pick('Replace');
   await apply('Next', {}, (s) => {
+    warnsAboutLoss(s);
     expect(s).toContain('One');
     expect(s).toContain('Two');
   });
+  await pick('Bastion');
+  await pick('Edit profile');
+  await pick('ssh host', 'jump2');
+  await apply('Update profile', {}, warnsAboutLoss);
   const next = service.references.catalog().credentials.find((c) => c.name === 'Next');
   for (const row of service.connections.list()) {
     expect(row.credentials.database).toEqual(next?.ref);
