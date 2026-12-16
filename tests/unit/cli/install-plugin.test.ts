@@ -69,6 +69,24 @@ describe('installPlugin', () => {
     expect(calls[0]).toContain('project');
   });
 
+  it('opts into managed polling with a separate absolute home and no INI', async () => {
+    const home = join(root, 'private');
+    expect(parseInstallArgs(['--managed-home', home]).managedHome).toBe(home);
+    expect(() => parseInstallArgs(['--managed-home', 'relative'])).toThrow();
+    expect(() => parseInstallArgs(['--config', configPath, '--managed-home', home])).toThrow();
+    const { outDir } = await installPlugin({
+      repoRoot: root,
+      configPath: 'absent',
+      managedHome: home,
+      scope: 'user',
+      execute: true,
+      run: async () => 0,
+    });
+    expect(
+      JSON.parse(readFileSync(join(outDir, 'plugins', 'argos', 'hooks', 'argos.env.json'), 'utf8'))
+    ).toEqual({ node: process.execPath, cli: join(root, 'dist', 'cli.js'), home });
+  });
+
   it('fails when the config is missing, naming the path', async () => {
     const missing = join(root, 'nope.ini');
     await expect(

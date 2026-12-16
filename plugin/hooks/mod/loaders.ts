@@ -9,7 +9,10 @@ import { parseConnections, parseHistory, parsePins, parseSchema, parseSpoolPage 
 import { cliEnv, OUTPUT_TOO_LARGE, runCli } from './cli'
 import type { CliAnswer } from './cli'
 import type { Cell, Port } from './port'
-import { mod } from './state'
+import { mod, PANE } from './state'
+import { reduce } from '../shared/reduce'
+import { readChanges } from './cli'
+import type { Timer } from 'claude-code'
 
 /**
  * One kind of read the pane draws from: what it is a read of now (`want`,
@@ -85,7 +88,7 @@ export const LOADERS = {
     // The header names the config.ini the CLI reads, from the paths the install wrote.
     prepare: async io => {
       const env = await cliEnv(io)
-      await io.state.config.update(() => (env.ok ? env.value.config : null))
+      await io.state.config.update(() => (env.ok ? env.value.config ?? null : null))
     },
     // The first connection is the one the Schema and Editor tabs work on until another is picked; the Schema tab, if open, reads it.
     after: async io => {
@@ -332,3 +335,68 @@ export async function showResultPage(io: Port, offset: number): Promise<void> {
 /** The tools of the Argos MCP server that run a query (the server is registered as `serverName`, `argos` by default). */
 export const isQueryTool = (tool: unknown, serverName: unknown = 'argos'): boolean =>
   typeof tool === 'string' && typeof serverName === 'string' && ['sql_query', 'sql_batch_query', 'sql_analyze_performance'].some(name => tool === `mcp__${serverName}__${name}`)
+
+// A generation covers exactly one open pane. A slow helper from a previous
+// generation cannot overwrite a reopened pane or restart its timer.
+let generation = 0
+let pollTimer: Timer | null = null
+let cursor: { serviceId: string; sequence: number } | null = null
+
+export function stopPolling() {
+  generation++
+  pollTimer?.cancel()
+  pollTimer = null
+  cursor = null
+}
+
+async function stillOpen(io: Port, gen: number) {
+  const panes = await io.ui.panes()
+  if (generation !== gen) return false
+  if (panes.some((pane: { id: string }) => pane.id === PANE)) return true
+  stopPolling()
+  return false
+}
+
+export async function refreshView(io: Port, since: number): Promise<void> {
+  const gen = generation
+  if (!(await stillOpen(io, gen))) return
+  const owner = cursor?.sequence === since ? cursor.serviceId : null
+  const { serviceId, sequence, pendingCount, items } = await readChanges(io, owner, since)
+  if (!(await stillOpen(io, gen))) return
+  const previous = await io.state.managed.read()
+  if (generation !== gen) return
+  if (items !== null || previous.pendingCount !== pendingCount) {
+    await io.state.managed.update(v => generation !== gen ? v : reduce(v, {
+      type: 'refresh', screen: 'connections', items: items ?? v.items.connections ?? [], pendingCount,
+    }))
+  }
+  if (generation !== gen) return
+  cursor = { serviceId, sequence }
+  if (pendingCount > previous.pendingCount) {
+    await Promise.resolve(io.ui.toast('Argos approval pending. Ctrl+X Tab to focus the pane.')).catch(() => undefined)
+    if (generation === gen) await io.ui.focus({ requestId: PANE, key: 'pending' }).catch(() => undefined)
+  }
+}
+
+export function startPolling(io: Port) {
+  stopPolling()
+  const gen = generation
+  let unavailable = false
+  const tick = async () => {
+    if (gen !== generation) return
+    try {
+      await refreshView(io, cursor?.sequence ?? 0)
+      unavailable = false
+    } catch {
+      if (gen !== generation) return
+      cursor = null
+      if (!unavailable) {
+        unavailable = true
+        await io.state.managed.update(v => gen === generation ? { ...v, items: {}, pendingCount: 0 } : v).catch(() => undefined)
+        if (gen === generation) await Promise.resolve(io.ui.toast('Argos service unavailable')).catch(() => undefined)
+      }
+    }
+    if (gen === generation) pollTimer = io.clock.after(1000, () => void tick().catch(() => undefined))
+  }
+  pollTimer = io.clock.after(0, () => void tick().catch(() => undefined))
+}

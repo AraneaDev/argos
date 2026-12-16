@@ -2,6 +2,7 @@
  * The engine as the mod's modules reach it ({@link Port}), as a type alone,
  * so a module that only takes a port imports nothing that runs.
  */
+import type { ViewState } from '../shared/model'
 import type { EngineInterface, PluginState } from 'claude-code'
 
 /**
@@ -13,7 +14,7 @@ import type { EngineInterface, PluginState } from 'claude-code'
 export type Cell<T> = { read(): Promise<T>; update(change: (value: T) => T): Promise<T> }
 
 /** Every value the mod keeps in the session state, by its key in the contract (`types/index.d.ts`). */
-export type Cells = { [K in keyof PluginState['argos']]-?: Cell<PluginState['argos'][K]> }
+export type Cells = { [K in keyof PluginState['argos']]-?: Cell<K extends 'managed' ? ViewState : PluginState['argos'][K]> }
 
 type Engine = EngineInterface
 
@@ -33,8 +34,7 @@ export type Port = {
   ui: Pick<Engine['ui'], 'log' | 'toast' | 'copy' | 'focus' | 'scroll' | 'panes' | 'invalidate' | 'open' | 'close'>
   session: Pick<Engine['session'], 'root' | 'id'>
   process: Pick<Engine['process'], 'run'>
-  fs: Pick<Engine['fs'], 'read'>
-  store: Pick<Engine['store'], 'get' | 'set'>
+  fs: { read(path: string): Promise<string> }
   command: Pick<Engine['command'], 'register'>
   prompt: Pick<Engine['prompt'], 'fill'>
   plugin: { root: string }

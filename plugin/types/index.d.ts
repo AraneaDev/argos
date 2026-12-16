@@ -205,9 +205,25 @@ export type EditorState = {
   runs?: number
 }
 
+// Claude requires this contract to stand alone. The atom and port check
+// compatibility with the shared ViewState in both directions.
+export type Screen = 'queries' | 'schema' | 'editor' | 'connections' | 'pins' | 'results' | 'settings' | 'security' | 'credentials' | 'audit' | 'activity' | 'approvals'
+export type Position = { selectedId: string | null; focus: 'list' | 'detail' | 'draft'; scroll: number; detailScroll: number }
+export type ManagedView = Position & {
+  width: number
+  height: number
+  screen: Screen
+  items: Partial<Record<Screen, readonly { id: string; name: string; revision?: number; summary?: string; details?: readonly string[] }[]>>
+  positions: Partial<Record<Screen, Position>>
+  returnTo: Screen | null
+  draft: string
+  pendingCount: number
+}
+
 declare module 'claude-code' {
   interface PluginState {
     argos: {
+      managed: ManagedView
       view: View
       /** Null until the pane was first opened. */
       connections: ConnectionsState | null

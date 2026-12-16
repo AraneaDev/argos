@@ -100,10 +100,10 @@ export function keyAction(v: ViewState, key: string): Action | null {
       return { type: 'open', screen: 'approvals' };
     case 'right':
     case 'tab':
-      return { type: 'open', screen: screens[(at + 1) % screens.length] };
+      return { type: 'open', screen: screens[(at + 1) % screens.length]! };
     case 'left':
     case 'shift+tab':
-      return { type: 'open', screen: screens[(at + screens.length - 1) % screens.length] };
+      return { type: 'open', screen: screens[(at + screens.length - 1) % screens.length]! };
     case 'up':
     case 'k':
       return { type: 'move', by: -1 };
@@ -124,7 +124,7 @@ export function keyAction(v: ViewState, key: string): Action | null {
     case 'escape':
       return { type: 'back' };
     default:
-      return /^[1-9]$/.test(key) ? { type: 'open', screen: screens[Number(key) - 1] } : null;
+      return /^[1-9]$/.test(key) ? { type: 'open', screen: screens[Number(key) - 1]! } : null;
   }
 }
 

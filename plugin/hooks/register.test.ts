@@ -42,7 +42,8 @@ function world(on: On, options: { env?: string | null; answers?: Record<string, 
     runs.push([...e.argv])
     expect(e.argv[0], `a process the test world does not stand in for: ${e.argv.join(' ')}`).toBe(ENV.node)
     expect(e.argv[1]).toBe(ENV.cli)
-    expect(e.argv.slice(-2)).toEqual(['--config', ENV.config])
+    if (e.argv[2] === 'pane-helper') expect(e.argv.slice(3, 5)).toEqual(['changes', '/private'])
+    else expect(e.argv.slice(-2)).toEqual(['--config', ENV.config])
     const given = answers[String(e.argv[2])]
     const answer = typeof given === 'function' ? given() : given
     expect(answer, `a subcommand the world does not answer: ${e.argv[2]}`).toBeDefined()
@@ -437,5 +438,26 @@ describe('the engine limits', () => {
         }
       }
     }
+  })
+})
+
+describe('managed pane', () => {
+  test('renders a safe snapshot and routes presses without invoking legacy commands', async ($, on) => {
+    const w = world(on, {
+      env: JSON.stringify({ node: ENV.node, cli: ENV.cli, home: '/private' }),
+      answers: { 'pane-helper': { exitCode: 0, stdout: JSON.stringify({ kind: 'snapshot', serviceId: 'owner', sequence: 1, pendingCount: 0, connections: [{ id: 'one', name: '管理\u001b', revision: 1 }] }) } },
+    })
+    await $.session.start(START)
+    await slash($)
+    await w.clock.settle()
+    const ui = await mountPane($)
+    expect(String((await ui.find({ key: 'row:0' }))?.props.label)).toContain('管理\\u001b')
+    await ui.press({ key: 'hotkey:a' })
+    expect(await ui.find({ key: 'tab:approvals-bg' })).toBeDefined()
+    await ui.press({ key: 'key:escape' })
+    expect(await ui.find({ key: 'row:0' })).toBeDefined()
+    await slash($)
+    expect(w.closed).toEqual(['argos'])
+    expect(w.runs[0]?.[2]).toBe('pane-helper')
   })
 })

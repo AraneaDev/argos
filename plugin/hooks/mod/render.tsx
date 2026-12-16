@@ -12,7 +12,9 @@ import type { PaneModel } from '../lib/layout'
 import { dimRow, pressLabel, rowsHeight, textStyle } from '../lib/rows'
 import { cells } from '../lib/text'
 import type { Row, Segment } from '../lib/types'
-import type { Handlers } from './actions'
+import { managedHandlers, type Handlers } from './actions'
+import { screenRows, screens } from '../shared/model'
+import { reduce } from '../shared/reduce'
 import type { Port } from './port'
 import { fieldKey, mod, seedOf } from './state'
 
@@ -295,4 +297,39 @@ export async function drawPane(io: Port, ui: Elements[RenderSurface], surface: R
   } catch (err) {
     return failurePane(act, ui, columns, terminal, err)
   }
+}
+
+export async function drawManaged(io: Port, ui: Elements[RenderSurface], surface: RenderSurface, props: { bodyColumns: number; scroll?: { bodyRows: number } }): Promise<RenderElement> {
+  const { Box } = ui
+  const view = reduce(await io.state.managed.read(), { type: 'resize', width: props.bodyColumns, height: paneHeight(props.scroll) })
+  const act = managedHandlers(io, view)
+  const rows: Row[] = screenRows(view)
+  const badge = rows[0]?.segments[1]?.press
+  if (badge) badge.id = 'pending'
+  // Claude reserves arrows, Escape and Enter for host navigation.
+  const bindings = [
+    ['left', 'h', 'h← '], ['right', 'l', 'l→ '], ['up', 'k', 'k↑ '], ['down', 'j', 'j↓ '],
+    ['escape', 'b', 'b Back '], ['enter', 'd', 'd Details '], ['a', 'a', 'a Approvals'],
+  ] as const
+  const footer = rows.find(row => row.key === 'keys')
+  if (footer) {
+    let room = view.width
+    footer.segments = footer.segments.flatMap(segment => {
+      const binding = bindings.find(([key]) => segment.press?.id === 'key:' + key)
+      if (!binding || !segment.press || binding[2].length > room) return []
+      const text = binding[2]
+      room -= text.length
+      return [{ text, press: { id: segment.press.id, label: text } }]
+    })
+  }
+  // Hidden hotkeys avoid Claude adding a visible prefix to each button.
+  const digits = screens.slice(0, 9).map((_, i) => [String(i + 1), String(i + 1)] as const)
+  rows[0]?.segments.push(...[...digits, ...bindings].map(([key, hotkey]) => ({
+    text: '', hidden: true as const, press: { id: 'hotkey:' + key, label: hotkey, hotkey },
+  })))
+  return (
+    <Box key="pane" flexDirection="column">
+      {rows.map(row => drawRow(act, ui, row, view.width, surface === 'terminal'))}
+    </Box>
+  )
 }

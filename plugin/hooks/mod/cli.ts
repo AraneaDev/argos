@@ -14,7 +14,7 @@ import { mod } from './state'
 export type CliAnswer<T> = { ok: true; value: T } | { ok: false; reason: string }
 
 /** What `argos install-plugin` writes: the node binary, the CLI's script and the config.ini it reads. */
-export type CliEnv = { node: string; cli: string; config: string }
+export type CliEnv = { node: string; cli: string } & ({ config: string; home?: never } | { home: string; config?: never })
 
 /** How long one command may run: a cold start opening an SSH tunnel takes seconds. */
 export const CLI_TIMEOUT_MS = 30_000
@@ -39,7 +39,8 @@ function envOf(text: string): CliEnv | null {
   try {
     const raw = JSON.parse(text) as Record<string, unknown> | null
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null
-    const { node, cli, config } = raw
+    const { node, cli, config, home } = raw
+    if (home !== undefined) return typeof home === 'string' && home && typeof node === 'string' && typeof cli === 'string' && config === undefined ? { node, cli, home } : null
     return typeof node === 'string' && typeof cli === 'string' && typeof config === 'string' ? { node, cli, config } : null
   } catch {
     return null
@@ -85,6 +86,7 @@ export async function runCli<T>(io: Port, args: string[], parse: (raw: unknown) 
     const env = await cliEnv(io)
     if (!env.ok) return env
     const { node, cli, config } = env.value
+    if (config === undefined) return { ok: false, reason: NOT_INSTALLED }
     let ran: { exitCode: number; stdout: string; stderr: string }
     try {
       ran = await io.process.run([node, cli, ...args, '--config', config], { timeoutMs })
@@ -106,4 +108,24 @@ export async function runCli<T>(io: Port, args: string[], parse: (raw: unknown) 
   } catch (err) {
     return { ok: false, reason: couldNotRun(message(err)) }
   }
+}
+
+/** Managed installs accept only the safe projection, never arbitrary command arguments. */
+export async function readChanges(io: Port, owner: string | null, since: number) {
+  const env = await cliEnv(io)
+  if (!env.ok || !env.value.home) throw Error(NOT_INSTALLED)
+  const { node, cli, home } = env.value
+  const args = owner ? [owner, String(since)] : []
+  const result = await io.process.run([node, cli, 'pane-helper', 'changes', home, ...args], { timeoutMs: 10000 })
+  if (result.exitCode !== 0 || result.isStdoutTruncated) throw Error('Unavailable')
+  const { serviceId, sequence, kind, pendingCount, connections } = JSON.parse(result.stdout)
+  const valid = (value: number) => Number.isSafeInteger(value) && value >= 0
+  if (typeof serviceId !== 'string' || !serviceId || !valid(sequence) || !valid(pendingCount)) throw Error('Invalid cursor')
+  if (kind === 'unchanged' && owner === serviceId && since === sequence) return { serviceId, sequence, pendingCount, items: null }
+  if (kind !== 'snapshot' || !Array.isArray(connections)) throw Error('Snapshot required')
+  const items = connections.map(({ id, name, revision }) => {
+    if (typeof id !== 'string' || typeof name !== 'string' || !valid(revision)) throw Error('Invalid record')
+    return { id, name, revision: Number(revision) }
+  })
+  return { serviceId, sequence, pendingCount, items }
 }

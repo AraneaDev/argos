@@ -4,6 +4,8 @@
  * Each handler swallows its own failure, as one that outlives the session (a
  * teardown under it) must.
  */
+import type { ViewState } from '../shared/model'
+import { pressAction as sharedPress, reduce } from '../shared/reduce'
 import type { RenderSurface } from 'claude-code'
 
 import type { PaneTab, View } from '../../types'
@@ -364,5 +366,20 @@ export function handlersOf(io: Port): Handlers {
       .catch(() => undefined),
     type: (field, value) => void Promise.resolve().then(() => (field === 'filter' ? typeFilter(io, value) : field === 'sql' ? typeSql(io, value) : undefined)).catch(() => undefined),
     submit: (field, value) => void Promise.resolve().then(() => (field === 'filter' ? submitFilter(io, value) : field === 'sql' ? submitSql(io, value) : undefined)).catch(() => undefined),
+  }
+}
+
+export function managedHandlers(io: Port, drawn: ViewState): Handlers {
+  return {
+    press(id) {
+      const action = sharedPress(drawn, id === 'pending' ? 'tab:approvals' : id.replace(/^hotkey:/, 'key:'))
+      if (!action) return
+      void io.state.managed.update(current => {
+        if (current.screen !== drawn.screen) return current
+        return reduce(reduce(current, { type: 'resize', width: drawn.width, height: drawn.height }), action)
+      }).catch(() => undefined)
+    },
+    type() {},
+    submit() {},
   }
 }

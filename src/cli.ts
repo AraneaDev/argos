@@ -42,6 +42,16 @@ switch (command.kind) {
     process.exitCode = code;
     break;
   }
+  case 'pane-helper': {
+    try {
+      const { paneHelper } = await import('./cli/helper.js');
+      process.stdout.write(JSON.stringify(await paneHelper(command.args)) + '\n');
+    } catch {
+      process.stderr.write('Argos pane unavailable.\n');
+      process.exitCode = 1;
+    }
+    break;
+  }
   case 'install-plugin': {
     const { runInstallPlugin } = await import('./cli/install-plugin.js');
     process.exitCode = await runInstallPlugin(command.args);

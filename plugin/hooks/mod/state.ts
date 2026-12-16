@@ -7,6 +7,7 @@
  */
 import type { EngineInterface, PluginOptions, PluginState, Timer } from 'claude-code'
 
+import { initialView } from '../shared/model'
 import { INITIAL_VIEW, withScrollsKept } from '../lib/layout'
 import type { Row } from '../lib/types'
 import type { CliAnswer, CliEnv } from './cli'
@@ -20,6 +21,7 @@ export type CellValues = { [K in keyof PluginState['argos']]-?: PluginState['arg
 
 /** What each cell starts as. */
 export const INITIAL: CellValues = {
+  managed: initialView(),
   view: INITIAL_VIEW,
   connections: null,
   config: null,
