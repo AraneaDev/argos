@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
+import { newConnection } from '../../../src/management/connections.js';
 import { openStores } from '../../../src/storage/stores.js';
 import { handshake, serve, type Session } from '../../../src/service/protocol.js';
 import { createRouter, serviceDispatcher } from '../../../src/service/router.js';
@@ -20,12 +21,18 @@ test('independent verified sessions share a SQLite snapshot and recover after ow
   const stores = await openStores(home);
   stores.config.set('revision', 3);
   stores.config.set('connection:abc', {
+    ...newConnection('sqlite'),
     name: 'visible',
     enabled: true,
     revision: 1,
-    config: { path: 'hidden' },
+    config: { type: 'sqlite', file: 'hidden', select_only: true },
   });
-  stores.config.set('connection:def', { name: 'disabled', enabled: false, revision: 2 });
+  stores.config.set('connection:def', {
+    ...newConnection('sqlite'),
+    name: 'disabled',
+    enabled: false,
+    revision: 2,
+  });
   stores.close();
   const { stdout } = await promisify(execFile)(
     process.execPath,

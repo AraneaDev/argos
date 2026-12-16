@@ -344,6 +344,21 @@ function writeOperation(tokens: string[], adapter: Adapter): Operation {
   return operation;
 }
 
+// Discovery that requires approval must use the dedicated service operation.
+// This covers ordinary direct catalog reads, not arbitrary views or synonyms.
+const catalogs: Record<Adapter, RegExp> = {
+  sqlite: /^(?:sqlite_|pragma_)/i,
+  mysql: /^(?:mysql|information_schema|performance_schema|sys)$/i,
+  postgresql: /^(?:pg_|information_schema$)/i,
+  mssql: /^(?:sys|information_schema$)/i,
+};
+function mentionsCatalog(tokens: string[], adapter: Adapter) {
+  return tokens.some((token) => {
+    const name = /^['"`[]/.test(token) ? token.slice(1, -1) : token;
+    return catalogs[adapter].test(name.trim());
+  });
+}
+
 /** Evaluate the whole immutable batch. A failed parse or missing dependency is always a refusal. */
 export function evaluate(request: QueryRequest): Decision {
   try {
@@ -372,6 +387,7 @@ export function evaluate(request: QueryRequest): Decision {
     for (const { sql, parameters } of statements) {
       if (!guard.validateAnyQuery(sql, adapter).allowed || /\p{Cf}/u.test(sql)) return 'deny';
       const tokens = tokenize(sql, adapter);
+      if (profile.rules.discovery !== 'allow' && mentionsCatalog(tokens, adapter)) return 'deny';
       // The streaming MySQL client also treats ?? as an identifier and may
       // substitute inside comments and literals. Only accept plain value slots.
       if (

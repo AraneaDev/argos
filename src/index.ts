@@ -9,4 +9,7 @@ import { startServer } from './server.js';
 
 // stderr only: stdout is the MCP JSON-RPC stream
 process.stderr.write("argos-mcp is deprecated and will be removed; run 'argos serve' instead.\n");
-startServer();
+if (process.argv.slice(2).some((arg) => arg.startsWith('--managed-home'))) {
+  process.stderr.write('Use argos serve --managed-home <absolute path> for managed sessions.\n');
+  process.exitCode = 1;
+} else startServer();

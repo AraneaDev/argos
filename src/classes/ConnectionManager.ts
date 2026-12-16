@@ -350,7 +350,9 @@ export class ConnectionManager extends EventEmitter {
           this.managed.diagnostic('tls-required');
         connection = this.managed?.diagnostic
           ? await adapter.connect({ existingOnly: true })
-          : await adapter.connect();
+          : this.managed && ['postgresql', 'postgres'].includes(config.type)
+            ? await adapter.connect({ existingOnly: false, managed: true })
+            : await adapter.connect();
         this.managed?.diagnostic?.('connected');
         this.logger.info(`Database connection established for '${dbName}'`);
       } catch (error) {
@@ -830,7 +832,7 @@ export class ConnectionManager extends EventEmitter {
 
       // Fire-and-forget audit log
       const dbConfig = this.getDatabaseConfig(dbName);
-      if (dbConfig?.audit_log) {
+      if (!this.managed && dbConfig?.audit_log) {
         writeAuditLog(dbName, query, durationMs, 'success').catch(
           /* audit is best-effort */ () => undefined
         );
@@ -869,7 +871,7 @@ export class ConnectionManager extends EventEmitter {
 
       // Fire-and-forget audit log
       const dbConfig = this.getDatabaseConfig(dbName);
-      if (dbConfig?.audit_log) {
+      if (!this.managed && dbConfig?.audit_log) {
         writeAuditLog(dbName, query, durationMs, `error:${category}`).catch(
           /* audit is best-effort */ () => undefined
         );

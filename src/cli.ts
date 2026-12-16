@@ -71,6 +71,24 @@ switch (command.kind) {
   }
   case 'serve': {
     // stdout belongs to the MCP JSON-RPC stream from here on
+    if (command.args.some((arg) => arg.startsWith('--managed-home'))) {
+      const [flag, home] = command.args;
+      if (flag !== '--managed-home' || !home || !isAbsolute(home) || command.args.length !== 2) {
+        process.stderr.write('Usage: argos serve --managed-home <absolute path>\n');
+        process.exitCode = 1;
+        break;
+      }
+      try {
+        const { managedStdio } = await import('./service/stdio.js');
+        await managedStdio(home);
+      } catch {
+        process.stderr.write(
+          'Managed Argos service unavailable. Check storage and local permissions.\n'
+        );
+        process.exitCode = 1;
+      }
+      break;
+    }
     const { startServer } = await import('./server.js');
     startServer();
     break;
@@ -94,6 +112,11 @@ switch (command.kind) {
   case 'pin':
   case 'unpin':
   case 'pins': {
+    if (command.args.some((arg) => arg.startsWith('--managed-home'))) {
+      process.stderr.write('Use argos tui --managed-home <absolute path> for managed sessions.\n');
+      process.exitCode = 1;
+      break;
+    }
     const { runPaneCommand } = await import('./cli/pane-commands.js');
     const { json, code } = await runPaneCommand(command.kind, command.args);
     process.stdout.write(JSON.stringify(json) + '\n');

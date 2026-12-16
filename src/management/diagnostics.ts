@@ -1,3 +1,5 @@
+import { createExecution } from '../service/execute.js';
+import { managedDispatcher } from '../tools/managed.js';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { ConnectionManager } from '../classes/ConnectionManager.js';
@@ -155,16 +157,17 @@ export function createDiagnostics(runtime: Runtime) {
     }
   );
   let closed = false;
-  async function run(row: ConnectionRecord): Promise<Observation> {
+  async function run(row: ConnectionRecord, signal?: AbortSignal): Promise<Observation> {
     const { id, revision } = row;
     if (closed || pending.has(id)) throw Error('Connection test unavailable');
     const controller = new AbortController();
-    const task = probe(row, service, controller.signal)
+    const live = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+    const task = probe(row, service, live)
       .catch(() => {
         throw Error('Connection test unavailable');
       })
       .then((checks) => {
-        if (controller.signal.aborted || service.connections.get(id).revision !== revision)
+        if (live.aborted || service.connections.get(id).revision !== revision)
           throw Error('Connection revision changed');
         const observed = {
           checks,
@@ -181,8 +184,15 @@ export function createDiagnostics(runtime: Runtime) {
     pending.set(id, { controller, task });
     return task;
   }
+  const execution = createExecution(
+    runtime.stores.config,
+    service,
+    async (row, signal) => (await run(row, signal)).checks
+  );
   return {
     ...service,
+    execution,
+    ...managedDispatcher(service.connections, execution),
     async diagnose(id: string): Promise<CheckResult[]> {
       return (await run(service.connections.get(id))).checks;
     },
@@ -193,6 +203,7 @@ export function createDiagnostics(runtime: Runtime) {
     },
     clearCache(id: string) {
       service.connections.get(id);
+      execution.clear(id);
       runtime.stores.transaction(() => {
         const cache = runtime.stores.cache;
         for (const [key] of cache.entries('connection:' + id + ':')) cache.delete(key);

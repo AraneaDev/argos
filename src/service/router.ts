@@ -1,3 +1,4 @@
+import type { createDiagnostics } from '../management/diagnostics.js';
 import type { createApprovals } from '../policy/approvals.js';
 import type { PendingApproval } from '../ui/approvals.js';
 import type { Controls } from '../ui/security.js';
@@ -30,6 +31,7 @@ export interface Operations extends Controls {
         { kind: 'unchanged' } | { kind: 'snapshot'; connections: Listing }
       );
   };
+  editor: { input: { id: string; revision: number; sql: string }; result: MCPToolResponse };
   tool: {
     input: { name: string; args: Record<string, unknown>; expectedRevision: number };
     result: MCPToolResponse;
@@ -52,7 +54,8 @@ export function createRouter(
   stores: Stores,
   doctor?: () => Operations['doctor']['result'],
   management?: ReturnType<typeof createManagement>,
-  approvals?: ReturnType<typeof createApprovals>
+  approvals?: ReturnType<typeof createApprovals>,
+  service?: ReturnType<typeof createDiagnostics>
 ) {
   function connections(): Listing {
     return stores.config.entries<Connection>('connection:').flatMap(([key, value]) => {
@@ -90,21 +93,26 @@ export function createRouter(
           : { ...cursor, kind: 'snapshot', connections: connections() }
       ) satisfies Operations['changes']['result'];
     }
-    // Deliberately allow only this projection until policy and interactive authorization land.
+    if (
+      service &&
+      op === 'editor' &&
+      record(input) &&
+      Object.keys(input).length === 3 &&
+      typeof input.id === 'string' &&
+      revision(input.revision) &&
+      typeof input.sql === 'string'
+    )
+      return service.editor(session, input.id, input.revision, input.sql);
     if (
       op === 'tool' &&
       record(input) &&
       Object.keys(input).length === 3 &&
-      input.name === 'sql_list_databases' &&
+      typeof input.name === 'string' &&
       record(input.args) &&
-      !Object.keys(input.args).length &&
       revision(input.expectedRevision)
     ) {
       if (sequence !== input.expectedRevision) throw new RequestError('stale');
-      return {
-        content: [{ type: 'text', text: JSON.stringify(connections()) }],
-        _meta: { progressToken: null },
-      } satisfies MCPToolResponse;
+      if (service) return service.tool(session, input.name, input.args);
     }
     throw Error('Unsupported request');
   }

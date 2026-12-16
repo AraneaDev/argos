@@ -5,7 +5,7 @@
 import * as tls from 'node:tls';
 import * as pg from 'pg';
 import type { Client as PgClient, PoolClient } from 'pg';
-import { DatabaseAdapter } from './base.js';
+import { DatabaseAdapter, type ManagedQuery } from './base.js';
 import { usesAzureCliAuth } from '../../utils/config.js';
 import { azureCliCredential, type EntraCredential } from '../azure-credential.js';
 import {
@@ -78,7 +78,7 @@ export class PostgreSQLAdapter extends DatabaseAdapter {
     );
   }
 
-  private getPool(): pg.Pool {
+  private getPool(managed = false): pg.Pool {
     if (!this._pool) {
       const host = this.config.host as string;
       const database = this.config.database as string;
@@ -104,7 +104,7 @@ export class PostgreSQLAdapter extends DatabaseAdapter {
         // Server-side cancellation: PostgreSQL aborts a query that runs longer than
         // this, so a runaway query cannot tie up the connection indefinitely.
         statement_timeout: statementTimeout,
-        query_timeout: statementTimeout,
+        query_timeout: managed ? 0 : statementTimeout,
       };
 
       if (azureCli) {
@@ -145,13 +145,16 @@ export class PostgreSQLAdapter extends DatabaseAdapter {
   /**
    *
    */
-  async connect(): Promise<DatabaseConnection> {
+  async connect(options?: {
+    managed?: boolean;
+    existingOnly?: boolean;
+  }): Promise<DatabaseConnection> {
     const azureCli = usesAzureCliAuth(this.config);
     this.validateConfig(
       azureCli ? ['host', 'database', 'username'] : ['host', 'database', 'username', 'password']
     );
     try {
-      const client: PoolClient = await this.getPool().connect();
+      const client: PoolClient = await this.getPool(options?.managed).connect();
       if (this.config.read_only_session) {
         try {
           // Database-enforced: any write in this session fails with
@@ -221,12 +224,31 @@ export class PostgreSQLAdapter extends DatabaseAdapter {
   async executeQuery(
     connection: DatabaseConnection,
     query: string,
-    params: unknown[] = []
+    params: unknown[] = [],
+    managed?: ManagedQuery
   ): Promise<QueryResult> {
     const startTime = Date.now();
 
     try {
       const pgClient = connection as PgClient;
+      if (managed) {
+        // A pg callback forces row accumulation, including the callback added by
+        // pg's client timeout. The managed service owns that timer, statement_timeout
+        // remains active on the database.
+        return await new Promise<QueryResult>((resolve, reject) => {
+          const kept: Record<string, unknown>[] = [];
+          let count = 0;
+          const stream = new pg.Query(query, params);
+          stream.on('row', (row) => {
+            if (count++ < managed.limit) kept.push(row);
+          });
+          stream.on('error', reject);
+          stream.on('end', () =>
+            resolve(this.buildStreamedResult(kept, count, count > kept.length, startTime, query))
+          );
+          pgClient.query(stream);
+        });
+      }
       const result = await pgClient.query(query, params);
 
       return this.normalizeQueryResult(result, startTime, undefined, query);

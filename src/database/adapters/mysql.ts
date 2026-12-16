@@ -8,7 +8,7 @@ import type {
   Pool as MySQLPool,
   PoolConnection as MySQLPoolConnection,
 } from 'mysql2/promise';
-import { DatabaseAdapter } from './base.js';
+import { DatabaseAdapter, type ManagedQuery } from './base.js';
 import { MYSQL_PRIVILEGE_QUERY, mysqlPrivileges, type PrivilegeReport } from '../privileges.js';
 import type {
   DatabaseConnection,
@@ -28,6 +28,7 @@ import type {
  * streaming — exposed as `.connection` on a promise pool connection.
  */
 interface MySQLStreamingConnection {
+  execute: MySQLStreamingConnection['query'];
   query: (sql: string, values?: unknown[]) => { stream: (opts?: unknown) => NodeJS.ReadableStream };
 }
 
@@ -192,10 +193,11 @@ export class MySQLAdapter extends DatabaseAdapter {
   async executeQuery(
     connection: DatabaseConnection,
     query: string,
-    params: unknown[] = []
+    params: unknown[] = [],
+    managed?: ManagedQuery
   ): Promise<QueryResult> {
     const startTime = Date.now();
-    const cap = this.getMaxRows();
+    const cap = managed?.limit ?? this.getMaxRows();
     const mysqlConn = connection as MySQLConnection;
 
     // Stream rows and retain only up to maxRows so a huge result set never fully
@@ -205,6 +207,7 @@ export class MySQLAdapter extends DatabaseAdapter {
     const core = (mysqlConn as unknown as { connection?: MySQLStreamingConnection }).connection;
 
     if (!core || typeof core.query !== 'function') {
+      if (managed) throw Error('Streaming required');
       try {
         const [rows, fields] = await mysqlConn.execute(
           query,
@@ -234,13 +237,17 @@ export class MySQLAdapter extends DatabaseAdapter {
 
       let stream: NodeJS.ReadableStream;
       try {
-        stream = core.query(query, (params ?? []) as unknown[]).stream();
+        stream =
+          managed && params.length
+            ? core.execute(query, params).stream()
+            : core.query(query, params).stream();
       } catch (err) {
         finish(err as Error);
         return;
       }
 
       stream.on('data', (row: Record<string, unknown>) => {
+        if (managed && row.constructor?.name === 'ResultSetHeader') return;
         observed++;
         if (kept.length < cap) kept.push(row);
         else truncated = true;

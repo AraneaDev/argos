@@ -1,3 +1,4 @@
+import { getLogger } from '../utils/logger.js';
 import { securityEvent } from '../utils/audit-logger.js';
 import { managementController } from '../management/controller.js';
 import { createManagement } from '../policy/session.js';
@@ -13,6 +14,7 @@ import { openRuntime } from './runtime.js';
 
 async function start(home: string) {
   if (process.platform !== 'win32') process.umask(0o077);
+  getLogger({ enableFile: false, enableConsole: false });
   const root = ensurePrivateHome(home);
   const lock = await claim(root, endpoint(root));
   const address = bindPath(root);
@@ -43,7 +45,8 @@ async function start(home: string) {
         runtime.stores,
         () => installationChecks(runtime, root),
         management,
-        diagnostics.approvals
+        diagnostics.approvals,
+        diagnostics
       ).route;
     } catch (error) {
       runtime.close();

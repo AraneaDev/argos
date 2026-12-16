@@ -1,3 +1,4 @@
+import { getLogger } from '../utils/logger.js';
 import { createApprovals } from '../policy/approvals.js';
 import { createDisclosure } from '../policy/disclosure.js';
 import { createConnections, type ConnectionRecord } from '../management/connections.js';
@@ -56,9 +57,15 @@ export function createManagedRuntime(
   test: (row: ConnectionRecord) => Promise<boolean>,
   onInvalidate?: (ids: string[]) => void
 ) {
+  getLogger({ enableFile: false, enableConsole: false });
   const active = new Map<
     string,
-    { controller: AbortController; revision: number; handle?: ReturnType<typeof build> }
+    {
+      controller: AbortController;
+      revision: number;
+      handle?: ReturnType<typeof build>;
+      editor?: ReturnType<typeof build>;
+    }
   >();
   const draining = new Set<Promise<void>>();
   let closed = false;
@@ -75,14 +82,15 @@ export function createManagedRuntime(
       if (!old) continue;
       active.delete(id);
       old.controller.abort();
-      const handle = old.handle;
-      if (!handle) continue;
-      const task = handle.connectionManager
-        .closeAllConnections()
-        .finally(() => handle.sshTunnelManager.closeAllTunnels())
-        .catch(() => undefined);
-      draining.add(task);
-      void task.finally(() => draining.delete(task));
+      for (const handle of [old.handle, old.editor]) {
+        if (!handle) continue;
+        const task = handle.connectionManager
+          .closeAllConnections()
+          .finally(() => handle.sshTunnelManager.closeAllTunnels())
+          .catch(() => undefined);
+        draining.add(task);
+        void task.finally(() => draining.delete(task));
+      }
     }
   }
   function watch(id: string, revision: number): AbortSignal {
@@ -95,13 +103,19 @@ export function createManagedRuntime(
     active.set(id, { controller, revision });
     return controller.signal;
   }
-  function build(row: ConnectionRecord, signal: AbortSignal) {
+  function build(row: ConnectionRecord, signal: AbortSignal, editor: boolean) {
     const sshTunnelManager = new EnhancedSSHTunnelManager();
     const connectionManager = new ConnectionManager(sshTunnelManager, undefined, undefined, {
       id: row.id,
       signal,
       maxBatchSize: row.extension.max_batch_size,
-      resolve: () => references.resolve(row),
+      async resolve() {
+        const config = await references.resolve(row);
+        // Only disclosure projects driver rows. In particular, catalog rows must be unmodified.
+        delete config.redaction;
+        if (editor) Object.assign(config, { select_only: true, read_only_session: true });
+        return config;
+      },
     });
     connectionManager.initialize({ [row.id]: row.config });
     const securityManager = new SecurityManager();
@@ -118,10 +132,14 @@ export function createManagedRuntime(
       extension: row.extension,
     };
   }
-  async function acquire(id: string, revision: number) {
+  async function acquire(id: string, revision: number, editor = false) {
     const signal = watch(id, revision);
     const current = active.get(id)!;
-    return (current.handle ??= build(connections.execution(id), signal));
+    return (current[editor ? 'editor' : 'handle'] ??= build(
+      connections.execution(id),
+      signal,
+      editor
+    ));
   }
   async function close() {
     closed = true;

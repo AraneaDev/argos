@@ -20,6 +20,11 @@ import type { PrivilegeReport } from '../privileges.js';
 /**
  *
  */
+export interface ManagedQuery {
+  limit: number;
+  signal: AbortSignal;
+}
+/** Common adapter contract. */
 export abstract class DatabaseAdapter {
   protected config: DatabaseConfig;
   protected connectionTimeout: number;
@@ -52,7 +57,10 @@ export abstract class DatabaseAdapter {
   /**
    * Create a connection to the database
    */
-  abstract connect(_options?: { existingOnly: boolean }): Promise<DatabaseConnection>;
+  abstract connect(_options?: {
+    existingOnly: boolean;
+    managed?: boolean;
+  }): Promise<DatabaseConnection>;
 
   /**
    * Execute a query against the database
@@ -60,7 +68,8 @@ export abstract class DatabaseAdapter {
   abstract executeQuery(
     _connection: DatabaseConnection,
     _query: string,
-    _params?: unknown[]
+    _params?: unknown[],
+    _managed?: ManagedQuery
   ): Promise<QueryResult>;
 
   /**
@@ -82,6 +91,16 @@ export abstract class DatabaseAdapter {
    * Begin a transaction
    */
   abstract beginTransaction(_connection: DatabaseConnection): Promise<void>;
+
+  /** Bind the complete managed batch to one physical connection. */
+  async transaction(connection: DatabaseConnection) {
+    await this.beginTransaction(connection);
+    return {
+      connection,
+      commit: () => this.commitTransaction(connection),
+      rollback: () => this.rollbackTransaction(connection),
+    };
+  }
 
   /**
    * Commit a transaction

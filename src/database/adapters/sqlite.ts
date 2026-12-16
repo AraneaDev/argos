@@ -12,7 +12,7 @@ import type { Database as SQLiteDatabase } from 'sqlite3';
 const sqlite3 = ((sqlite3Ns as unknown as { default?: typeof sqlite3Ns }).default ??
   sqlite3Ns) as typeof sqlite3Ns;
 const { Database } = sqlite3;
-import { DatabaseAdapter } from './base.js';
+import { DatabaseAdapter, type ManagedQuery } from './base.js';
 import { sqlitePrivileges, type PrivilegeReport } from '../privileges.js';
 import type {
   DatabaseConnection,
@@ -134,10 +134,11 @@ export class SQLiteAdapter extends DatabaseAdapter {
   async executeQuery(
     connection: DatabaseConnection,
     query: string,
-    params: unknown[] = []
+    params: unknown[] = [],
+    managed?: ManagedQuery
   ): Promise<QueryResult> {
     const startTime = Date.now();
-    const cap = this.getMaxRows();
+    const cap = managed?.limit ?? this.getMaxRows();
     const timeoutMs = this.getStatementTimeoutMs();
 
     return onNextTurn<QueryResult>((resolve, reject) => {
@@ -148,9 +149,18 @@ export class SQLiteAdapter extends DatabaseAdapter {
       let settled = false;
       let timer: ReturnType<typeof setTimeout> | undefined;
 
+      const interrupt = () => {
+        try {
+          sqliteDb.interrupt();
+        } catch {
+          /* Already closing. */
+        }
+      };
+      managed?.signal.addEventListener('abort', interrupt, { once: true });
       const finish = (err?: Error | null): void => {
         if (settled) return;
         settled = true;
+        managed?.signal.removeEventListener('abort', interrupt);
         if (timer) clearTimeout(timer);
         if (err) {
           reject(this.createError('Failed to execute SQLite query', err));
