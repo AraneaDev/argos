@@ -1,3 +1,4 @@
+import { createDisclosure } from '../policy/disclosure.js';
 import { createConnections, type ConnectionRecord } from '../management/connections.js';
 import { createReferences } from '../management/references.js';
 
@@ -61,8 +62,10 @@ export function createManagedRuntime(
   const draining = new Set<Promise<void>>();
   let closed = false;
   const connections = createConnections(runtime, { invalidate, test });
+  const disclosure = createDisclosure(runtime.stores.config, connections);
   const references = createReferences(runtime, connections, invalidate);
   function invalidate(ids: string[]) {
+    disclosure.clear(ids);
     onInvalidate?.(ids);
     for (const id of ids) {
       const old = active.get(id);
@@ -119,8 +122,9 @@ export function createManagedRuntime(
   }
   async function close() {
     closed = true;
+    disclosure.close();
     invalidate([...active.keys()]);
     await Promise.all(draining);
   }
-  return { connections, references, watch, acquire, invalidate, close };
+  return { connections, references, disclosure, watch, acquire, invalidate, close };
 }

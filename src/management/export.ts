@@ -29,7 +29,7 @@ export function previewRestore(manager: Connections, data: string) {
     return { id, name };
   });
   const connections = bundle.connections.map((row: ConnectionDraft) =>
-    manager.sanitized({ ...row, enabled: false }, groups)
+    manager.sanitized({ ...row, enabled: false, allowReveal: false }, groups)
   );
   return { groups, connections };
 }

@@ -52,7 +52,7 @@ export function policyPages(
   home: () => Page
 ) {
   const { stores } = runtime;
-  const { connections } = service;
+
   const load = (id: string) => loadProfile(stores.config, id);
   const catalog = () => [
     ...builtins,
@@ -74,49 +74,18 @@ export function policyPages(
   }
   function editor(profile: PermissionProfile): Page {
     const fixed = builtins.some((p) => p.id === profile.id);
-    const { name, id, rules, objects } = profile;
-    const affected = connections.list().filter((row) => row.policyId === id);
-    const revision = connections.revision();
+    const { name, rules, objects } = profile;
     const items: Control[] = [];
     if (!fixed) {
       items.push(
-        apply(
-          'Save profile',
-          'policy',
-          [
-            ...summary(profile),
-            'Affected connections · ' + affected.length,
-            ...affected.map((row) => row.name + ' · ' + row.id + ' · revision ' + row.revision),
-          ],
-          () => {
-            checkText(name);
-            if (!validProfile(profile)) throw Error('Invalid permission profile');
-            const normalized = (value: string) => value.normalize('NFKC').toLowerCase().trim();
-            const ids = affected.map((row) => row.id);
-            stores.transaction(() => {
-              // The page can refresh while a draft still carries older rules.
-              const profiles = catalog();
-              const stored = profiles.find((p) => p.id === id);
-              if (
-                connections.revision() !== revision ||
-                (stored?.revision ?? 0) !== profile.revision
-              )
-                throw new RequestError('stale');
-              if (profiles.some((p) => p.id !== id && normalized(p.name) === normalized(name)))
-                throw Error('Review profile again');
-              const next = revision + 1;
-              stores.config.set('policy:' + id, { ...profile, revision: next });
-              for (const row of affected) {
-                stores.config.set('connection:' + row.id, { ...row, revision: next });
-                for (const [key] of stores.cache.entries('connection:' + row.id + ':'))
-                  stores.cache.delete(key);
-              }
-              stores.config.set('revision', next);
-            });
-            service.invalidate(ids);
-            return index();
-          }
-        ),
+        profileSave(service, runtime, {
+          kind: 'policy',
+          profile,
+          catalog,
+          valid: validProfile,
+          summary: summary(profile),
+          index,
+        }),
         field('Name', name, (value) => editor({ ...profile, name: value.trim() }))
       );
     }
@@ -188,4 +157,60 @@ export function policyPages(
     review: (id: string) =>
       id === 'legacy' ? ['Choose a profile before enabling.'] : summary(load(id)),
   };
+}
+
+/** Both types of shared profile must invalidate exactly the connections in the review. */
+export function profileSave<T extends { id: string; name: string; revision: number }>(
+  service: ReturnType<typeof createDiagnostics>,
+  runtime: Runtime,
+  options: {
+    kind: 'policy' | 'redaction';
+    profile: T;
+    catalog: () => readonly T[];
+    valid: (p: T) => boolean;
+    summary: string[];
+    index: () => Page;
+  }
+) {
+  const { connections } = service;
+  const { stores } = runtime;
+  const { kind, profile, catalog, valid, summary, index } = options;
+  const { name, id } = profile;
+  const affected = connections
+    .list()
+    .filter((row) => (kind === 'policy' ? row.policyId : row.redactionId) === id);
+  const revision = connections.revision();
+  return apply(
+    'Save profile',
+    'policy',
+    [
+      ...summary,
+      'Affected connections · ' + affected.length,
+      ...affected.map((row) => row.name + ' · ' + row.id + ' · revision ' + row.revision),
+    ],
+    () => {
+      checkText(name);
+      if (!valid(profile)) throw Error('Invalid profile');
+      const normalized = (value: string) => value.normalize('NFKC').toLowerCase().trim();
+      stores.transaction(() => {
+        // Navigation can capture a newer global revision while the draft still has old rules.
+        const profiles = catalog();
+        const stored = profiles.find((p) => p.id === id);
+        if (connections.revision() !== revision || (stored?.revision ?? 0) !== profile.revision)
+          throw new RequestError('stale');
+        if (profiles.some((p) => p.id !== id && normalized(p.name) === normalized(name)))
+          throw Error('Review profile again');
+        const next = revision + 1;
+        stores.config.set(kind + ':' + id, { ...profile, revision: next });
+        for (const row of affected) {
+          stores.config.set('connection:' + row.id, { ...row, revision: next });
+          for (const [key] of stores.cache.entries('connection:' + row.id + ':'))
+            stores.cache.delete(key);
+        }
+        stores.config.set('revision', next);
+      });
+      service.invalidate(affected.map((row) => row.id));
+      return index();
+    }
+  );
 }

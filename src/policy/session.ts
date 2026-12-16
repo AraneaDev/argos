@@ -25,6 +25,7 @@ interface Plan {
   ) => unknown;
 }
 export interface Controller {
+  clearReveals?(): void;
   read(operation: string, input: unknown, signal: AbortSignal): unknown;
   prepare(operation: string, input: unknown): Plan;
 }
@@ -46,6 +47,11 @@ interface State {
 const defaults: Settings = { mode: 'standard', idleMs: 300000 };
 const policyKey = 'security:management';
 const saltKey = 'security:vault-salt';
+
+/** A Standard-mode reveal needs an independent vault challenge. */
+export function hasRevealChallenge(config: Runtime['stores']['config']) {
+  return !!(config.get<{ verifier?: Verifier }>(policyKey)?.verifier || config.get(saltKey));
+}
 
 function exact(input: unknown, ...keys: string[]): asserts input is Record<string, unknown> {
   if (
@@ -279,7 +285,10 @@ export function createManagement(
           throw error;
         }
       } else if (action === 'vault-unlock') vault.unlock(key!);
-      else if (action === 'vault-lock') vault.lock();
+      else if (action === 'vault-lock') {
+        vault.lock();
+        for (const other of states.values()) other.controller?.clearReveals?.();
+      }
       const values = Object.fromEntries((plan.fields ?? []).map((field) => [field, input[field]]));
       const result = await plan.run(
         AbortSignal.any([session.signal, state.lifetime.signal]),

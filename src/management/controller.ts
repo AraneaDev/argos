@@ -3,6 +3,7 @@ import type { Runtime } from '../migration/recovery.js';
 import type { Controller } from '../policy/session.js';
 import { RequestError } from '../service/protocol.js';
 import { adapters, connectionForm, type ConnectionIntent } from '../ui/connections.js';
+import { redactionPages } from '../ui/redaction.js';
 import { policyPages } from '../ui/policies.js';
 import { quickControls } from '../ui/diagnostics.js';
 import { launchTarget, ordinaryDraft, quickActions, type Menu } from '../ui/menu.js';
@@ -30,10 +31,13 @@ export function managementController(
   encrypted = false
 ): Controller {
   const { connections, references } = service;
+  service.disclosure.attach(lifetime);
+  const redactions = redactionPages(runtime, service, home);
   const policies = policyPages(runtime, service, home);
   const form = connectionForm(connections, () => ({
     ...references.catalog(),
     policies: policies.options(),
+    redactions: redactions.options(),
   }));
   const files = filePages(runtime, connections, home, encrypted);
   const credentials = credentialPages(references, home);
@@ -110,6 +114,7 @@ export function managementController(
         link('Groups', groups),
         link('Credentials and SSH', credentials.index),
         link('Permission profiles', policies.index),
+        link('Redaction profiles', redactions.index),
         uri(),
         ...files.actions(),
       ],
@@ -150,7 +155,12 @@ export function managementController(
             row.name,
             'Revision ' + row.revision,
             ...describe({ id, policy: row.policyId, settings: row.config, limits: row.extension }),
-            ...(kind === 'enable' ? policies.review(row.policyId) : []),
+            ...(kind === 'enable'
+              ? [
+                  ...policies.review(row.policyId),
+                  ...redactions.review(row.redactionId, row.allowReveal),
+                ]
+              : []),
             ...(kind === 'enable'
               ? ['All clients can access this connection under its policy.']
               : []),
@@ -171,6 +181,9 @@ export function managementController(
         ...items,
         back(home),
         ...(status.checks ?? []).map((c) => link(c.stage + ' · ' + c.status, () => details(id))),
+        ...redactions
+          .review(row.redactionId, row.allowReveal)
+          .map((line) => link(line, () => details(id))),
         ...policies.review(row.policyId).map((line) => link(line, () => details(id))),
         ...describe({
           policy: row.policyId,
@@ -200,6 +213,8 @@ export function managementController(
             groupId: 'group',
             sshProfileId: 'SSH profile',
             policyId: 'Permission profile',
+            redactionId: 'Redaction profile',
+            allowReveal: 'Allow temporary reveal',
           } as Record<string, string>
         )[key] ?? label;
       const set = (value: string) => edit({ type: 'set', field: key, value });
@@ -257,6 +272,10 @@ export function managementController(
               ),
             ...slots.map((slot) => slot + ' credential · ' + named(draft.credentials[slot]?.id)),
             ...describe(draft.credentials),
+            ...redactions.review(
+              draft.fields.find((f) => f.key === 'redactionId')!.value,
+              draft.fields.find((f) => f.key === 'allowReveal')!.value === 'true'
+            ),
             ...policies.review(draft.fields.find((f) => f.key === 'policyId')!.value),
             ...(draft.fields.some((f) => f.key === 'enabled' && f.value === 'true')
               ? ['All clients can access this connection under its policy.']
@@ -346,6 +365,7 @@ export function managementController(
       return editor();
     }
     if (id) return details(id, kind);
+    if (kind === 'redaction') return redactions.index();
     if (kind === 'policies') return policies.index();
     if (kind === 'credentials') return credentials.index();
     if (kind === 'groups') return groups();
@@ -355,6 +375,7 @@ export function managementController(
     return home();
   }
   return {
+    clearReveals: service.disclosure.clear,
     async read(operation, input, signal) {
       signal.throwIfAborted();
       if (operation === 'menu') {
@@ -371,6 +392,8 @@ export function managementController(
       return display(page);
     },
     prepare(operation, input) {
+      if (operation === 'reveal' && typeof input === 'string')
+        return service.disclosure.prepareReveal(input);
       if (operation !== 'apply') throw Error('Invalid operation');
       const { action } = lookup(input, true);
       const snapshot = current;

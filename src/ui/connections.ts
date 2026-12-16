@@ -40,6 +40,7 @@ interface Option {
 }
 interface Catalog {
   policies?: Option[];
+  redactions?: Option[];
   profiles?: Option[];
   credentials?: (Option & { ref: SecretRef })[];
 }
@@ -64,6 +65,8 @@ export function connectionForm(manager: Connections, catalog: () => Catalog = ()
           name: row.name,
           enabled: String(row.enabled),
           policyId: row.policyId,
+          redactionId: row.redactionId ?? 'secrets',
+          allowReveal: String(row.allowReveal === true),
           groupId: row.groupId ?? '',
           sshProfileId: row.sshProfileId ?? '',
         }
@@ -75,6 +78,8 @@ export function connectionForm(manager: Connections, catalog: () => Catalog = ()
       ...adapterFields(fields.type),
       ...commonFields,
       ...sshFields,
+      'redactionId',
+      'allowReveal',
       ...ruleFields,
       ...limitFields,
       ...securityFields,
@@ -84,6 +89,11 @@ export function connectionForm(manager: Connections, catalog: () => Catalog = ()
     const groups = manager.groups();
     const choices = catalog();
     const options: Record<string, Option[]> = {
+      redactionId: choices.redactions ?? [],
+      allowReveal: [
+        { id: 'false', name: 'false' },
+        { id: 'true', name: 'true' },
+      ],
       policyId: [{ id: 'read-only', name: 'Read-only' }, ...(choices.policies ?? [])],
       groupId: [{ id: '', name: 'Ungrouped' }, ...groups],
       sshProfileId: [{ id: '', name: 'None' }, ...(choices.profiles ?? [])],
@@ -141,13 +151,16 @@ export function connectionForm(manager: Connections, catalog: () => Catalog = ()
   }
   function prepareSave() {
     if (!row) throw Error('Select a connection');
-    const { name, enabled, groupId, policyId, sshProfileId, ...config } = fields;
+    const { name, enabled, groupId, policyId, redactionId, allowReveal, sshProfileId, ...config } =
+      fields;
     const draft = {
       ...row,
       name,
       enabled: enabled === 'true',
       groupId: groupId || undefined,
       policyId,
+      redactionId,
+      allowReveal: allowReveal === 'true',
       sshProfileId: sshProfileId || undefined,
       ...parseFields(config, row.credentials),
     };

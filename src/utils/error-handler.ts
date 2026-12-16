@@ -179,3 +179,20 @@ export function sanitizeMessage(message: string): string {
  * Export all error types for easy importing
  * (Classes are already exported inline above)
  */
+
+/** Driver messages, details and stacks may contain complete rows. Only classify known codes. */
+export function publicDriverError(error: unknown): string {
+  const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
+  switch (code) {
+    case 'ETIMEDOUT':
+    case 'ETIMEOUT':
+    case '57014':
+      return 'Database operation interrupted or timed out';
+    case 'SQLITE_CONSTRAINT':
+    case '23505':
+    case 'ER_DUP_ENTRY':
+      return 'Database constraint violation';
+    default:
+      return 'Database operation failed';
+  }
+}

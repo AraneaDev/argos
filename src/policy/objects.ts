@@ -45,8 +45,8 @@ export function hasRestrictions(rules: ObjectRules) {
   return levels.some((level) => rules[level].allow.length || rules[level].exclude.length);
 }
 
-// Backtrack only to the last star. Avoid building regular expressions from user patterns.
-function glob(pattern: string, name: string) {
+/** Backtrack only to the last star. Avoid building regular expressions from user patterns. */
+export function glob(pattern: string, name: string) {
   let i = 0,
     j = 0,
     star = -1,
