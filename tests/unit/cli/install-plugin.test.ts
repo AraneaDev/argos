@@ -1,4 +1,13 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { openStores } from '../../../src/storage/stores.js';
+import {
+  symlinkSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { installPlugin, parseInstallArgs } from '../../../src/cli/install-plugin.js';
@@ -79,9 +88,11 @@ test('fresh install and upgrade replace the private copy and never touch the pac
   });
 });
 test('refresh never uninstalls an unrelated project or scope', async () => {
+  const { outDir } = await installPlugin(fixture());
+  const folder = join(outDir, 'plugins', 'argos');
   const list = async () => [
-    { id: 'argos@argos', scope: 'user' },
-    { id: 'argos@argos', scope: 'local', projectPath: root },
+    { id: 'argos@argos', scope: 'user', readFromFolder: folder },
+    { id: 'argos@argos', scope: 'local', projectPath: root, installPath: folder },
   ];
   const result = await installPlugin({ ...fixture('local'), list });
   expect(result.commands.flat()).not.toContain('uninstall');
@@ -124,4 +135,73 @@ test('a shared marketplace cannot be redirected to a different home behind anoth
   expect(
     JSON.parse(readFileSync(join(readFromFolder, 'hooks', 'argos.env.json'), 'utf8')).home
   ).toBe(opts.managedHome);
+});
+test.each(['missing directory', 'missing environment'])(
+  'refuses another scope with %s before touching the marketplace',
+  async (kind) => {
+    const opts = fixture();
+    const list = async () => [
+      {
+        id: 'argos@argos',
+        scope: 'project',
+        projectPath: root,
+        ...(kind === 'missing environment' ? { installPath: join(root, 'plugin') } : {}),
+      },
+    ];
+    const run = jest.fn(async () => 0);
+    await expect(installPlugin({ ...opts, list, run })).rejects.toThrow(/registration/);
+    expect(run).not.toHaveBeenCalled();
+    expect(existsSync(opts.marketplace)).toBe(false);
+  }
+);
+test.each(['inside', 'alias', 'ancestor'])(
+  'rejects overlapping home before staging (%s)',
+  async (kind) => {
+    const opts = fixture();
+    const alias = join(root, 'alias');
+    symlinkSync(root, alias, 'junction');
+    const managedHome =
+      kind === 'ancestor'
+        ? root
+        : join(kind === 'alias' ? alias : root, 'private', 'plugins', 'argos', 'data');
+    const run = jest.fn(async () => 0);
+    await expect(installPlugin({ ...opts, managedHome, run })).rejects.toThrow(/overlap/);
+    expect(run).not.toHaveBeenCalled();
+    expect(existsSync(opts.marketplace)).toBe(false);
+  }
+);
+test.each(['selected', 'other'])(
+  'reinstall preserves a nested %s home even when it is absent from the registration',
+  async (kind) => {
+    const opts = fixture();
+    await installPlugin(opts);
+    const nested = join(opts.marketplace, 'plugins', 'argos', 'hooks', 'previous', 'data');
+    const stores = await openStores(nested);
+    stores.config.set('marker', 'preserved');
+    stores.close();
+    const run = jest.fn(async () => 0);
+    await expect(
+      installPlugin({ ...opts, managedHome: kind === 'selected' ? nested : opts.managedHome, run })
+    ).rejects.toThrow(/overlap|store/);
+    expect(run).not.toHaveBeenCalled();
+    const reopened = await openStores(nested);
+    try {
+      expect(reopened.config.get('marker')).toBe('preserved');
+    } finally {
+      reopened.close();
+    }
+  }
+);
+test('a home reached through a link in the old plugin must remain reachable', async () => {
+  const opts = fixture();
+  await installPlugin(opts);
+  const alias = join(opts.marketplace, 'plugins', 'argos', 'linked');
+  const external = join(root, 'external');
+  mkdirSync(external);
+  symlinkSync(external, alias, 'junction');
+  const managedHome = join(alias, 'data');
+  const stores = await openStores(managedHome);
+  stores.close();
+  await expect(installPlugin({ ...opts, managedHome })).rejects.toThrow(/overlap/);
+  expect(existsSync(join(managedHome, 'argos.db'))).toBe(true);
 });

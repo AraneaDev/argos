@@ -7,6 +7,14 @@ import { reduce } from '../../../src/ui/reduce.js';
 import { runTerminal, terminalKey } from '../../../src/terminal/run.js';
 import scenario from '../../fixtures/managed-navigation.json' with { type: 'json' };
 
+// PassThrough.read() can return a single write or several coalesced writes.
+function transcript(output: PassThrough) {
+  const chunks: Buffer[] = [];
+  let chunk: Buffer | null;
+  while ((chunk = output.read()) !== null) chunks.push(chunk);
+  return Buffer.concat(chunks).toString('utf8');
+}
+
 test('terminal navigation captures commands without executing them', () => {
   let start = initialView(48, 9);
   for (const screen of scenario.screens)
@@ -53,7 +61,7 @@ test('SIGINT during polling restores the terminal and detaches input', async () 
   expect(input.setRawMode.mock.calls).toEqual([[true], [false]]);
   expect(input.listenerCount('data')).toBe(0);
   expect(output.listenerCount('resize')).toBe(0);
-  const frames = output.read().toString();
+  const frames = transcript(output);
   expect(frames).not.toContain('abcq');
   expect(frames).toContain('\x1b[?1049l');
   expect(client.request.mock.calls).toEqual([
@@ -99,7 +107,7 @@ test('renders only projected fields, ignores pasted shortcuts, and exits on raw 
   await new Promise((resolve) => setImmediate(resolve));
   input.write('\x1bq\x1b[200~q3i\x1b[201~\x1b[B\r\x03');
   await running;
-  const text = output.read().toString();
+  const text = transcript(output);
   expect(text).toContain('Demo\\u001b[2J');
   expect(text).not.toContain('canary');
   expect(text).toContain('Revision 8');
@@ -119,7 +127,7 @@ test('a failed refresh restores the screen and drops the underlying error', asyn
     runTerminal({ serviceId: 'x', request, close: jest.fn() }, { input, output })
   ).rejects.toThrow('Local service disconnected');
   expect(input.setRawMode.mock.calls).toEqual([[true], [false]]);
-  const frames = output.read().toString();
+  const frames = transcript(output);
   expect(frames).toContain('\x1b[?1049l');
   expect(frames).not.toContain('canary');
 });

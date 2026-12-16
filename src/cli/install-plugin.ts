@@ -4,13 +4,15 @@ import {
   existsSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
+  readdirSync,
   lstatSync,
   renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { ensurePrivateHome } from '../service/endpoint.js';
@@ -49,6 +51,53 @@ async function installed(): Promise<Installed[]> {
   return JSON.parse(stdout);
 }
 
+class InstallationConflict extends Error {}
+
+// Resolve aliases even when the final directory does not exist yet.
+function destination(path: string) {
+  let existing = resolve(path);
+  const missing: string[] = [];
+  while (!lstatSync(existing, { throwIfNoEntry: false })) {
+    if (dirname(existing) === existing) throw Error('Invalid path');
+    missing.unshift(basename(existing));
+    existing = dirname(existing);
+  }
+  return join(realpathSync(existing), ...missing);
+}
+
+function contains(parent: string, path: string) {
+  const suffix = relative(parent, path);
+  return suffix !== '..' && !suffix.startsWith('..' + sep) && !isAbsolute(suffix);
+}
+
+function checkLayout(outDir: string, managedHome: string) {
+  // A link in the old tree can be the only route to a home outside it.
+  const overlaps = (root: string, home: string) => contains(root, home) || contains(home, root);
+  if (overlaps(outDir, managedHome) || overlaps(destination(outDir), destination(managedHome)))
+    throw new InstallationConflict(
+      'The managed home and plugin marketplace overlap. Choose separate directories before installing.'
+    );
+}
+
+// The selected home may have changed since a previous install. Protect even
+// partial or locked stores, without following links out of the plugin tree.
+function checkReplaceable(path: string) {
+  const stat = lstatSync(path, { throwIfNoEntry: false });
+  if (!stat) return;
+  if (!stat.isDirectory()) throw new InstallationConflict('Expected a plugin directory.');
+  for (const entry of readdirSync(path, { withFileTypes: true })) {
+    if (
+      /^(?:(?:argos|activity|cache)\.db(?:-|$)|service\.(?:lock|sock|pipe)|storage\.kdf|\.argos-)/i.test(
+        entry.name
+      )
+    )
+      throw new InstallationConflict(
+        'A managed store was found in the plugin directory. Back it up and move it outside the marketplace before installing.'
+      );
+    if (entry.isDirectory()) checkReplaceable(join(path, entry.name));
+  }
+}
+
 /** Stage from shipped sources only. A stale copy must not leave old hooks in the new installation. */
 function stage(opts: InstallOptions, outDir: string) {
   const root = ensurePrivateHome(outDir);
@@ -85,33 +134,44 @@ function stage(opts: InstallOptions, outDir: string) {
       })
     );
     const current = join(plugins, 'argos');
-    const prior = join(temp, 'prior');
-    if (existsSync(current)) renameSync(current, prior);
+    // Keep the old tree outside unconditional staging cleanup. A failed
+    // restore must never recursively delete it.
+    const prior = temp + '.previous';
+    const replacing = existsSync(current);
+    if (replacing) renameSync(current, prior);
     try {
+      if (replacing) checkReplaceable(prior);
       renameSync(dest, current);
     } catch (error) {
-      if (existsSync(prior)) renameSync(prior, current);
+      if (replacing) renameSync(prior, current);
       throw error;
     }
     renameSync(join(temp, 'marketplace.json'), join(metadata, 'marketplace.json'));
+    if (replacing) rmSync(prior, { force: true, recursive: true });
   } finally {
     rmSync(temp, { force: true, recursive: true });
   }
 }
 
-class SharedMarketplace extends Error {}
-
 // Claude shares a marketplace's source across installations of the same ID.
 function checkOtherRegistration(registration: Installed, home: string) {
   const folder = registration.readFromFolder ?? registration.installPath;
-  if (!folder) return;
-  const path = join(folder, 'hooks', 'argos.env.json');
-  const stat = lstatSync(path, { throwIfNoEntry: false });
-  if (!stat) return;
-  if (!stat.isFile() || stat.size > 65536) throw Error('Invalid plugin metadata');
-  const env = JSON.parse(readFileSync(path, 'utf8'));
+  let env;
+  try {
+    if (!folder || !isAbsolute(folder)) throw Error('Missing registration path');
+    const path = join(folder, 'hooks', 'argos.env.json');
+    const stat = lstatSync(path);
+    if (!stat.isFile() || stat.size > 65536) throw Error('Invalid plugin metadata');
+    env = JSON.parse(readFileSync(path, 'utf8'));
+    if (typeof env?.home !== 'string' || !isAbsolute(env.home)) throw Error('Missing managed home');
+  } catch (error) {
+    throw new InstallationConflict(
+      'Cannot verify another Argos registration. Repair or remove the conflicting registration in that scope first.',
+      { cause: error }
+    );
+  }
   if (env.home !== home || env.config !== undefined)
-    throw new SharedMarketplace(
+    throw new InstallationConflict(
       'Another project or scope uses this marketplace. Select the same managed home or remove the conflicting Argos registration in that scope first.'
     );
 }
@@ -126,6 +186,7 @@ export async function installPlugin(opts: InstallOptions) {
     ['claude', 'plugin', 'uninstall', 'argos@argos', '--scope', scope, '--keep-data'],
     ['claude', 'plugin', 'install', 'argos@argos', '--scope', scope, '--yes'],
   ];
+  checkLayout(outDir, managedHome);
   if (!opts.execute) return { commands, outDir };
   if (!existsSync(join(repoRoot, 'plugin', '.claude-plugin', 'plugin.json')))
     throw Error('Missing plugin files. Reinstall Argos.');
@@ -142,13 +203,14 @@ export async function installPlugin(opts: InstallOptions) {
       else checkOtherRegistration(registration, managedHome);
     }
     if (!refresh) commands.splice(1, 1);
+    checkReplaceable(join(outDir, 'plugins', 'argos'));
     stage(opts, outDir);
     for (const command of commands) {
       if ((await (opts.run ?? defaultRun)(command)) !== 0) throw Error('Claude command failed');
     }
     return { commands, outDir };
   } catch (error) {
-    if (error instanceof SharedMarketplace) throw error;
+    if (error instanceof InstallationConflict) throw error;
     throw Error(
       'Plugin installation failed. Check Claude Code and private directory permissions. Re-run argos install-plugin with the same scope, home and --execute to recover.',
       { cause: error }
@@ -181,7 +243,7 @@ export function parseInstallArgs(args: string[]) {
   return { scope: scope as Scope, execute, managedHome: managedHome ?? defaultHome() };
 }
 
-/** Preview without invoking Claude or touching the filesystem. */
+/** Preview without invoking Claude or creating state. */
 export async function runInstallPlugin(args: string[]) {
   try {
     const opts = parseInstallArgs(args);
