@@ -14,7 +14,7 @@ import { cells } from '../lib/text'
 import type { Row, Segment } from '../lib/types'
 import { managedHandlers, type Handlers } from './actions'
 import { screenRows, screens } from '../shared/model'
-import { reduce } from '../shared/reduce'
+import { reduce, screenCommand } from '../shared/reduce'
 import type { Port } from './port'
 import { fieldKey, mod, seedOf } from './state'
 
@@ -307,7 +307,11 @@ export async function drawManaged(io: Port, ui: Elements[RenderSurface], surface
   const badge = rows[0]?.segments[1]?.press
   if (badge) badge.id = 'pending'
   // Claude reserves arrows, Escape and Enter for host navigation.
+  const commands = [
+    ['p', 'p', 'p Pin '], ['[', '[', '[ Prev '], [']', ']', '] Next '], ['r', 'r', 'r Run '],
+  ] as const
   const bindings = [
+    ...commands.filter(([key]) => screenCommand(view, key)),
     ['left', 'h', 'h← '], ['right', 'l', 'l→ '], ['up', 'k', 'k↑ '], ['down', 'j', 'j↓ '],
     ['escape', 'b', 'b Back '], ['enter', 'd', 'd Details '], ['a', 'a', 'a Approvals'],
   ] as const

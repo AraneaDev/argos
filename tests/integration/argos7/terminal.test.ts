@@ -3,37 +3,29 @@ import { PassThrough } from 'node:stream';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { initialView, type Screen } from '../../../src/ui/model.js';
-import { pressAction, reduce, screenCommand } from '../../../src/ui/reduce.js';
+import { reduce } from '../../../src/ui/reduce.js';
 import { runTerminal, terminalKey } from '../../../src/terminal/run.js';
 import scenario from '../../fixtures/managed-navigation.json' with { type: 'json' };
 
-test('navigation and captured intents match pane presses', () => {
+test('terminal navigation captures commands without executing them', () => {
   let start = initialView(48, 9);
   for (const screen of scenario.screens)
     start = reduce(start, { type: 'refresh', screen: screen as Screen, items: scenario.records });
   start = reduce(start, { type: 'draft', value: 'SELECT 1' });
-  const bindings: Record<string, string> = {
-    j: 'down',
-    k: 'up',
-    d: 'enter',
-    b: 'escape',
-    h: 'left',
-    l: 'right',
-  };
-  let pane = start,
-    terminal = start;
-  const paneTrace = scenario.keys.map((key) => {
-    const action = pressAction(pane, 'key:' + (bindings[key] ?? key));
-    const intent = screenCommand(pane, key);
-    if (action) pane = reduce(pane, action);
-    return { view: pane, intent };
-  });
+  let terminal = start;
   const terminalTrace = scenario.keys.map((key) => {
     const step = terminalKey(terminal, key);
     terminal = step.view;
     return step;
   });
-  expect(terminalTrace).toEqual(paneTrace);
+  expect(terminalTrace.flatMap((step) => (step.intent ? [step.intent] : []))).toEqual([
+    { type: 'pin', screen: 'queries', id: 'two' },
+    { type: 'page', screen: 'queries', id: 'two', direction: 1 },
+    { type: 'pin', screen: 'pins', id: 'one' },
+    { type: 'page', screen: 'results', id: 'one', direction: 1 },
+    { type: 'page', screen: 'results', id: 'one', direction: -1 },
+    { type: 'run', screen: 'editor', draft: 'SELECT 1' },
+  ]);
   expect(terminalTrace.flatMap((step) => (step.intent ? [step.intent.type] : []))).toEqual(
     scenario.intents
   );

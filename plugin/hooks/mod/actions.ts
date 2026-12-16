@@ -5,7 +5,7 @@
  * teardown under it) must.
  */
 import type { ViewState } from '../shared/model'
-import { pressAction as sharedPress, reduce } from '../shared/reduce'
+import { pressAction as sharedPress, reduce, screenCommand, unavailable } from '../shared/reduce'
 import type { RenderSurface } from 'claude-code'
 
 import type { PaneTab, View } from '../../types'
@@ -372,7 +372,13 @@ export function handlersOf(io: Port): Handlers {
 export function managedHandlers(io: Port, drawn: ViewState): Handlers {
   return {
     press(id) {
-      const action = sharedPress(drawn, id === 'pending' ? 'tab:approvals' : id.replace(/^hotkey:/, 'key:'))
+      const target = id === 'pending' ? 'tab:approvals' : id.replace(/^hotkey:/, 'key:')
+      const command = target.startsWith('key:') ? screenCommand(drawn, target.slice(4)) : null
+      if (command) {
+        void Promise.resolve(io.ui.toast(unavailable(command))).catch(() => undefined)
+        return
+      }
+      const action = sharedPress(drawn, target)
       if (!action) return
       void io.state.managed.update(current => {
         if (current.screen !== drawn.screen) return current

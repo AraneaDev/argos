@@ -136,7 +136,7 @@ export type ScreenCommand =
 /** Capture the target at dispatch so later navigation cannot retarget an operation. */
 export function screenCommand(v: ViewState, key: string): ScreenCommand | null {
   const { screen, selectedId: id } = v;
-  if (screen === 'editor' && key === 'ctrl+enter' && v.draft.trim())
+  if (screen === 'editor' && (key === 'ctrl+enter' || key === 'r') && v.draft.trim())
     return { type: 'run', screen, draft: v.draft };
   if (id === null) return null;
   if ((screen === 'results' || screen === 'queries') && (key === '[' || key === ']'))
@@ -144,4 +144,16 @@ export function screenCommand(v: ViewState, key: string): ScreenCommand | null {
   if ((screen === 'queries' || screen === 'pins') && key === 'p')
     return { type: 'pin', screen, id };
   return null;
+}
+
+/** Managed previews cannot execute commands. Keep record identifiers and SQL out of notifications. */
+export function unavailable(command: ScreenCommand): string {
+  switch (command.type) {
+    case 'run':
+      return 'Query execution unavailable';
+    case 'pin':
+      return 'Pin changes unavailable';
+    case 'page':
+      return command.direction === 1 ? 'Next page unavailable' : 'Previous page unavailable';
+  }
 }

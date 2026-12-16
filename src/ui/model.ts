@@ -223,6 +223,12 @@ export function screenRows(v: ViewState): ScreenRow[] {
     control('↓ ', 'down');
     if (v.focus === 'list') control('Enter Details ', 'enter');
   }
+  if (v.selectedId && (v.screen === 'queries' || v.screen === 'pins')) control('p Pin ', 'p');
+  if (v.selectedId && (v.screen === 'queries' || v.screen === 'results')) {
+    control('[ Prev ', '[');
+    control('] Next ', ']');
+  }
+  if (v.screen === 'editor' && v.draft.trim()) control('r Run ', 'r');
   control('A Approvals', 'a');
   add('keys', ...controls);
   return rows.slice(0, height);

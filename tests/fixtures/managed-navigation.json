@@ -1,8 +1,14 @@
 {
   "screens": ["connections", "schema", "queries", "pins", "results"],
   "records": [
-    { "id": "one", "name": "Demo" },
-    { "id": "two", "name": "Extra" }
+    {
+      "id": "one",
+      "name": "Demo"
+    },
+    {
+      "id": "two",
+      "name": "Extra"
+    }
   ],
   "keys": [
     "j",
@@ -25,9 +31,10 @@
     "]",
     "[",
     "3",
+    "r",
     "a",
     "b",
     "4"
   ],
-  "intents": ["pin", "page", "pin", "page", "page"]
+  "intents": ["pin", "page", "pin", "page", "page", "run"]
 }

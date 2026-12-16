@@ -3,7 +3,7 @@ import { PassThrough } from 'node:stream';
 import type { LocalClient } from '../service/protocol.js';
 import { request, type Operations } from '../service/router.js';
 import { initialView, type ViewState } from '../ui/model.js';
-import { keyAction, reduce, screenCommand } from '../ui/reduce.js';
+import { keyAction, reduce, screenCommand, unavailable } from '../ui/reduce.js';
 import { enterTerminal, leaveTerminal, render } from './render.js';
 
 const aliases = new Map(
@@ -13,7 +13,12 @@ const aliases = new Map(
 export function terminalKey(view: ViewState, key: string) {
   const normalized = aliases.get(key) ?? key;
   const action = keyAction(view, normalized);
-  return { view: action ? reduce(view, action) : view, intent: screenCommand(view, normalized) };
+  const intent = screenCommand(view, normalized);
+  return {
+    view: action ? reduce(view, action) : view,
+    intent,
+    notice: intent ? unavailable(intent) : '',
+  };
 }
 
 // Field controllers own ordinary text while focused. Escape returns to navigation.
@@ -103,7 +108,7 @@ export async function runTerminal(
       if (!field) {
         const step = terminalKey(view, name);
         view = step.view;
-        if (step.intent) notice = 'Action unavailable';
+        notice = step.notice;
       }
     }
     paint();
