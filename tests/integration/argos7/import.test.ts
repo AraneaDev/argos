@@ -245,3 +245,12 @@ test('missing key path blocks publication without exposing ambiguous content', a
   await expect(importer.commitImport(p, p.confirmationIds)).rejects.toThrow('conflicts');
   expect(importer.isMapped(path)).toBe(false);
 });
+test('unsafe legacy SSH listeners block import with a loopback explanation', async () => {
+  writeFileSync(
+    path,
+    source.replace('ssh_host=bastion', 'ssh_host=bastion\nssh_local_host=0.0.0.0')
+  );
+  const p = await importer.previewImport(path);
+  expect(p.conflicts.join(' ')).toMatch(/loopback/);
+  await expect(importer.commitImport(p, p.confirmationIds)).rejects.toThrow('conflicts');
+});

@@ -70,6 +70,55 @@ describe('ConnectionManager', () => {
     await connectionManager.closeAllConnections();
   });
 
+  describe('managed SSH', () => {
+    function manager(config: DatabaseConfig, signal = new AbortController().signal) {
+      connectionManager = new ConnectionManager(mockSSHTunnelManager, undefined, undefined, {
+        signal,
+        id: 'db',
+        maxBatchSize: 1,
+        resolve: async () => config,
+      });
+      return connectionManager;
+    }
+    test('revocation while closing a stale tunnel prevents its replacement', async () => {
+      const controller = new AbortController();
+      const config = TestConfigFixtures.configWithSSH;
+      const cm = manager(config, controller.signal);
+      mockSSHTunnelManager.hasTunnel.mockReturnValue(true);
+      mockSSHTunnelManager.closeTunnel.mockImplementation(async () => controller.abort());
+      await expect(cm.createConnection('db', config)).rejects.toThrow('revision changed');
+      expect(mockSSHTunnelManager.createTunnel).not.toHaveBeenCalled();
+    });
+    test('rejects unsafe resolved settings before creating the tunnel', async () => {
+      const config = { ...TestConfigFixtures.configWithSSH, ssh_local_host: '0.0.0.0' };
+      const cm = manager(config);
+      jest
+        .spyOn(cm as any, 'createAdapter')
+        .mockReturnValue(MockDatabaseFactory.createPostgresAdapter(config));
+      await expect(cm.createConnection('db', config)).rejects.toThrow(/loopback/);
+      expect(mockSSHTunnelManager.createTunnel).not.toHaveBeenCalled();
+    });
+    test('drains the pool once before waiting for SSH sockets during overlapping shutdown', async () => {
+      const config = { ...TestConfigFixtures.configWithSSH, ssh_local_host: 'localhost' };
+      const cm = manager(config);
+      const adapter = MockDatabaseFactory.createPostgresAdapter(config);
+      const events: string[] = [];
+      Object.assign(adapter, {
+        destroyPool: async () => {
+          events.push('pool');
+        },
+      });
+      mockSSHTunnelManager.closeTunnel.mockImplementation(async () => {
+        events.push('ssh');
+      });
+      jest.spyOn(cm as any, 'createAdapter').mockReturnValue(adapter);
+      await cm.createConnection('db', config);
+      await Promise.all([cm.closeAllConnections(), cm.closeAllConnections()]);
+      expect(events).toEqual(['pool', 'ssh']);
+      expect(mockSSHTunnelManager.createTunnel.mock.calls[0][1].localHost).toBe('127.0.0.1');
+    });
+  });
+
   describe('Database Registration', () => {
     test('should register database configurations', () => {
       const config = TestConfigFixtures.validPostgresConfig;

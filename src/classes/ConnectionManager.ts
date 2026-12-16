@@ -2,6 +2,7 @@
  * Database Connection Manager
  */
 
+import { managedSshBind } from '../utils/managed-ssh.js';
 import { EventEmitter } from 'events';
 import { createHash } from 'crypto';
 import type {
@@ -211,6 +212,11 @@ export class ConnectionManager extends EventEmitter {
    */
   async createConnection(dbName: string, config: DatabaseConfig): Promise<ConnectionInfo> {
     this.assertCurrent(dbName);
+    const closing = this.closing.get(dbName);
+    if (closing) {
+      await closing;
+      this.assertCurrent(dbName);
+    }
     if (!this.managed) return this.openConnection(dbName, config);
     // Track direct opens and lazy gets alike so retirement can drain either.
     this.opening ??= this.openConnection(dbName, config).finally(() => {
@@ -223,6 +229,8 @@ export class ConnectionManager extends EventEmitter {
     if (this.managed) {
       config = await this.managed.resolve();
       this.assertCurrent(dbName);
+      if (config.ssh_host)
+        config = { ...config, ssh_local_host: managedSshBind(config.ssh_local_host) };
     }
     try {
       this.logger.info(`Creating connection to database '${dbName}'`, {
@@ -269,6 +277,7 @@ export class ConnectionManager extends EventEmitter {
             if (this.sshTunnelManager.hasTunnel(dbName)) {
               this.logger.warning(`Existing tunnel for '${dbName}' is unhealthy, recreating...`);
               await this.sshTunnelManager.closeTunnel(dbName);
+              this.assertCurrent(dbName);
             }
 
             // Create new tunnel only if none exists or previous was unhealthy
@@ -344,8 +353,8 @@ export class ConnectionManager extends EventEmitter {
         this.managed?.diagnostic?.('connected');
         this.logger.info(`Database connection established for '${dbName}'`);
       } catch (error) {
-        if (this.managed?.diagnostic) {
-          this.managed.diagnostic('failed', error);
+        if (this.managed) {
+          this.managed.diagnostic?.('failed', error);
           const pool = adapter as DatabaseAdapter & { destroyPool?: () => Promise<void> };
           await pool.destroyPool?.().catch(() => undefined);
         }
@@ -506,6 +515,11 @@ export class ConnectionManager extends EventEmitter {
   async getConnection(dbName: string): Promise<ConnectionInfo> {
     this.assertCurrent(dbName);
     // Check if connection already exists
+    const closing = this.closing.get(dbName);
+    if (closing) {
+      await closing;
+      this.assertCurrent(dbName);
+    }
     const existing = this.connections.get(dbName);
     if (existing) {
       return existing;
@@ -560,6 +574,18 @@ export class ConnectionManager extends EventEmitter {
    * Close a specific connection
    */
   async closeConnection(dbName: string): Promise<void> {
+    const existing = this.closing.get(dbName);
+    if (existing) return existing;
+    const pending = this.shutdownConnection(dbName).finally(() => {
+      this.closing.delete(dbName);
+    });
+    this.closing.set(dbName, pending);
+    return pending;
+  }
+
+  private readonly closing = new Map<string, Promise<void>>();
+
+  private async shutdownConnection(dbName: string): Promise<void> {
     const connectionInfo = this.connections.get(dbName);
     const adapter = this.adapters.get(dbName);
 
@@ -571,6 +597,15 @@ export class ConnectionManager extends EventEmitter {
         this.logger.error(`Error closing connection for '${dbName}'`, {
           error: (error as Error).message,
         });
+      }
+
+      // Releasing a pooled client leaves its forwarded socket open. Drain the
+      // pool before waiting for the local SSH server to finish closing.
+      try {
+        const pool = adapter as DatabaseAdapter & { destroyPool?: () => Promise<void> };
+        await pool.destroyPool?.();
+      } catch {
+        this.logger.error(`Error destroying connection pool for '${dbName}'`);
       }
 
       // Emit disconnection event
@@ -599,12 +634,6 @@ export class ConnectionManager extends EventEmitter {
     // connection and tunnel before rejecting. Its caller receives the error.
     if (this.opening) await this.opening.catch(() => undefined);
     const dbNames = Array.from(this.connections.keys());
-    // Audit H3: capture the adapters BEFORE closeConnection deletes them from
-    // this.adapters. The previous code iterated this.adapters *after* the close
-    // loop, by which point the map was empty, so destroyPool() was never called
-    // and connection pools (with their TCP connections) were leaked on shutdown.
-    const adaptersToDestroy = Array.from(this.adapters.values());
-
     const PER_CONNECTION_TIMEOUT = 5000;
     const results = await Promise.allSettled(
       dbNames.map((dbName) =>
@@ -630,14 +659,6 @@ export class ConnectionManager extends EventEmitter {
     }
 
     this.logger.info('All database connections closed');
-
-    // Destroy connection pools on shutdown using the captured list.
-    for (const adapter of adaptersToDestroy) {
-      const poolable = adapter as unknown as { destroyPool?: () => Promise<void> };
-      if (typeof poolable.destroyPool === 'function') {
-        await poolable.destroyPool();
-      }
-    }
   }
 
   // ============================================================================

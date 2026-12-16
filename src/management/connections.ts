@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { stagedRef, type ExternalIdentity, type SecretRef } from '../credentials/providers.js';
+import { managedSshBind } from '../utils/managed-ssh.js';
 import type { Runtime } from '../migration/recovery.js';
 import { loadProfile } from '../policy/evaluate.js';
 import type { DatabaseConfig, DatabaseTypeString } from '../types/index.js';
@@ -225,6 +226,7 @@ export function parseFields(
     (fields.ssh_host && !fields.ssh_username)
   )
     throw Error('Check SSH host, login and credential');
+  if (fields.ssh_host) managedSshBind(fields.ssh_local_host || undefined);
   if (!fields.ssh_host && sshFields.some((k) => fields[k])) throw Error('Missing SSH host');
   if (
     fields.authentication === 'azure-cli' &&

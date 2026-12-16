@@ -311,14 +311,14 @@ describe('PortManager', () => {
 
 // Mock ssh2 Client for tunnel creation tests
 class MockSSHClient {
-  private handlers: Record<string, Function[]> = {};
+  private handlers: Record<string, ((...args: unknown[]) => void)[]> = {};
   public connectCalled = false;
   public connectOptions: any = null;
   public endCalled = false;
   public _sock = true;
   public destroyed = false;
 
-  on(event: string, handler: Function): this {
+  on(event: string, handler: (...args: unknown[]) => void): this {
     if (!this.handlers[event]) this.handlers[event] = [];
     this.handlers[event].push(handler);
     return this;
@@ -349,7 +349,7 @@ class MockSSHClient {
     srcPort: number,
     dstHost: string,
     dstPort: number,
-    cb: Function
+    cb: (error: Error | null, stream: unknown) => void
   ): void {
     // Mock stream
     const mockStream = {
@@ -614,7 +614,9 @@ describe('EnhancedSSHTunnelManager', () => {
 
       expect(tunnelManager.hasTunnel('test-db')).toBe(true);
 
-      await tunnelManager.closeTunnel('test-db');
+      const close = jest.spyOn(mockServer, 'close');
+      await Promise.all([tunnelManager.closeTunnel('test-db'), tunnelManager.closeAllTunnels()]);
+      expect(close).toHaveBeenCalledTimes(1);
 
       expect(tunnelManager.hasTunnel('test-db')).toBe(false);
       expect(tunnelManager.getTunnel('test-db')).toBeUndefined();
@@ -625,7 +627,7 @@ describe('EnhancedSSHTunnelManager', () => {
 
     it('should handle server close error gracefully', async () => {
       const mockServer = {
-        close: (cb: Function) => cb(new Error('Server close error')),
+        close: (cb: (error?: Error) => void) => cb(new Error('Server close error')),
       };
       const mockConnection = new MockSSHClient();
 
@@ -714,7 +716,7 @@ describe('EnhancedSSHTunnelManager', () => {
     it('should handle timeout on slow tunnel close', async () => {
       // Create a tunnel that will hang on close
       const slowServer = {
-        close: (_cb: Function) => {
+        close: (_cb: (error?: Error) => void) => {
           // Never call the callback to simulate hang
         },
       };

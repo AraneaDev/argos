@@ -1303,3 +1303,23 @@ describe('MySQLAdapter - connection pooling', () => {
     });
   });
 });
+test('SSH preserves Azure MySQL TLS requirements', () => {
+  expect(
+    new MySQLAdapter({
+      type: 'mysql',
+      host: '127.0.0.1',
+      tls_servername: 'example.mysql.database.azure.com',
+      ssl: false,
+    }).requiresTls()
+  ).toBe(true);
+});
+test('a different TLS server name cannot disable Azure MySQL encryption', () => {
+  expect(
+    new MySQLAdapter({
+      type: 'mysql',
+      host: 'example.mysql.database.azure.com',
+      tls_servername: 'alias',
+      ssl: false,
+    }).requiresTls()
+  ).toBe(true);
+});

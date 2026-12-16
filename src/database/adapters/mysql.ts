@@ -41,16 +41,16 @@ export class MySQLAdapter extends DatabaseAdapter {
   // Connection Management
   // ============================================================================
 
-  private azureHost(): boolean {
-    const host = this.config.host ?? '';
-    return (
-      host.includes('.mariadb.database.azure.com') || host.includes('.mysql.database.azure.com')
+  private azureHost(): string | undefined {
+    // SSH replaces the socket address. Keep the original host's TLS policy and login.
+    return [this.config.host, this.config.tls_servername].find(
+      (host) => host && /\.(?:mariadb|mysql)\.database\.azure\.com/i.test(host)
     );
   }
 
   /** Azure MySQL and MariaDB require TLS even with password authentication. */
   override requiresTls(): boolean {
-    return this.azureHost() || this.parseConfigValue(this.config.ssl, 'boolean', false);
+    return Boolean(this.azureHost()) || this.parseConfigValue(this.config.ssl, 'boolean', false);
   }
 
   private getPool(): MySQLPool {
@@ -74,8 +74,9 @@ export class MySQLAdapter extends DatabaseAdapter {
       if (this.requiresTls()) {
         poolConfig.ssl = { rejectUnauthorized: this.verifyServerCertificate() };
       }
-      if (this.azureHost() && !username.includes('@')) {
-        const serverName = host.split('.')[0];
+      const azureHost = this.azureHost();
+      if (azureHost && !username.includes('@')) {
+        const serverName = azureHost.split('.')[0];
         poolConfig.user = `${username}@${serverName}`;
       }
 

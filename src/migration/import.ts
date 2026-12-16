@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { resolve, isAbsolute } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { managedSshBind } from '../utils/managed-ssh.js';
 import type { ExternalIdentity, SecretRef } from '../credentials/providers.js';
 import { dataDirFor } from '../pane/store.js';
 import { loadConfiguration, usesAzureCliAuth, type FullyParsedConfig } from '../utils/config.js';
@@ -211,6 +212,13 @@ export function createImporter(runtime: Runtime, destination: Destination, legac
         if (names.has(normalize(name))) conflicts.push('Existing connection ' + name);
         names.add(normalize(name));
         const { config, password, ssh, ambiguousKey } = separate(db, legacyCwd);
+        if (config.ssh_host) {
+          try {
+            managedSshBind(config.ssh_local_host);
+          } catch {
+            conflicts.push('SSH requires a loopback address for ' + name);
+          }
+        }
         if (ambiguousKey) conflicts.push('Ambiguous SSH key for ' + name);
         if (
           [config.host, config.ssh_host, config.database, config.file].some(
@@ -313,6 +321,7 @@ export function createImporter(runtime: Runtime, destination: Destination, legac
       try {
         for (const { id, name, config, providers } of p.connections) {
           const { password, ssh, ambiguousKey } = separate(parsed.databases[name], legacyCwd);
+          if (config.ssh_host) managedSshBind(config.ssh_local_host);
           if (ambiguousKey) throw new Error('Review SSH key again');
           const credentials: { database?: SecretRef; ssh?: SecretRef } = {};
           if (providers.database === 'azure-cli') {

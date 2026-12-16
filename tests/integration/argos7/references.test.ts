@@ -336,3 +336,16 @@ test('shutdown waits for a blocked managed opening and its disposal', async () =
   await Promise.all([opening, shutdown]);
   expect(events).toEqual(['disconnect', 'destroy', 'closed']);
 });
+test('inline and shared SSH settings must bind to loopback', async () => {
+  const { references, connections } = service;
+  const credential = await references.createCredential('Jump', 'ssh', { provider: 'ssh-agent' }, 0);
+  const settings = { ssh_host: 'jump', ssh_username: 'operator', ssh_local_host: '::' };
+  expect(() => references.createProfile({ name: 'Unsafe', settings, credential }, 1)).toThrow(
+    /loopback/
+  );
+  const row = newConnection('postgresql');
+  row.name = 'unsafe';
+  row.credentials = { ssh: credential };
+  Object.assign(row.config, { host: 'db', database: 'app', username: 'reader', ...settings });
+  await expect(connections.saveConnection(row, 1)).rejects.toThrow(/loopback/);
+});

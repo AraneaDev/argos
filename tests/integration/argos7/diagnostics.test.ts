@@ -182,7 +182,7 @@ test('quick disable still revokes a connection after reference loss', async () =
   expect(d.connections.discover()).toEqual([]);
   await expect(ui.dispatch({ kind: 'enable', id: row.id, revision: 4 })).rejects.toThrow();
 });
-test.each(['mysql', 'mariadb'])('Azure %s password TLS follows the driver host', async (engine) => {
+test.each(['mysql', 'mariadb'])('Azure %s TLS survives SSH', async (engine) => {
   runtime.providers.vault.initialize(randomBytes(32));
   const row = newConnection('mysql');
   row.name = 'network';
@@ -221,5 +221,5 @@ test.each(['mysql', 'mariadb'])('Azure %s password TLS follows the driver host',
   const checks = await d.diagnose(row.id);
   expect(checks).toContainEqual({ stage: 'ssh', status: 'passed' });
   expect(checks).toContainEqual({ stage: 'database', status: 'passed' });
-  expect(checks.map((c) => c.stage)).not.toContain('tls');
+  expect(checks).toContainEqual({ stage: 'tls', status: 'passed' });
 });

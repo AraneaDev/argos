@@ -229,6 +229,18 @@ export class EnhancedSSHTunnelManager extends EventEmitter implements ISSHTunnel
    * Close a specific SSH tunnel with proper port cleanup
    */
   async closeTunnel(dbName: string): Promise<void> {
+    const existing = this.closing.get(dbName);
+    if (existing) return existing;
+    const pending = this.shutdownTunnel(dbName).finally(() => {
+      this.closing.delete(dbName);
+    });
+    this.closing.set(dbName, pending);
+    return pending;
+  }
+
+  private readonly closing = new Map<string, Promise<void>>();
+
+  private async shutdownTunnel(dbName: string): Promise<void> {
     const tunnel = this.tunnels.get(dbName);
 
     if (!tunnel) {
@@ -238,11 +250,6 @@ export class EnhancedSSHTunnelManager extends EventEmitter implements ISSHTunnel
     this.logger.info(`Closing enhanced SSH tunnel for '${dbName}'`);
 
     try {
-      // Release the port back to the pool
-      if (tunnel.localPort) {
-        this.portManager.releasePort(tunnel.localPort);
-      }
-
       // Close the local server
       if (tunnel.server) {
         await new Promise<void>((resolve, reject) => {
@@ -251,11 +258,6 @@ export class EnhancedSSHTunnelManager extends EventEmitter implements ISSHTunnel
             else resolve();
           });
         });
-      }
-
-      // Close the SSH connection
-      if (tunnel.connection) {
-        tunnel.connection.end();
       }
 
       // Update tunnel status
@@ -271,6 +273,8 @@ export class EnhancedSSHTunnelManager extends EventEmitter implements ISSHTunnel
     } catch (error) {
       this.logger.error(`Error closing enhanced SSH tunnel for '${dbName}'`, error as Error);
     } finally {
+      if (tunnel.localPort) this.portManager.releasePort(tunnel.localPort);
+      tunnel.connection?.end();
       // Always remove from maps
       this.tunnels.delete(dbName);
       this.tunnelStatus.delete(dbName);
