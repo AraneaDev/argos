@@ -144,7 +144,10 @@ export function validateDatabaseConfig(config: DatabaseConfig): ValidationResult
 /**
  * Load configuration from config.ini file
  */
-export function loadConfiguration(configPath?: string): FullyParsedConfig {
+export function loadConfiguration(
+  configPath?: string,
+  inspectSnapshot?: (bytes: Buffer) => void
+): FullyParsedConfig {
   const path = configPath || join(process.cwd(), 'config.ini');
 
   if (!existsSync(path)) {
@@ -169,8 +172,10 @@ export function loadConfiguration(configPath?: string): FullyParsedConfig {
       // statSync failure is non-fatal — proceed with load
     }
 
-    const configContent = readFileSync(path, 'utf-8');
-    const rawConfig = parseIni(configContent);
+    // Migration needs a digest of precisely the bytes parsed, without a second read.
+    const bytes = readFileSync(path);
+    inspectSnapshot?.(bytes);
+    const rawConfig = parseIni(bytes.toString('utf-8'));
 
     return parseConfiguration(rawConfig);
   } catch (error) {
