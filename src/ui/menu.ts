@@ -1,4 +1,4 @@
-import { cells, fit, printable, type ScreenRow } from './model.js';
+import { approvalId, cells, fit, printable, type ScreenRow } from './model.js';
 
 export interface Choice {
   label: string;
@@ -115,6 +115,9 @@ export function ordinaryDraft(input: unknown): OrdinaryDraft {
 /** Untrusted start location. Authority is established separately on a fresh socket. */
 export function launchTarget(target: string) {
   const [kind = '', id, revision, ...extra] = target.split(':');
+  if (target === 'approvals') return { kind };
+  if (kind === 'approval' && id && approvalId(id) && target === 'approval:' + id)
+    return { kind, id };
   if (
     !id &&
     target === kind &&

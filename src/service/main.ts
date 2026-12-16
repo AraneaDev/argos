@@ -42,7 +42,8 @@ async function start(home: string) {
         serviceId,
         runtime.stores,
         () => installationChecks(runtime, root),
-        management
+        management,
+        diagnostics.approvals
       ).route;
     } catch (error) {
       runtime.close();

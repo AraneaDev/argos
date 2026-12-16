@@ -361,18 +361,21 @@ export async function refreshView(io: Port, since: number): Promise<void> {
   const gen = generation
   if (!(await stillOpen(io, gen))) return
   const owner = cursor?.sequence === since ? cursor.serviceId : null
-  const { serviceId, sequence, pendingCount, items } = await readChanges(io, owner, since)
+  const { serviceId, sequence, pendingCount, pending, items } = await readChanges(io, owner, since)
   if (!(await stillOpen(io, gen))) return
   const previous = await io.state.managed.read()
   if (generation !== gen) return
-  if (items !== null || previous.pendingCount !== pendingCount) {
-    await io.state.managed.update(v => generation !== gen ? v : reduce(v, {
-      type: 'refresh', screen: 'connections', items: items ?? v.items.connections ?? [], pendingCount,
-    }))
+  const old = previous.items.approvals
+  const arrived = pending.some(item => !old?.some(row => row.id === item.id))
+  if (items !== null || previous.pendingCount !== pendingCount || arrived || old?.length !== pending.length) {
+    await io.state.managed.update(v => generation !== gen ? v : reduce(
+      items === null ? v : reduce(v, { type: 'refresh', screen: 'connections', items }),
+      { type: 'refresh', screen: 'approvals', items: pending, pendingCount },
+    ))
   }
   if (generation !== gen) return
   cursor = { serviceId, sequence }
-  if (pendingCount > previous.pendingCount) {
+  if (arrived || pendingCount > previous.pendingCount) {
     await Promise.resolve(io.ui.toast('Argos approval pending. Ctrl+X Tab to focus the pane.')).catch(() => undefined)
     if (generation === gen) await io.ui.focus({ requestId: PANE, key: 'pending' }).catch(() => undefined)
   }

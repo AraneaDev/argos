@@ -1,7 +1,7 @@
 import { cells, screenRows, type ViewState } from '../ui/model.js';
 
 export const enterTerminal = '\x1b[?1049h\x1b[?25l\x1b[?2004h';
-export const leaveTerminal = '\x1b[0m\x1b[?2004l\x1b[?25h\x1b[?1049l';
+export const leaveTerminal = '\x1b[H\x1b[2J\x1b[0m\x1b[?2004l\x1b[?25h\x1b[?1049l';
 
 /** All record text passes through the portable layout's control escaping. */
 export function render(view: ViewState, editing: boolean, notice: string) {

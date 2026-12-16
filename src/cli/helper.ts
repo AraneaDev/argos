@@ -42,7 +42,14 @@ export async function paneHelper(args: string[]) {
     );
     const { serviceId, sequence, kind } = reply;
     // Explicit projection, including nested records. No session identifiers or future fields.
-    const cursor = { serviceId, sequence, kind, pendingCount: 0 };
+    const approvals = reply.approvals?.map(({ id, deadline }) => ({ id, deadline })) ?? [];
+    const cursor = {
+      serviceId,
+      sequence,
+      kind,
+      pendingCount: approvals.length,
+      ...(approvals.length ? { approvals } : {}),
+    };
     return kind === 'unchanged'
       ? cursor
       : {

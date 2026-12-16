@@ -38,7 +38,8 @@ function choices(view: ViewState): Menu {
 
 export function launcherRows(view: ViewState): Row[] {
   const { at, editing, fields } = view.launcher!
-  const rows: Row[] = menuRows(choices(view), at, view.width, view.height, 'k↑ j↓ d Select b Back')
+  const badge = 'a Approvals (' + view.pendingCount + ')'
+  const rows: Row[] = menuRows(choices(view), at, view.width, view.height, (view.pendingCount ? badge + ' · ' : '') + 'k↑ j↓ d Select b Back')
   if (editing) {
     return [
       { key: 'title', segments: [{ text: fit('Public field · ' + editing, view.width), bold: true }] },
@@ -74,19 +75,21 @@ async function local(io: Port, target: string, fields: unknown) {
       env: { ARGOS_PUBLIC_DRAFT: JSON.stringify(draft) },
     })
     if (result.exitCode === 0 || result.exitCode === 130) {
-      await io.state.managed.update(v => ({ ...v, launcher: undefined }))
+      if (target !== 'approvals' && !target.startsWith('approval:')) await io.state.managed.update(v => ({ ...v, launcher: undefined }))
       return
     }
   } catch {
     /* Terminal handoff unavailable. Keep management locked. */
   }
-  await io.ui.toast('Run argos tui --managed-home ' + printable(home) + ' in a local terminal and press m')
+  await io.ui.toast('Run argos tui --managed-home ' + printable(home) + ' in a local terminal and press ' + (target.startsWith('approval') ? 'a then v' : 'm'))
 }
 
 export async function launcherPress(io: Port, view: ViewState, id: string) {
   const key = id.replace(/^key:/, '')
   const launcher = view.launcher
   const set = (next: ViewState['launcher']) => io.state.managed.update(v => ({ ...v, launcher: next }))
+  if (launcher && key === 'a' && !launcher.editing) return local(io, 'approvals', {})
+  if (!launcher && key === 'v' && view.screen === 'approvals' && view.selectedId) return local(io, 'approval:' + view.selectedId, {})
   if (!launcher) return void (await set({ at: 0 }))
   const { at, target, editing, fields } = launcher
   if (key === 'escape') {

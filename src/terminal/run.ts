@@ -4,7 +4,7 @@ import { emitKeypressEvents, type Key } from 'node:readline';
 import { PassThrough } from 'node:stream';
 import type { LocalClient } from '../service/protocol.js';
 import { request, type Operations } from '../service/router.js';
-import { initialView, type ViewState } from '../ui/model.js';
+import { approvalItem, initialView, type ViewState } from '../ui/model.js';
 import { keyAction, reduce, screenCommand, unavailable } from '../ui/reduce.js';
 import { enterTerminal, leaveTerminal, render } from './render.js';
 
@@ -137,6 +137,10 @@ export async function runTerminal(
       management.press(name, text, pasting);
       return;
     }
+    if (!field && name === 'v' && view.screen === 'approvals' && view.selectedId) {
+      management.open({ target: 'approval:' + view.selectedId });
+      return;
+    }
     if (!field && name === 'm') {
       management.open({
         target: ['security', 'credentials'].includes(view.screen) ? view.screen : 'home',
@@ -180,10 +184,20 @@ export async function runTerminal(
           screen: 'connections',
           items: reply.connections.map(({ id, name, revision }) => ({ id, name, revision })),
         });
-        paint();
       }
+      const pending = reply.approvals ?? [];
+      const changed = management.pending(pending);
       await management.check();
       if (stop.signal.aborted) return;
+      if (reply.kind === 'snapshot' || changed) {
+        view = reduce(view, {
+          type: 'refresh',
+          screen: 'approvals',
+          items: pending.map(approvalItem),
+          pendingCount: pending.length,
+        });
+        paint();
+      }
       timer = setTimeout(() => void refresh(), 1000);
     } catch {
       if (!stop.signal.aborted) {

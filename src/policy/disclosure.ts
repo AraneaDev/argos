@@ -364,10 +364,13 @@ export function createDisclosure(store: Store, connections: Connections) {
     if (!masked) return 'ordinary';
     return row.allowReveal && hasRevealChallenge(store) ? 'reveal' : 'deny';
   }
+  // The pending queue passes a lookup so abandoned challenges keep no SQL after cancellation.
   function prepareInput(
-    request: QueryRequest,
+    source: QueryRequest | (() => QueryRequest),
     reviewInput: (signal: AbortSignal) => unknown
   ): ReturnType<Controller['prepare']> {
+    const currentInput = () => (typeof source === 'function' ? source() : source);
+    const request = currentInput();
     if (approval(request) !== 'reveal') throw Error('Input reveal unavailable');
     return {
       action: 'reveal',
@@ -378,7 +381,7 @@ export function createDisclosure(store: Store, connections: Connections) {
       ],
       run(signal) {
         signal.throwIfAborted();
-        if (approval(request) !== 'reveal') throw Error('Input reveal unavailable');
+        if (approval(currentInput()) !== 'reveal') throw Error('Input reveal unavailable');
         return reviewInput(signal);
       },
     };

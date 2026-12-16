@@ -22,6 +22,18 @@ export interface ScreenItem {
   summary?: string;
   details?: readonly string[];
 }
+export const approvalId = (id: string) => /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id);
+/** Public metadata only. Never copy a service response into plugin state. */
+export function approvalItem({ id, deadline }: { id: string; deadline: number }): ScreenItem {
+  if (typeof id !== 'string' || !approvalId(id) || !Number.isSafeInteger(deadline))
+    throw Error('Invalid approval');
+  return {
+    id,
+    name: 'Pending ' + id.slice(0, 8),
+    summary: 'Expires ' + new Date(deadline).toISOString(),
+    details: [id],
+  };
+}
 export type Focus = 'list' | 'detail' | 'draft';
 interface Position {
   selectedId: string | null;
@@ -217,6 +229,7 @@ export function screenRows(v: ViewState): ScreenRow[] {
     controls.push(button(label, 'key:' + key));
     remaining -= label.length;
   }
+  if (v.screen === 'approvals' && v.selectedId) control('v Review ', 'v');
   control('m Manage ', 'm');
   control('← ', 'left');
   control('→ ', 'right');

@@ -15,6 +15,7 @@ export type SensitiveAction =
   | 'connection'
   | 'credential'
   | 'policy'
+  | 'inspect'
   | 'approve'
   | 'deny'
   | 'reveal'
@@ -57,6 +58,7 @@ export interface Controls {
     result: Settings & {
       configured: boolean;
       authenticated: boolean;
+      reviewId?: string;
       vaultConfigured: boolean;
       vaultUnlocked: boolean;
     };

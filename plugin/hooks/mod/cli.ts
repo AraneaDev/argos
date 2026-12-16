@@ -8,6 +8,7 @@
 import { parseCliError } from '../lib/parse'
 import { printable, printableDeep } from '../lib/printable'
 import type { Port } from './port'
+import { approvalItem } from '../shared/model'
 import { mod } from './state'
 
 /** What a run gave: the value printed, parsed, or why there is none, as the pane says it. */
@@ -118,14 +119,16 @@ export async function readChanges(io: Port, owner: string | null, since: number)
   const args = owner ? [owner, String(since)] : []
   const result = await io.process.run([node, cli, 'pane-helper', 'changes', home, ...args], { timeoutMs: 10000 })
   if (result.exitCode !== 0 || result.isStdoutTruncated) throw Error('Unavailable')
-  const { serviceId, sequence, kind, pendingCount, connections } = JSON.parse(result.stdout)
+  const { serviceId, sequence, kind, pendingCount, connections, approvals = [] } = JSON.parse(result.stdout)
   const valid = (value: number) => Number.isSafeInteger(value) && value >= 0
   if (typeof serviceId !== 'string' || !serviceId || !valid(sequence) || !valid(pendingCount)) throw Error('Invalid cursor')
-  if (kind === 'unchanged' && owner === serviceId && since === sequence) return { serviceId, sequence, pendingCount, items: null }
+  if (!Array.isArray(approvals)) throw Error('Invalid approvals')
+  const pending = approvals.map(approvalItem)
+  if (kind === 'unchanged' && owner === serviceId && since === sequence) return { serviceId, sequence, pendingCount, pending, items: null }
   if (kind !== 'snapshot' || !Array.isArray(connections)) throw Error('Snapshot required')
   const items = connections.map(({ id, name, revision }) => {
     if (typeof id !== 'string' || typeof name !== 'string' || !valid(revision)) throw Error('Invalid record')
     return { id, name, revision: Number(revision) }
   })
-  return { serviceId, sequence, pendingCount, items }
+  return { serviceId, sequence, pendingCount, pending, items }
 }

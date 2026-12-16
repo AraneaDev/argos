@@ -374,7 +374,7 @@ export function managedHandlers(io: Port, drawn: ViewState): Handlers {
   return {
     press(id) {
       const target = id === 'pending' ? 'tab:approvals' : id.replace(/^hotkey:/, 'key:')
-      if (drawn.launcher || target === 'key:m') {
+      if (drawn.launcher || target === 'key:m' || (target === 'key:v' && drawn.screen === 'approvals' && drawn.selectedId)) {
         void launcherPress(io, drawn, target).catch(() => undefined)
         return
       }

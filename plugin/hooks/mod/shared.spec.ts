@@ -120,3 +120,34 @@ it('announces an outage once, drops stale data and recovers with a snapshot', as
   await port.advance(1000)
   expect((await port.io.state.managed.read()).items.connections).toHaveLength(1)
 })
+
+it('projects only pending IDs and deadlines, reports replacement and keeps a public draft across review', async () => {
+  const port = fixture()
+  await port.io.ui.open({ id: PANE, title: 'Argos' })
+  const toast = vi.spyOn(port.io.ui, 'toast')
+  const run = vi.spyOn(port.io.process, 'run')
+  const deadline = Date.now() + 60000
+  const send = async (id: string) => {
+    run.mockResolvedValueOnce({ exitCode: 0, stdout: JSON.stringify({ ...port.snapshot, pendingCount: 1, approvals: [{ id, deadline, sql: 'canary' }] }) })
+    await refreshView(port.io, 3)
+  }
+  await send('11111111-2222-4333-8444-555555555555')
+  const id = '22222222-2222-4333-8444-555555555555'
+  await send(id)
+  const before = await port.io.state.managed.read()
+  expect(before.items.approvals?.[0]?.id).toBe(id)
+  expect(JSON.stringify(before)).not.toContain('canary')
+  expect(toast).toHaveBeenCalledTimes(2)
+  const press = async (key: string) => {
+    managedHandlers(port.io, await port.io.state.managed.read()).press('hotkey:' + key)
+    await port.advance()
+  }
+  await press('a')
+  await press('v')
+  expect(port.runs.at(-1)?.argv.slice(-2)).toEqual(['/private', 'approval:' + id])
+  const launcher = { at: 1, target: 'sqlite', fields: { name: 'unsaved' } }
+  await port.io.state.managed.update(v => ({ ...v, launcher }))
+  await press('a')
+  expect(port.runs.at(-1)?.argv.at(-1)).toBe('approvals')
+  expect((await port.io.state.managed.read()).launcher).toEqual(launcher)
+})

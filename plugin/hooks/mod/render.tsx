@@ -306,7 +306,7 @@ export async function drawManaged(io: Port, ui: Elements[RenderSurface], surface
   const act = managedHandlers(io, view)
   if (view.launcher) {
     const menu = launcherRows(view)
-    if (!view.launcher.editing) menu[0]?.segments.push(...([['up', 'k'], ['down', 'j'], ['enter', 'd'], ['escape', 'b']] as const).map(([key, hotkey]) => ({
+    if (!view.launcher.editing) menu[0]?.segments.push(...([['up', 'k'], ['down', 'j'], ['enter', 'd'], ['escape', 'b'], ['a', 'a']] as const).map(([key, hotkey]) => ({
       text: '', hidden: true as const, press: { id: 'hotkey:' + key, label: hotkey, hotkey },
     })))
     return <Box key="pane" flexDirection="column">{menu.map(row => drawRow(act, ui, row, view.width, surface === 'terminal'))}</Box>
@@ -319,6 +319,7 @@ export async function drawManaged(io: Port, ui: Elements[RenderSurface], surface
     ['p', 'p', 'p Pin '], ['[', '[', '[ Prev '], [']', ']', '] Next '], ['r', 'r', 'r Run '],
   ] as const
   const bindings = [
+    ['v', 'v', 'v Review '],
     ...commands.filter(([key]) => screenCommand(view, key)),
     ['m', 'm', 'm Manage '], ['left', 'h', 'h← '], ['right', 'l', 'l→ '], ['up', 'k', 'k↑ '], ['down', 'j', 'j↓ '],
     ['escape', 'b', 'b Back '], ['enter', 'd', 'd Details '], ['a', 'a', 'a Approvals'],

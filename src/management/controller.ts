@@ -32,6 +32,7 @@ export function managementController(
 ): Controller {
   const { connections, references } = service;
   service.disclosure.attach(lifetime);
+  const reviewer = service.approvals.reviewer(lifetime);
   const redactions = redactionPages(runtime, service, home);
   const policies = policyPages(runtime, service, home);
   const form = connectionForm(connections, () => ({
@@ -375,9 +376,15 @@ export function managementController(
     return home();
   }
   return {
-    clearReveals: service.disclosure.clear,
+    reviewId: reviewer.reviewId,
+    clearReveals() {
+      reviewer.clear();
+      service.disclosure.clear();
+    },
     async read(operation, input, signal) {
       signal.throwIfAborted();
+      if (operation.startsWith('approval-')) return reviewer.read(operation, input);
+      reviewer.clear();
       if (operation === 'menu') {
         current = new Map();
         const page = await start(input);
@@ -392,6 +399,8 @@ export function managementController(
       return display(page);
     },
     prepare(operation, input) {
+      if (operation.startsWith('approval-')) return reviewer.prepare(operation, input);
+      reviewer.clear();
       if (operation === 'reveal' && typeof input === 'string')
         return service.disclosure.prepareReveal(input);
       if (operation !== 'apply') throw Error('Invalid operation');

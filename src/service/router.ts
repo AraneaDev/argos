@@ -1,3 +1,5 @@
+import type { createApprovals } from '../policy/approvals.js';
+import type { PendingApproval } from '../ui/approvals.js';
 import type { Controls } from '../ui/security.js';
 import type { createManagement } from '../policy/session.js';
 import type { installationChecks } from '../management/diagnostics.js';
@@ -24,7 +26,9 @@ export interface Operations extends Controls {
   status: { input: null; result: { serviceId: string; pid: number; sessionId: string } };
   changes: {
     input: Cursor | null;
-    result: Cursor & ({ kind: 'unchanged' } | { kind: 'snapshot'; connections: Listing });
+    result: Cursor & { approvals?: PendingApproval[] } & (
+        { kind: 'unchanged' } | { kind: 'snapshot'; connections: Listing }
+      );
   };
   tool: {
     input: { name: string; args: Record<string, unknown>; expectedRevision: number };
@@ -47,7 +51,8 @@ export function createRouter(
   serviceId: string,
   stores: Stores,
   doctor?: () => Operations['doctor']['result'],
-  management?: ReturnType<typeof createManagement>
+  management?: ReturnType<typeof createManagement>,
+  approvals?: ReturnType<typeof createApprovals>
 ) {
   function connections(): Listing {
     return stores.config.entries<Connection>('connection:').flatMap(([key, value]) => {
@@ -78,7 +83,7 @@ export function createRouter(
           !revision(input.sequence))
       )
         throw Error('Invalid cursor');
-      const cursor = { serviceId, sequence };
+      const cursor = { serviceId, sequence, ...(approvals ? { approvals: approvals.list() } : {}) };
       return (
         input?.serviceId === serviceId && input.sequence === sequence
           ? { ...cursor, kind: 'unchanged' }
