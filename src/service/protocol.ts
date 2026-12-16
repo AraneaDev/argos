@@ -10,12 +10,13 @@ export interface Session {
   readonly channel: 'local';
   readonly requestId: string;
   readonly signal: AbortSignal;
+  readonly disconnected?: AbortSignal;
 }
 
 /** Only explicitly safe error codes cross the IPC boundary. */
 export class RequestError extends Error {
-  readonly code: 'stale';
-  constructor(code: 'stale') {
+  readonly code: 'stale' | 'audit';
+  constructor(code: 'stale' | 'audit') {
     super(code);
     this.code = code;
   }
@@ -131,7 +132,7 @@ export function handshake(socket: Socket): Promise<LocalClient> {
         Object.keys(message).length !== 3 ||
         (!Object.hasOwn(message, 'result') &&
           (typeof message.error !== 'string' ||
-            !['stale', 'cancelled', 'failed'].includes(message.error)))
+            !['stale', 'audit', 'cancelled', 'failed'].includes(message.error)))
       )
         return void socket.destroy();
       const call = calls.get(id)!;
@@ -140,11 +141,13 @@ export function handshake(socket: Socket): Promise<LocalClient> {
       if (message.error)
         call.reject(
           new Error(
-            message.error === 'stale'
-              ? 'Stale revision. Refresh the snapshot.'
-              : message.error === 'cancelled'
-                ? 'Request cancelled. Outcome unknown.'
-                : 'Service operation failed'
+            message.error === 'audit'
+              ? 'Security audit unavailable. Check storage and permissions.'
+              : message.error === 'stale'
+                ? 'Stale revision. Refresh the snapshot.'
+                : message.error === 'cancelled'
+                  ? 'Request cancelled. Outcome unknown.'
+                  : 'Service operation failed'
           )
         );
       else call.resolve(message.result);
@@ -161,9 +164,11 @@ export function serve(
   activity: (delta: number) => void
 ) {
   const sessionId = randomUUID();
+  const lifetime = new AbortController();
   const running = new Map<number, AbortController>();
   let last = 0;
   socket.once('close', () => {
+    lifetime.abort();
     for (const controller of running.values()) controller.abort();
   });
   send(socket, { serviceId, version });
@@ -195,6 +200,7 @@ export function serve(
     running.set(id, controller);
     const session: Session = Object.freeze({
       id: sessionId,
+      disconnected: lifetime.signal,
       channel: 'local',
       requestId: randomUUID(),
       signal: controller.signal,

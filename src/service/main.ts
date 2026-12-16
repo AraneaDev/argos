@@ -1,10 +1,11 @@
+import { createManagement } from '../policy/session.js';
 import { randomUUID } from 'node:crypto';
 import { createServer, type Socket } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { claim, endpoint, ensurePrivateHome, bindPath, publish, pipeServer } from './endpoint.js';
 import { serve } from './protocol.js';
 import { createRouter } from './router.js';
-import { installationChecks } from '../management/diagnostics.js';
+import { installationChecks, createDiagnostics } from '../management/diagnostics.js';
 import { openRuntime } from './runtime.js';
 
 async function start(home: string) {
@@ -17,8 +18,13 @@ async function start(home: string) {
   const idle = Number(process.env.ARGOS_SERVICE_IDLE_MS ?? 60000);
   if (!Number.isSafeInteger(idle) || idle <= 0 || idle > 2147483647)
     throw new Error('Invalid idle timeout');
-  const { route } = createRouter(serviceId, runtime.stores, () =>
-    installationChecks(runtime, root)
+  const diagnostics = createDiagnostics(runtime);
+  const management = createManagement(runtime);
+  const { route } = createRouter(
+    serviceId,
+    runtime.stores,
+    () => installationChecks(runtime, root),
+    management
   );
   let active = 0;
   let timer: NodeJS.Timeout;
@@ -28,11 +34,16 @@ async function start(home: string) {
     if (!active)
       timer = setTimeout(
         () =>
-          server.close(() => {
+          server.close(async () => {
+            management.close();
             try {
-              runtime.close();
+              await diagnostics.close();
             } finally {
-              lock.close();
+              try {
+                runtime.close();
+              } finally {
+                lock.close();
+              }
             }
           }),
         idle

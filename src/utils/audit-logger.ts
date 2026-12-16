@@ -1,7 +1,10 @@
+import type { Store } from '../storage/stores.js';
+import type { Session } from '../service/protocol.js';
+import type { SensitiveAction } from '../ui/security.js';
 import { appendFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 /**
  *
@@ -31,4 +34,21 @@ export async function writeAuditLog(
   const ts = new Date().toISOString();
   const line = `${ts}  ${dbName}  ${hashQuery(sql)}  ${durationMs}ms  ${outcome}\n`;
   await appendFile(join(dir, `${dbName}.log`), line, { encoding: 'utf8', mode: 0o600 });
+}
+
+/** Managed security decisions have a separate, fixed schema independent of activity retention. */
+export function securityEvent(
+  store: Store,
+  session: Session,
+  action: SensitiveAction | 'lock' | 'logout' | 'disconnect' | 'expired',
+  decision: 'authorized' | 'denied' | 'revoked'
+) {
+  const at = new Date().toISOString();
+  store.set('audit:' + at + ':' + randomUUID(), {
+    at,
+    session: session.id,
+    request: session.requestId,
+    action,
+    decision,
+  });
 }

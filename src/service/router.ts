@@ -1,3 +1,5 @@
+import type { Controls } from '../ui/security.js';
+import type { createManagement } from '../policy/session.js';
 import type { installationChecks } from '../management/diagnostics.js';
 import type { Stores } from '../storage/stores.js';
 import type { ToolDispatchFn } from '../tools/dispatcher.js';
@@ -14,7 +16,7 @@ interface Connection {
   enabled: boolean;
 }
 type Listing = (Omit<Connection, 'enabled'> & { id: string })[];
-export interface Operations {
+export interface Operations extends Controls {
   doctor: {
     input: null;
     result: ReturnType<typeof installationChecks>;
@@ -44,7 +46,8 @@ function revision(value: unknown): value is number {
 export function createRouter(
   serviceId: string,
   stores: Stores,
-  doctor?: () => Operations['doctor']['result']
+  doctor?: () => Operations['doctor']['result'],
+  management?: ReturnType<typeof createManagement>
 ) {
   function connections(): Listing {
     return stores.config.entries<Connection>('connection:').flatMap(([key, value]) => {
@@ -56,6 +59,7 @@ export function createRouter(
   }
   async function route(session: Session, op: string, input: unknown): Promise<unknown> {
     session.signal.throwIfAborted();
+    if (management && op.startsWith('management.')) return management.route(session, op, input);
     if (op === 'doctor' && input === null && doctor) return doctor();
     if (op === 'status' && input === null)
       return {
