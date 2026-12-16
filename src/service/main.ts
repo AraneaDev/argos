@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { claim, endpoint, ensurePrivateHome, bindPath, publish, pipeServer } from './endpoint.js';
 import { serve } from './protocol.js';
 import { createRouter } from './router.js';
+import { installationChecks } from '../management/diagnostics.js';
 import { openRuntime } from './runtime.js';
 
 async function start(home: string) {
@@ -16,7 +17,9 @@ async function start(home: string) {
   const idle = Number(process.env.ARGOS_SERVICE_IDLE_MS ?? 60000);
   if (!Number.isSafeInteger(idle) || idle <= 0 || idle > 2147483647)
     throw new Error('Invalid idle timeout');
-  const { route } = createRouter(serviceId, runtime.stores);
+  const { route } = createRouter(serviceId, runtime.stores, () =>
+    installationChecks(runtime, root)
+  );
   let active = 0;
   let timer: NodeJS.Timeout;
   function activity(delta: number) {

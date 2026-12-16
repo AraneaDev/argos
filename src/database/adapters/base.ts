@@ -47,7 +47,7 @@ export abstract class DatabaseAdapter {
   /**
    * Create a connection to the database
    */
-  abstract connect(): Promise<DatabaseConnection>;
+  abstract connect(_options?: { existingOnly: boolean }): Promise<DatabaseConnection>;
 
   /**
    * Execute a query against the database

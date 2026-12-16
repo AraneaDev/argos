@@ -19,7 +19,8 @@ export type PaneCommandKind = (typeof PANE_COMMANDS)[number];
 
 export type Command =
   | {
-      kind: 'serve' | 'setup' | 'tui' | 'pane-helper' | 'help' | 'version' | PaneCommandKind;
+      kind:
+        'doctor' | 'serve' | 'setup' | 'tui' | 'pane-helper' | 'help' | 'version' | PaneCommandKind;
       args: string[];
     }
   | { kind: 'unknown'; args: string[]; name: string };
@@ -39,7 +40,13 @@ const ALIASES: Record<string, 'help' | 'version'> = {
 export function resolveCommand(args: readonly string[]): Command {
   const [first, ...rest] = args;
   if (first === undefined) return { kind: 'help', args: [] };
-  if (first === 'serve' || first === 'setup' || first === 'tui' || first === 'pane-helper')
+  if (
+    first === 'doctor' ||
+    first === 'serve' ||
+    first === 'setup' ||
+    first === 'tui' ||
+    first === 'pane-helper'
+  )
     return { kind: first, args: rest };
   if ((PANE_COMMANDS as readonly string[]).includes(first)) {
     return { kind: first as PaneCommandKind, args: rest };
@@ -57,6 +64,7 @@ export function usage(): string {
 
 USAGE:
   argos serve [--config <path>]   Start the MCP server (what your MCP client runs)
+  argos doctor --managed-home <path>  Check the running service and local installation
   argos setup [options]           Interactive configuration wizard (argos setup --help)
   argos connections               List configured connections as JSON (read-only)
   argos schema <db> [--refresh]   Print a database's schema as JSON

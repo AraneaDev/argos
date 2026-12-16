@@ -1,3 +1,4 @@
+import type { installationChecks } from '../management/diagnostics.js';
 import type { Stores } from '../storage/stores.js';
 import type { ToolDispatchFn } from '../tools/dispatcher.js';
 import type { MCPToolResponse } from '../types/index.js';
@@ -14,6 +15,10 @@ interface Connection {
 }
 type Listing = (Omit<Connection, 'enabled'> & { id: string })[];
 export interface Operations {
+  doctor: {
+    input: null;
+    result: ReturnType<typeof installationChecks>;
+  };
   status: { input: null; result: { serviceId: string; pid: number; sessionId: string } };
   changes: {
     input: Cursor | null;
@@ -36,7 +41,11 @@ function revision(value: unknown): value is number {
  * One configuration commit advances the durable sequence once. No retained event log:
  * any missed commit or different owner requires a fresh projection.
  */
-export function createRouter(serviceId: string, stores: Stores) {
+export function createRouter(
+  serviceId: string,
+  stores: Stores,
+  doctor?: () => Operations['doctor']['result']
+) {
   function connections(): Listing {
     return stores.config.entries<Connection>('connection:').flatMap(([key, value]) => {
       if (value.enabled !== true) return [];
@@ -47,6 +56,7 @@ export function createRouter(serviceId: string, stores: Stores) {
   }
   async function route(session: Session, op: string, input: unknown): Promise<unknown> {
     session.signal.throwIfAborted();
+    if (op === 'doctor' && input === null && doctor) return doctor();
     if (op === 'status' && input === null)
       return {
         serviceId,

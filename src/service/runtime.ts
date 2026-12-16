@@ -51,7 +51,8 @@ export function createManagers(schemaPath: string) {
  */
 export function createManagedRuntime(
   runtime: Awaited<ReturnType<typeof openRuntime>>,
-  test: (row: ConnectionRecord) => Promise<boolean>
+  test: (row: ConnectionRecord) => Promise<boolean>,
+  onInvalidate?: (ids: string[]) => void
 ) {
   const active = new Map<
     string,
@@ -62,6 +63,7 @@ export function createManagedRuntime(
   const connections = createConnections(runtime, { invalidate, test });
   const references = createReferences(runtime, connections, invalidate);
   function invalidate(ids: string[]) {
+    onInvalidate?.(ids);
     for (const id of ids) {
       const old = active.get(id);
       if (!old) continue;

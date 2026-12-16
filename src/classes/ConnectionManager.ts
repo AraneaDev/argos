@@ -109,6 +109,7 @@ export class ConnectionManager extends EventEmitter {
     metrics?: MetricsManager,
     queryCache?: QueryCache,
     private readonly managed?: {
+      diagnostic?: (stage: 'ssh' | 'connected' | 'failed', error?: unknown) => void;
       signal: AbortSignal;
       resolve: () => Promise<DatabaseConfig>;
       maxBatchSize: number;
@@ -308,6 +309,7 @@ export class ConnectionManager extends EventEmitter {
             });
           }
 
+          this.managed?.diagnostic?.('ssh');
           // Update config to use tunnel
           actualConfig = {
             ...config,
@@ -331,9 +333,17 @@ export class ConnectionManager extends EventEmitter {
       let connection: DatabaseConnection;
       try {
         this.assertCurrent(dbName);
-        connection = await adapter.connect();
+        connection = this.managed?.diagnostic
+          ? await adapter.connect({ existingOnly: true })
+          : await adapter.connect();
+        this.managed?.diagnostic?.('connected');
         this.logger.info(`Database connection established for '${dbName}'`);
       } catch (error) {
+        if (this.managed?.diagnostic) {
+          this.managed.diagnostic('failed', error);
+          const pool = adapter as DatabaseAdapter & { destroyPool?: () => Promise<void> };
+          await pool.destroyPool?.().catch(() => undefined);
+        }
         // Clean up SSH tunnel if connection failed
         if (config.ssh_host) {
           await this.sshTunnelManager.closeTunnel(dbName);
@@ -362,7 +372,7 @@ export class ConnectionManager extends EventEmitter {
       // The database role is the boundary, the filter a second net: check the role once per
       // connection, before the connection is published, so no caller can be handed it while
       // require_readonly_role is still deciding.
-      if (config.select_only) {
+      if (config.select_only || this.managed?.diagnostic) {
         const probe = await this.runPrivilegeProbe(dbName, adapter, connection);
         if (config.require_readonly_role && !(isPrivilegeReport(probe) && !probe.canWrite)) {
           await this.discardUnpublished(dbName, config, adapter, connection);
@@ -442,11 +452,12 @@ export class ConnectionManager extends EventEmitter {
     } catch (error) {
       // Driver errors can carry hosts, users or connection strings: the stored text reaches clients.
       probe = { error: sanitizeError(error), checkedAt: new Date().toISOString() };
-      this.logger.info(`Could not check the privileges of '${dbName}'`, { error: probe.error });
+      if (!this.managed)
+        this.logger.info(`Could not check the privileges of '${dbName}'`, { error: probe.error });
     }
     this.privileges.set(dbName, probe);
     const warning = privilegeWarning(probe);
-    if (warning) this.logger.warning(`Database '${dbName}': ${warning}`);
+    if (warning && !this.managed) this.logger.warning(`Database '${dbName}': ${warning}`);
     this.emit('privileges', dbName, probe);
     return probe;
   }

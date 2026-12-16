@@ -449,17 +449,24 @@ export function createConnections(runtime: Runtime, hooks: Hooks) {
       }
       return results;
     }
+    return changeEnabled(rows, current.action === 'enable', current.revision);
+  }
+  function changeEnabled(
+    rows: ConnectionRecord[],
+    enabled: boolean,
+    expected: number
+  ): BulkOutcome[] {
     // No names change here. Revocation must work even with legacy names or missing references.
     const failures = new Map<string, string>();
     const rollback = new Error('Group change rolled back');
     try {
       stores.transaction(() => {
-        requireRevision(current.revision);
-        const known = groups();
-        const next = current.revision + 1;
+        requireRevision(expected);
+        const known = enabled ? groups() : [];
+        const next = expected + 1;
         for (const row of rows) {
           let updated: ConnectionDraft = { ...row, enabled: false };
-          if (current.action === 'enable') {
+          if (enabled) {
             try {
               updated = validate({ ...row, enabled: true }, known);
             } catch {
@@ -490,7 +497,7 @@ export function createConnections(runtime: Runtime, hooks: Hooks) {
           : { id, ok: false, status: 'rolled-back' }
       );
     }
-    hooks.invalidate(current.ids);
+    hooks.invalidate(rows.map((r) => r.id));
     return rows.map(({ id }) => ({ id, ok: true }));
   }
   return {
@@ -503,6 +510,10 @@ export function createConnections(runtime: Runtime, hooks: Hooks) {
     createGroup,
     saveConnection,
     duplicate,
+    setEnabled(key: string, enabled: boolean, expected: number) {
+      const [result] = changeEnabled([get(key)], enabled, expected);
+      if (!result.ok) throw Error(result.reason);
+    },
     reviewGroup,
     bulk,
     restore: (rows: ConnectionDraft[], added: Group[], expected: number) =>

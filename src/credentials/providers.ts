@@ -173,7 +173,14 @@ export function createProviders(config: Store, options: Options = {}) {
     throw new Error('Identity unavailable. Check the service environment or sign in.');
   }
   return {
-    vault: { initialize: vault.initialize, unlock: vault.unlock, lock: vault.lock },
+    vault: {
+      get unlocked() {
+        return vault.unlocked;
+      },
+      initialize: vault.initialize,
+      unlock: vault.unlock,
+      lock: vault.lock,
+    },
     resolveSecret,
     resolveForConnection(defaultRef: SecretRef, override?: SecretRef) {
       return resolveSecret(override ?? defaultRef);

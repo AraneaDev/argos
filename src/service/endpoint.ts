@@ -71,6 +71,11 @@ function checkWindowsAccess(path: string, action: 'home' | 'bind') {
 export function ensurePrivateHome(home: string): string {
   const path = resolve(home);
   mkdirSync(path, { recursive: true, mode: 0o700 });
+  return checkPrivateHome(path);
+}
+
+/** Verify an existing private directory without creating one. */
+export function checkPrivateHome(path: string) {
   const stat = lstatSync(path);
   if (!stat.isDirectory()) throw new Error('Expected private directory');
   if (windows) checkWindowsAccess(path, 'home');

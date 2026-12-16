@@ -63,7 +63,7 @@ export class SQLiteAdapter extends DatabaseAdapter {
   /**
    *
    */
-  async connect(): Promise<DatabaseConnection> {
+  async connect(options?: { existingOnly: boolean }): Promise<DatabaseConnection> {
     this.validateConfig(['file']);
 
     const file = this.config.file as string;
@@ -74,12 +74,18 @@ export class SQLiteAdapter extends DatabaseAdapter {
     // SELECT-only databases keep the default read/write/create mode.
     const mode = this.config.select_only
       ? sqlite3.OPEN_READONLY
-      : sqlite3.OPEN_READWRITE | sqlite3.OPEN_CREATE;
+      : sqlite3.OPEN_READWRITE | (options?.existingOnly ? 0 : sqlite3.OPEN_CREATE);
 
     return onNextTurn<DatabaseConnection>((resolve, reject) => {
       const db = new Database(file, mode, (err) => {
         if (err) {
           reject(this.createError('Failed to connect to SQLite database', err));
+        } else if (options?.existingOnly) {
+          // An open handle alone does not validate the database header.
+          db.get('SELECT 1 FROM sqlite_schema LIMIT 1', (error) => {
+            if (error) db.close(() => reject(error));
+            else resolve(db as DatabaseConnection);
+          });
         } else {
           resolve(db as DatabaseConnection);
         }

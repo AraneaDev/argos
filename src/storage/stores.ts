@@ -30,6 +30,8 @@ export interface Stores {
   cache: Store;
   transaction: Transaction;
   backup(destination: string, newKey?: Uint8Array): void;
+  verify(): void;
+  checkPermissions(): void;
   restore(source: string): void;
   close(): void;
 }
@@ -235,6 +237,9 @@ function openPaths(home: string, paths: string[], fresh: boolean, input?: Uint8A
       transaction,
       close,
       verify,
+      checkPermissions() {
+        if (inspectFiles(home).count !== filenames.length) throw Error('Incomplete stores');
+      },
       replace,
       backup(destination: string, newKey?: Uint8Array) {
         check();

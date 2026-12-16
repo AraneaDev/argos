@@ -12,6 +12,19 @@ import { SERVER_VERSION } from './types/index.js';
 const command = resolveCommand(process.argv.slice(2));
 
 switch (command.kind) {
+  case 'doctor': {
+    const [flag, home] = command.args;
+    if (flag !== '--managed-home' || !home || !isAbsolute(home) || command.args.length !== 2) {
+      process.stderr.write('Usage: argos doctor --managed-home <absolute path>\n');
+      process.exitCode = 1;
+      break;
+    }
+    const { doctor } = await import('./cli/doctor.js');
+    const report = await doctor(home);
+    process.stdout.write(JSON.stringify(report) + '\n');
+    if (Object.values(report).includes('failed')) process.exitCode = 1;
+    break;
+  }
   case 'tui': {
     const [flag, home] = command.args;
     if (flag !== '--managed-home' || !home || !isAbsolute(home) || command.args.length !== 2) {
