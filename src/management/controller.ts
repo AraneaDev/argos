@@ -394,8 +394,10 @@ export function managementController(
   }
   return {
     reviewId: reviewer.reviewId,
+    revealId: recordings.revealId,
     clearReveals() {
       reviewer.clear();
+      recordings.clearReveal();
       service.disclosure.clear();
     },
     async read(operation, input, signal, guard) {

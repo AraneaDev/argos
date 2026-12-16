@@ -5,7 +5,7 @@
  * teardown under it) must.
  */
 import { launcherPress, submitOrdinary } from './management'
-import type { ViewState } from '../shared/model'
+import { queryTab, type ViewState } from '../shared/model'
 import { pressAction as sharedPress, reduce, screenCommand, unavailable } from '../shared/reduce'
 import type { RenderSurface } from 'claude-code'
 
@@ -374,7 +374,7 @@ export function managedHandlers(io: Port, drawn: ViewState): Handlers {
   return {
     press(id) {
       const target = id === 'pending' ? 'tab:approvals' : id.replace(/^hotkey:/, 'key:')
-      if (drawn.launcher || target === 'key:m' || (target === 'key:v' && drawn.screen === 'approvals' && drawn.selectedId)) {
+      if (drawn.launcher || target === 'key:m' || (target === 'key:enter' && queryTab(drawn.screen) && !drawn.selectedId) || (target === 'key:v' && drawn.screen === 'approvals' && drawn.selectedId)) {
         void launcherPress(io, drawn, target).catch(() => undefined)
         return
       }

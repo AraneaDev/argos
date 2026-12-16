@@ -94,15 +94,20 @@ export function liveReveals(store: Store, connections: Connections) {
     throw Error('Live result unavailable');
   }
   // The management session runs this plan only after fresh authentication and successful audit.
-  function prepare(key: string): ReturnType<Controller['prepare']> {
+  function prepare(key: string): ReturnType<Controller['prepare']> & { until: number } {
+    const {
+      name,
+      entry: { until },
+    } = current(key);
     const review = [
       'View original cells once',
-      current(key).name,
+      name,
       'Live result ' + key,
       'No copying or exporting',
     ];
     return {
       action: 'reveal',
+      until,
       review,
       run(signal) {
         signal.throwIfAborted();

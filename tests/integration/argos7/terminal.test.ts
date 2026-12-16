@@ -54,9 +54,12 @@ test('SIGINT during polling restores the terminal and detaches input', async () 
   expect(input.listenerCount('data')).toBe(0);
   expect(output.listenerCount('resize')).toBe(0);
   const frames = output.read().toString();
-  expect(frames).toContain('abcq');
+  expect(frames).not.toContain('abcq');
   expect(frames).toContain('\x1b[?1049l');
-  expect(client.request).toHaveBeenCalledTimes(1);
+  expect(client.request.mock.calls).toEqual([
+    ['changes', null, expect.any(AbortSignal)],
+    ['management.status', null, expect.any(AbortSignal)],
+  ]);
 });
 
 test('non-TTY prints usage before accessing the service', () => {

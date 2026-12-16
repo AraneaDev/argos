@@ -13,6 +13,18 @@ export const tabs = {
   activity: 'Activity',
   approvals: 'Approvals',
 };
+/** Private workspaces share a trusted terminal. Only the destination crosses the public pane. */
+export const queryTabs = {
+  queries: 'Query history',
+  editor: 'Read-only SQL',
+  pins: 'Pinned queries',
+  results: 'Live results',
+};
+export type QueryTab = keyof typeof queryTabs;
+/** Recognize only the private query destinations. */
+export function queryTab(screen: string): screen is QueryTab {
+  return Object.hasOwn(queryTabs, screen);
+}
 export type Screen = keyof typeof tabs;
 export const screens = Object.keys(tabs) as Screen[];
 export interface ScreenItem {
@@ -190,12 +202,18 @@ export function screenRows(v: ViewState): ScreenRow[] {
     button(label, 'tab:approvals', v.pendingCount > 0)
   );
   add('tabs', ...navigation(v));
+  const workspace = queryTab(v.screen) && !v.selectedId && !v.draft;
   const records = visibleItems(v);
   const split = splitView(v);
   const listWidth = split ? Math.floor(width * 0.42) : width;
   const detail = details(v);
   const empty = v.items[v.screen] === undefined ? 'Not loaded' : 'No entries';
   for (let i = 0; i < bodyHeight(v); i++) {
+    if (workspace && queryTab(v.screen)) {
+      const lines = [queryTabs[v.screen], 'Choose a connection in the local terminal'];
+      add('body:' + i, { text: fit(lines[i] ?? '', width), bold: i === 0 });
+      continue;
+    }
     const parts: ScreenSegment[] = [];
     if (split || v.focus === 'list') {
       const index = v.scroll + i;
@@ -230,11 +248,13 @@ export function screenRows(v: ViewState): ScreenRow[] {
     remaining -= label.length;
   }
   if (v.screen === 'approvals' && v.selectedId) control('v Review ', 'v');
-  control('m Manage ', 'm');
+  if (workspace) control('↵ Open ', 'enter');
+  else control('m Manage ', 'm');
   control('← ', 'left');
   control('→ ', 'right');
   if (v.focus === 'detail' || v.returnTo) control('Esc Back ', 'escape');
-  if (v.focus !== 'draft') {
+  if (workspace) control('m Manage ', 'm');
+  if (!workspace && v.focus !== 'draft') {
     control('↑ ', 'up');
     control('↓ ', 'down');
     if (v.focus === 'list') control('Enter Details ', 'enter');

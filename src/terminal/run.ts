@@ -4,7 +4,7 @@ import { emitKeypressEvents, type Key } from 'node:readline';
 import { PassThrough } from 'node:stream';
 import type { LocalClient } from '../service/protocol.js';
 import { request, type Operations } from '../service/router.js';
-import { approvalItem, initialView, type ViewState } from '../ui/model.js';
+import { approvalItem, initialView, queryTab, type ViewState } from '../ui/model.js';
 import { keyAction, reduce, screenCommand, unavailable } from '../ui/reduce.js';
 import { enterTerminal, leaveTerminal, render } from './render.js';
 
@@ -21,24 +21,6 @@ export function terminalKey(view: ViewState, key: string) {
     intent,
     notice: intent ? unavailable(intent) : '',
   };
-}
-
-// Field controllers own ordinary text while focused. Escape returns to navigation.
-interface Field {
-  handle(view: ViewState, key: string, text?: string): ViewState;
-}
-const editor: Field = {
-  handle(view, key, text) {
-    if (key === 'backspace')
-      return reduce(view, { type: 'draft', value: Array.from(view.draft).slice(0, -1).join('') });
-    if (text && !key.startsWith('ctrl+') && !/\p{Cc}/u.test(text))
-      return reduce(view, { type: 'draft', value: view.draft + text });
-    return view;
-  },
-};
-function focusField(view: ViewState, key: string): Field | undefined {
-  if (view.screen === 'editor' && key === 'i') return editor;
-  return undefined;
 }
 
 interface TerminalIO {
@@ -76,7 +58,6 @@ export async function runTerminal(
   const keys = new PassThrough();
   emitKeypressEvents(keys);
   let view = initialView(output.columns, output.rows);
-  let field: Field | undefined;
   let pasting = false,
     notice = '';
   const stop = new AbortController();
@@ -98,7 +79,7 @@ export async function runTerminal(
     output.write(
       management.active()
         ? '\x1b[H\x1b[2J' + management.render(view.width, view.height)
-        : render(view, !!field, notice)
+        : render(view, false, notice)
     );
   }
   function resize() {
@@ -137,32 +118,28 @@ export async function runTerminal(
       management.press(name, text, pasting);
       return;
     }
-    if (!field && name === 'v' && view.screen === 'approvals' && view.selectedId) {
+    if (name === 'v' && view.screen === 'approvals' && view.selectedId) {
       management.open({ target: 'approval:' + view.selectedId });
       return;
     }
-    if (!field && name === 'm') {
+    if (name === 'm') {
       management.open({
         target: ['security', 'credentials'].includes(view.screen) ? view.screen : 'home',
       });
       return;
     }
     notice = '';
-    // Focused fields consume text before navigation, including q and digits.
-    if (field) {
-      if (name === 'escape') field = undefined;
-      else view = field.handle(view, name, text);
-    } else if (name === 'q') {
-      quit();
+    if (
+      queryTab(view.screen) &&
+      (['return', 'enter', 'd'].includes(name) || (view.screen === 'editor' && name === 'i'))
+    ) {
+      management.open({ target: view.screen });
       return;
-    } else {
-      field = focusField(view, name);
-      if (!field) {
-        const step = terminalKey(view, name);
-        view = step.view;
-        notice = step.notice;
-      }
     }
+    if (name === 'q') return quit();
+    const step = terminalKey(view, name);
+    view = step.view;
+    notice = step.notice;
     paint();
   }
   let cursor: Operations['changes']['input'] = null;
@@ -192,7 +169,7 @@ export async function runTerminal(
         displayed?.length !== pending.length ||
         pending.some(({ id }, index) => id !== displayed[index].id);
       const menuChanged = management.pending(pending);
-      await management.check();
+      await management.check(reply.kind === 'snapshot' ? reply.connections : undefined);
       if (stop.signal.aborted) return;
       if (reply.kind === 'snapshot' || publicChanged || menuChanged) {
         view = reduce(view, {

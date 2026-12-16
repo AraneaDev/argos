@@ -374,7 +374,10 @@ export function createRecording(
     for (const item of live.values())
       if (item.historyKey === key) item.entry.summary.pinned = pinned;
   }
-  function prepareReveal(target: RecordingTarget, key: string): ReturnType<Controller['prepare']> {
+  function prepareReveal(
+    target: RecordingTarget,
+    key: string
+  ): ReturnType<Controller['prepare']> & { until: number; guard: AbortSignal } {
     const { item, ceiling } = lookup(target, key, 'live');
     if (!item?.reveal || !showsRows(ceiling)) throw Error('Reveal unavailable');
     const plan = disclosure.prepareReveal(item.reveal);

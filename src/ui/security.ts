@@ -59,6 +59,7 @@ export interface Controls {
       configured: boolean;
       authenticated: boolean;
       reviewId?: string;
+      revealId?: string;
       vaultConfigured: boolean;
       vaultUnlocked: boolean;
     };

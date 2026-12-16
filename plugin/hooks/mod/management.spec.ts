@@ -87,3 +87,20 @@ it.each(['edit', 'duplicate'])('offers only common fields for %s until the adapt
   await press('hotkey:enter')
   expect(port.runs[0]?.argv.at(-1)).toBe(kind + ':abc:4')
 })
+
+it.each(['queries', 'editor', 'pins', 'results'] as const)('opens %s inside a private local terminal without taking any data back', async screen => {
+  const port = fakePort({
+    files: { [ENV_PATH]: JSON.stringify({ node: '/node', cli: '/cli', home: '/private' }) },
+    run: () => ({ exitCode: 0, stdout: 'private-value' }),
+  })
+  const run = vi.spyOn(port.io.process, 'run')
+  const view = reduce(initialView(26, 7), { type: 'open', screen })
+  await port.io.state.managed.update(() => view)
+  const ui = { Box: 'Box', Button: 'Button', Text: 'Text' } as never
+  const tree = JSON.stringify(await drawManaged(port.io, ui, 'terminal', { bodyColumns: 26, scroll: { bodyRows: 7 } }))
+  expect(tree).toContain('d Open')
+  managedHandlers(port.io, view).press('hotkey:enter')
+  await port.advance()
+  expect(run).toHaveBeenCalledWith(['/node', '/cli', 'pane-helper', 'manage', '/private', screen], { terminal: true, env: { ARGOS_PUBLIC_DRAFT: '{}' } })
+  expect(JSON.stringify([...port.values])).not.toContain('private-value')
+})

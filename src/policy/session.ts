@@ -28,6 +28,7 @@ interface Plan {
 export interface Controller {
   clearReveals?(): void;
   reviewId?(): string | undefined;
+  revealId?(): string | undefined;
   read(
     operation: string,
     input: unknown,
@@ -327,6 +328,7 @@ export function createManagement(
         idleMs,
         authenticated: !!state?.controller,
         reviewId: state?.controller?.reviewId?.(),
+        revealId: state?.controller?.revealId?.(),
         vaultConfigured: !!config.get(saltKey),
         vaultUnlocked: vault.unlocked,
       };

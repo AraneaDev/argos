@@ -7,9 +7,7 @@ export const leaveTerminal = '\x1b[H\x1b[2J\x1b[0m\x1b[?2004l\x1b[?25h\x1b[?1049
 export function render(view: ViewState, editing: boolean, notice: string) {
   const lines = screenRows(view).map((row) => {
     if (row.key === 'keys') {
-      const hint = editing
-        ? 'Esc Finish draft'
-        : notice || (view.screen === 'editor' ? 'i Edit  q Quit' : 'q Quit');
+      const hint = editing ? 'Esc Finish draft' : notice || 'q Quit';
       let remaining = view.width - hint.length;
       const controls = editing
         ? []

@@ -54,6 +54,14 @@ function cursor(input: unknown): Cursor | undefined {
 /** Service-owned pages and private operations behind the interactive management session. */
 export function recordingControls(service: ReturnType<typeof createDiagnostics>, home: () => Page) {
   const { connections, recording } = service;
+  // A status poll must not read the page and cancel a pending authentication challenge.
+  // Track only its public live ID and expiry, including after the one-time token is spent.
+  let display: { key: string; guard: AbortSignal; until: number } | undefined;
+  function revealId() {
+    if (display && !display.guard.aborted && performance.now() < display.until) return display.key;
+    display = undefined;
+    return undefined;
+  }
   function label(id: string | null) {
     return (
       recordingLabels[recording.level(id)] +
@@ -145,8 +153,12 @@ export function recordingControls(service: ReturnType<typeof createDiagnostics>,
   }
   function prepare(operation: string, input: unknown): ReturnType<Controller['prepare']> {
     fields(input, 'id', 'revision', 'key', 'pinned', 'sql');
-    if (operation === 'activity-reveal')
-      return recording.prepareReveal(target(input, 'key'), item(input));
+    if (operation === 'activity-reveal') {
+      const key = item(input);
+      const plan = recording.prepareReveal(target(input, 'key'), key);
+      display = { key, guard: plan.guard, until: plan.until };
+      return plan;
+    }
     if (operation === 'activity-pin' && typeof input.pinned === 'boolean')
       return pin(target(input, 'key', 'pinned'), item(input), input.pinned);
     if (
@@ -157,5 +169,15 @@ export function recordingControls(service: ReturnType<typeof createDiagnostics>,
       return recording.prepareDraft(target(input, 'sql'), input.sql);
     throw Error('Invalid inspection');
   }
-  return { index, choices, label, read, prepare };
+  return {
+    index,
+    choices,
+    label,
+    read,
+    prepare,
+    revealId,
+    clearReveal: () => {
+      display = undefined;
+    },
+  };
 }
