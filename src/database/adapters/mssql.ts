@@ -185,10 +185,15 @@ export class MSSQLAdapter extends DatabaseAdapter {
           request.on('row', (row) => {
             if (count++ < managed.limit) kept.push(row);
           });
-          request.on('error', reject);
+          // Streaming diagnostics can precede release of the active request.
+          // Only the completion callback makes rollback safe on this transaction.
+          let failure: Error | undefined;
+          request.on('error', (error: Error) => {
+            failure ??= error;
+          });
           request.query(processedQuery, (error) => {
             managed.signal.removeEventListener('abort', cancel);
-            if (error) reject(error);
+            if (failure || error) reject(failure ?? error);
             else
               resolve(this.buildStreamedResult(kept, count, count > kept.length, startTime, query));
           });

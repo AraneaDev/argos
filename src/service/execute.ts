@@ -14,6 +14,7 @@ import {
 } from '../policy/evaluate.js';
 import { filterObjects, hasRestrictions, tokenize, type TableMetadata } from '../policy/objects.js';
 import type { Store } from '../storage/stores.js';
+import { closeBy, closeDeadline } from '../utils/close-deadline.js';
 import { publicDriverError } from '../utils/error-handler.js';
 import { catalog, type RunQuery } from './catalog.js';
 import type { createManagedRuntime } from './runtime.js';
@@ -195,6 +196,10 @@ export function createExecution(
         const driver = manager.getAdapter(id);
         if (!driver) throw Error('Driver unavailable');
         let physical = connection;
+        let drain = Promise.resolve();
+        function retire() {
+          void manager.closeConnection(id).catch(() => undefined);
+        }
         const run: RunQuery = async (sql, params = [], limit = extension.max_rows) => {
           before();
           const timeout = AbortSignal.timeout(extension.query_timeout);
@@ -205,15 +210,21 @@ export function createExecution(
             running.addEventListener('abort', interrupt, { once: true });
           });
           try {
-            const result = await Promise.race([
-              driver.executeQuery(physical, sql, [...params], { limit, signal: running }),
-              interrupted,
-            ]);
+            const pending = driver.executeQuery(physical, sql, [...params], {
+              limit,
+              signal: running,
+            });
+            if (transaction)
+              drain = pending.then(
+                () => undefined,
+                () => undefined
+              );
+            const result = await Promise.race([pending, interrupted]);
             running.throwIfAborted();
             before();
             return result;
           } catch (error) {
-            if (running.aborted) void manager.closeConnection(id).catch(() => undefined);
+            if (running.aborted && !transaction) retire();
             throw error;
           } finally {
             running.removeEventListener('abort', interrupt);
@@ -229,7 +240,13 @@ export function createExecution(
           await tx.commit();
           return value;
         } catch (error) {
-          await tx.rollback().catch(() => manager.closeConnection(id));
+          // Cancellation may win the race while the driver still owns the
+          // request. Bound the wait and retire the handle on timeout. A late
+          // completion still releases the transaction on its original handle.
+          await closeBy(
+            closeDeadline(),
+            drain.then(() => tx.rollback())
+          ).catch(retire);
           throw error;
         }
       }

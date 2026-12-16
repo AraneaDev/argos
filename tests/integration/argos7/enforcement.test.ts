@@ -465,3 +465,106 @@ test('failed transaction rolls back without driver replay or original values in 
   expect(JSON.stringify(runtime.stores.config.entries('audit:'))).not.toContain(canary);
   expect(db.prepare('SELECT id FROM sample').get()?.id).toBe(1);
 });
+
+async function streamingTransaction() {
+  const row = service.connections.get(id);
+  runtime.stores.config.set('connection:' + id, {
+    ...row,
+    config: { type: 'mssql', select_only: false },
+  });
+  const { connectionManager } = await service.acquire(id, row.revision);
+  let busy = false;
+  let completed!: () => void;
+  let started!: () => void;
+  const running = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const request = Object.assign(new EventEmitter(), {
+    cancel: jest.fn(),
+    query: jest.fn((_sql: string, done: () => void) => {
+      busy = true;
+      completed = () => {
+        busy = false;
+        done();
+      };
+      started();
+    }),
+  });
+  const tx = {
+    begin: jest.fn(async () => undefined),
+    request: () => request,
+    rollback: jest.fn(async () => {
+      if (busy) throw Error('EREQINPROG');
+    }),
+    commit: jest.fn(async () => undefined),
+  };
+  const connection = { transaction: () => tx } as unknown as DatabaseConnection;
+  jest.spyOn(connectionManager, 'getConnection').mockResolvedValue({ connection, type: 'mssql' });
+  jest.spyOn(connectionManager, 'getAdapter').mockReturnValue(new MSSQLAdapter({ type: 'mssql' }));
+  const close = jest.spyOn(connectionManager, 'closeConnection').mockResolvedValue();
+  const controller = new AbortController();
+  const result = call(
+    'sql_batch_query',
+    {
+      database: id,
+      transaction: true,
+      queries: [{ query: 'UPDATE sample SET id = 2' }, { query: 'SELECT id FROM sample' }],
+    },
+    controller.signal
+  );
+  await running;
+  return { request, tx, close, controller, result, complete: completed };
+}
+test.each(['error', 'cancel'])(
+  'SQL Server transaction drains a delayed stream after %s before rollback',
+  async (mode) => {
+    const { request, tx, close, controller, result, complete } = await streamingTransaction();
+    if (mode === 'cancel') controller.abort();
+    request.emit('error', Error(canary));
+    request.emit('error', Error('second diagnostic'));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(tx.rollback).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
+    complete();
+    const response = await result;
+    expect(response.isError).toBe(true);
+    expect(JSON.stringify(response)).not.toContain(canary);
+    expect(tx.rollback).toHaveBeenCalledTimes(1);
+    expect(tx.commit).not.toHaveBeenCalled();
+    expect(request.query).toHaveBeenCalledTimes(1);
+    expect(request.cancel).toHaveBeenCalledTimes(mode === 'cancel' ? 1 : 0);
+  }
+);
+test('SQL Server transaction bounds a stalled cancellation and rolls back on late completion', async () => {
+  jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+  try {
+    const { tx, controller, close, complete, result } = await streamingTransaction();
+    controller.abort();
+    await jest.advanceTimersByTimeAsync(5100);
+    expect((await result).isError).toBe(true);
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(tx.rollback).not.toHaveBeenCalled();
+    complete();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(tx.rollback).toHaveBeenCalledTimes(1);
+    expect(tx.commit).not.toHaveBeenCalled();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+test('SQL Server transaction retires a handle when rollback never settles', async () => {
+  jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+  try {
+    const { request, tx, close, complete, result } = await streamingTransaction();
+    tx.rollback.mockImplementationOnce(() => new Promise<void>(() => undefined));
+    request.emit('error', Error(canary));
+    complete();
+    await jest.advanceTimersByTimeAsync(5100);
+    expect((await result).isError).toBe(true);
+    expect(tx.rollback).toHaveBeenCalledTimes(1);
+    expect(tx.commit).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledTimes(1);
+  } finally {
+    jest.useRealTimers();
+  }
+});
