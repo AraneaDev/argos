@@ -13,8 +13,10 @@ import { once } from 'node:events';
 import { createConnection, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
+import { claim, endpoint as serviceEndpoint } from '../../../src/service/endpoint.js';
 
 const unix = process.platform === 'win32' ? test.skip : test;
 const env = {
@@ -58,6 +60,22 @@ async function client(hold = 0) {
   );
   return JSON.parse(stdout) as { serviceId: string; status: { pid: number; serviceId: string } };
 }
+
+test('startup tolerates a lock reader while excluding a second owner', async () => {
+  const reader = new DatabaseSync(join(home, 'service.lock'));
+  try {
+    reader.exec('BEGIN; SELECT * FROM sqlite_schema');
+    const address = serviceEndpoint(home);
+    const owner = await claim(home, address);
+    try {
+      await expect(claim(home, address)).rejects.toMatchObject({ errcode: 5 });
+    } finally {
+      owner.close();
+    }
+  } finally {
+    reader.close();
+  }
+});
 
 test('simultaneous independent launches share one process and drain requests on close', async () => {
   const [a, b] = await Promise.all([client(100), client(100)]);

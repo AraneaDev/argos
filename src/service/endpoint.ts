@@ -195,7 +195,8 @@ export async function dial({ path, key }: Endpoint): Promise<Socket | undefined>
 export async function claim(home: string, address: Endpoint) {
   const lock = new DatabaseSync(join(home, 'service.lock'));
   try {
-    lock.exec('BEGIN EXCLUSIVE');
+    // Reserve the sole writer slot while other launchers read the lock database.
+    lock.exec('BEGIN IMMEDIATE');
     const { path } = address;
     const existing = await dial(address);
     if (existing) {
