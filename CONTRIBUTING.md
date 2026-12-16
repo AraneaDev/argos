@@ -4,7 +4,7 @@
 
 ```bash
 git clone https://github.com/AraneaDev/argos.git
-cd Argos
+cd argos
 npm install     # installs deps and the git hooks (via husky)
 npm run build
 ```
@@ -43,10 +43,11 @@ The credential guard exists because this project's whole purpose is holding data
 
 ```bash
 npm run validate       # lint:check + format:check + type-check + test
-npm run validate-docs  # version references across README and docs
+npm run build
+npm run validate-docs  # release markers, managed package and current guides
 ```
 
-Both run in CI. `validate-docs` fails if the version in `package.json` drifts from `SERVER_VERSION`, the README title, or the version references in `docs/`.
+Build before checking the documentation. `validate-docs` compares version markers, checks the managed entry points and verifies the MCP reference against the built registry.
 
 ## Releases
 
@@ -59,11 +60,11 @@ You do not bump versions by hand — there is no `bump-version` script any more.
 Version numbers live in `package.json` and in four annotated locations, which release-please rewrites from `release-please-config.json`:
 
 - `src/types/index.ts` — `SERVER_VERSION`
-- `README.md` — the title
+- `plugin/.claude-plugin/plugin.json` — the plugin version
 - `docs/api/typescript-api.md`
 - `docs/tutorials/01-installation.md`
 
-Each is marked with an `x-release-please-version` comment. If you add another place the version appears, annotate it and add the file to `release-please-config.json`, or `validate-docs` will start failing on the next release.
+The generic files have release-please version markers. If you add another place the version appears, annotate it and add the file to `release-please-config.json`, or `validate-docs` will start failing on the next release.
 
 Publishing to npm is wired up but dormant (`if: false` in `.github/workflows/release-please.yml`) — Argos is not on the registry yet.
 
@@ -71,10 +72,12 @@ Publishing to npm is wired up but dormant (`if: false` in `.github/workflows/rel
 
 ```bash
 npm run build
-claude mcp add argos-dev -- node "$(pwd)/dist/cli.js" serve --config "$(pwd)/config.ini"
+dev_home="$(mktemp -d)"
+node dist/cli.js setup --encrypt --managed-home "$dev_home"
+claude mcp add argos-dev -- node "$(pwd)/dist/cli.js" serve --managed-home "$dev_home"
 claude mcp list
 ```
 
 Use a distinct name like `argos-dev` so a working registration is not clobbered. Remove it with `claude mcp remove argos-dev`. MCP servers are resolved at session start, so restart Claude Code after a rebuild.
 
-Never write to stdout from server code — stdout carries the JSON-RPC stream and anything else on it corrupts the protocol. Use the logger, which writes to `argos.log`.
+Use the same disposable home when unlocking the store and following the [development setup](docs/development/development-setup.md). Reserve server stdout for JSON-RPC. Keep credentials and query data out of diagnostics.

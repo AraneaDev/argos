@@ -1,5 +1,8 @@
 # Argos Deployment Guide
 
+> **Legacy Argos 6 guide.**
+> These instructions apply to the older INI workflow. For managed Argos, see [installation](../install.md), [migration](../commands.md), [connections](../connections.md) and [MCP tools](../api/mcp-tools-reference.md).
+
 ## What deploying this means
 
 Argos speaks the Model Context Protocol over stdio. The MCP client starts the

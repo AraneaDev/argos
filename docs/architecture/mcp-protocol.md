@@ -1,5 +1,8 @@
 # MCP Protocol Implementation
 
+> **Legacy Argos 6 guide.**
+> These instructions apply to the older INI workflow. For managed Argos, see [installation](../install.md), [migration](../commands.md), [connections](../connections.md) and [MCP tools](../api/mcp-tools-reference.md).
+
 This document details how the Argos implements the Model Context Protocol (MCP) for seamless integration with Claude Code and other MCP-compatible clients.
 
 ## Table of Contents

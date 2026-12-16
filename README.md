@@ -4,14 +4,13 @@
 
 <img src="docs/media/mark.svg" width="56" alt="">
 
-**See every query your agent runs.**
+**Manage database access for your agents.**
 
 [Install](#install) · [Documentation](https://argos.aranea.dev/) · [Tool page](https://aranea.dev/tools/argos)
 
 [![Release](https://img.shields.io/github/v/release/AraneaDev/argos?label=release)](https://github.com/AraneaDev/argos/releases)
 [![Tool page](https://img.shields.io/badge/tool%20page-aranea.dev-0b7285)](https://aranea.dev/tools/argos)
 [![CI](https://img.shields.io/github/actions/workflow/status/AraneaDev/argos/ci.yml?label=CI)](https://github.com/AraneaDev/argos/actions/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/tests-2172%20passing-2b8a3e)](tests/)
 [![Coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FAraneaDev%2Fargos%2Fgh-pages%2Fcoverage.json)](https://github.com/AraneaDev/argos/actions/workflows/ci.yml)
 [![License](https://img.shields.io/github/license/AraneaDev/argos?label=license&color=yellow)](./LICENSE)
 [![Language](https://img.shields.io/github/languages/top/AraneaDev/argos)](https://github.com/AraneaDev/argos)
@@ -21,31 +20,33 @@
 
 </div>
 
-Argos connects Claude Code to databases you configure. Compare an answer with the SQL and the rows it returned. Give each connection only the access it needs.
-
-![Inspecting SQL and results in the Queries tab](docs/images/claude-code/queries.png)
+Argos gives MCP clients access to PostgreSQL, MySQL, SQL Server and SQLite. You manage connections, review requests and inspect activity in a terminal or from Claude Code. Every client using the same managed home shares its enabled connections. Start with a read-only account on a test database.
 
 ## Install
 
-Use Node.js 24.15+, npm 10+ and the Claude Code CLI. Download the `argos-mcp-*.tgz` file from the [latest GitHub release](https://github.com/AraneaDev/argos/releases/latest) into an empty directory. From that directory, run the following commands. Start with a test database and a read-only account.
+These instructions cover the managed Argos 7 build. You need Node.js 24.15+ and npm 10+. Use a [managed build](docs/install.md) in a separate directory from any older installation. In a directory containing just one Argos package tarball, run the following in a POSIX shell.
 
 ```sh
-mkdir -p "$HOME/.config/argos"
-npm install --prefix "$HOME/.local/share/argos" ./argos-mcp-*.tgz
-argos="$HOME/.local/share/argos/node_modules/.bin/argos"
-config="$HOME/.config/argos/config.ini"
-"$argos" --version
-"$argos" setup --config "$config"
-claude mcp add argos --scope user -- "$argos" serve --config "$config"
-"$argos" install-plugin --config "$config" --execute
+npm install --prefix "$HOME/.local/share/argos7" ./argos-mcp-*.tgz
+argos="$HOME/.local/share/argos7/node_modules/.bin/argos"
+"$argos" help
+"$argos" setup --encrypt
 ```
 
-The [installation guide](docs/install.md) also covers building from source and previewing the pane installation.
+Choose storage encryption **before** starting a server or opening a new home normally. Keep the passphrase separately. To use unencrypted local storage instead, start with `"$argos" setup`. Choose management security, add a [connection](docs/connections.md), test it and explicitly enable it. [Migrating an INI?](docs/commands.md) Review the import before changing registrations.
 
-## Inspect a query
+## Use Claude Code
 
-Start a fresh session. Ask Claude to count the rows in a table you know. Open `/argos`, choose **Queries** and select the count. Check the connection, filters and result against the answer.
+The terminal works independently. To give Claude Code access, register the server, then preview and install the optional pane.
 
-[Connection examples](docs/connections.md) · [Permissions and redaction](docs/permissions.md)
+```sh
+claude mcp add argos --scope user -- "$argos" serve
+"$argos" install-plugin
+"$argos" install-plugin --execute
+```
+
+Restart Claude Code and open `/argos`. Ask for a count on the test database. Open [Queries](docs/claude-code/pane.md) and choose the connection to check the timing and row count. The default **Metadata only** recording keeps no SQL or results. To inspect sanitized SQL and bounded redacted rows, review [recording settings](docs/permissions.md#recording-and-retention) before running a query.
+
+[Installation and recovery](docs/install.md) · [Permissions](docs/permissions.md) · [MCP tools](docs/api/mcp-tools-reference.md) · [All guides](docs/README.md)
 
 [License](LICENSE) · [Changelog](CHANGELOG.md)

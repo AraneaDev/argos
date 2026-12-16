@@ -1,5 +1,8 @@
 # Security Hardening Guide
 
+> **Legacy Argos 6 guide.**
+> These instructions apply to the older INI workflow. For managed Argos, see [installation](../install.md), [migration](../commands.md), [connections](../connections.md) and [MCP tools](../api/mcp-tools-reference.md).
+
 This guide provides comprehensive security recommendations for deploying the Argos in production environments. Follow these guidelines to ensure your deployment is secure and resilient against threats.
 
 ## Security Architecture Overview

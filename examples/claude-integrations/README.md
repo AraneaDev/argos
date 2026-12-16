@@ -1,5 +1,7 @@
 # Claude Integrations Examples
 
+> **Legacy Argos 6 examples.** These examples describe the old INI workflow. Use [managed setup](../../docs/install.md) and the [SQLite walkthrough](../../docs/guides/quick-start.md) for the current CLI.
+
 This directory contains comprehensive examples for integrating Argos with various Claude interfaces and workflows. Learn how to configure, optimize, and troubleshoot Claude integrations.
 
 ## Directory Structure

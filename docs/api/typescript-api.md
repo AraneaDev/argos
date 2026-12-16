@@ -1,22 +1,9 @@
 # TypeScript API Reference
 
-This document provides comprehensive TypeScript API documentation for the Argos. It covers all interfaces, types, classes, and functions available for developers working with or extending the server.
+> **Legacy Argos 6 guide.**
+> These instructions apply to the older INI workflow. For managed Argos, see [installation](../install.md), [migration](../commands.md), [connections](../connections.md) and [MCP tools](../api/mcp-tools-reference.md).
 
-## What this covers
-
-Describes the source as of v6.2.1 <!-- x-release-please-version -->. These are
-the internal types and classes of the server, for anyone reading or extending
-it. They are not a supported import surface: the package publishes `dist/` but
-declares no `types` entry and no `exports` map, so names here can change without
-a major version.
-
-For the interface that *is* stable, see the
-[MCP Tools Reference](./mcp-tools-reference.md): the tools, their arguments and
-their responses are what a client depends on.
-
-Coverage figures are deliberately not quoted here, because a number written into
-a document is wrong the week after. Run `npm run test:coverage` for the current
-state.
+This page tracks the package marker as of v6.2.1 <!-- x-release-please-version --> for release checks. The archived internal classes below describe the older implementation. The supported client interface is the [MCP tools reference](./mcp-tools-reference.md).
 
 ## Table of Contents
 

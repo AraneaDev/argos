@@ -1,5 +1,8 @@
 # Field Redaction Configuration
 
+> **Legacy Argos 6 guide.**
+> These instructions apply to the older INI workflow. For managed Argos, see [installation](../install.md), [migration](../commands.md), [connections](../connections.md) and [MCP tools](../api/mcp-tools-reference.md).
+
 The Argos supports automatic redaction of sensitive fields in query results to protect privacy and comply with data protection regulations.
 
 ## Overview

@@ -1,5 +1,8 @@
 # Security Guide
 
+> **Legacy Argos 6 guide.**
+> These instructions apply to the older INI workflow. For managed Argos, see [installation](../install.md), [migration](../commands.md), [connections](../connections.md) and [MCP tools](../api/mcp-tools-reference.md).
+
 ## What protects what
 
 Argos runs with credentials you give it, driven by a model that will send it

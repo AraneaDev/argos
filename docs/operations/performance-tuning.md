@@ -1,5 +1,8 @@
 # Performance Tuning
 
+> **Legacy Argos 6 guide.**
+> These instructions apply to the older INI workflow. For managed Argos, see [installation](../install.md), [migration](../commands.md), [connections](../connections.md) and [MCP tools](../api/mcp-tools-reference.md).
+
 ## Where the time actually goes
 
 Argos does very little work of its own. A slow session is nearly always one of

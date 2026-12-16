@@ -1,5 +1,8 @@
 # Design Decisions
 
+> **Legacy Argos 6 guide.**
+> These instructions apply to the older INI workflow. For managed Argos, see [installation](../install.md), [migration](../commands.md), [connections](../connections.md) and [MCP tools](../api/mcp-tools-reference.md).
+
 This document records important architectural and design decisions made during the development of the Argos, along with the reasoning, alternatives considered, and trade-offs involved.
 
 ## Table of Contents

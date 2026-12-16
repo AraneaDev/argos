@@ -2,12 +2,12 @@
 
 ## Prerequisites
 
-- Node.js 24 or newer, with npm
+- Node.js 24.15 or newer, with npm 10+
 - Git
 - A database to test against. SQLite needs nothing installed and is enough for
   most work; the other adapters need a reachable server.
 
-There is no Docker Compose file, no `.env` handling and no migration tooling in
+There is no Docker Compose file, no `.env` handling and no database migration tooling in
 this repository. Argos connects to databases you already have; it does not
 create or manage any.
 
@@ -21,44 +21,20 @@ npm run build
 ```
 
 `npm install` runs husky, which installs the pre-commit hook. `npm run build`
-type-checks first, then compiles to `dist/` and marks the two entry points
-executable.
+type-checks first, then compiles to `dist/` and marks the three entry points executable.
 
-Create a configuration to work against:
-
-```bash
-npm run setup          # interactive wizard
-# or
-cp config.ini.template config.ini && $EDITOR config.ini
-chmod 600 config.ini
-```
-
-The quickest useful configuration is a SQLite file, which needs no server:
-
-```ini
-[database.scratch]
-type=sqlite
-file=./scratch.sqlite
-select_only=true
-
-[extension]
-max_rows=1000
-query_timeout=30000
-```
-
-Run the server against it:
+Use a separate private home. Follow [the SQLite walkthrough](../guides/quick-start.md) to create a disposable database.
 
 ```bash
-node dist/cli.js serve --config ./config.ini
+dev_home="$(mktemp -d)"
+node dist/cli.js setup --encrypt --managed-home "$dev_home"
+node dist/cli.js connections --managed-home "$dev_home"
 ```
 
-It waits for JSON-RPC on stdin and logs to `argos.log`. It will look idle,
-because it is: the client drives it. `Ctrl+C` to stop.
-
-To exercise it the way a client does, register the local build:
+Reopen with `node dist/cli.js tui --managed-home "$dev_home"` to unlock after the service exits. To use the local build with Claude Code, choose a distinct registration name and the same home.
 
 ```bash
-claude mcp add argos-dev -- node "$(pwd)/dist/cli.js" serve --config "$(pwd)/config.ini"
+claude mcp add argos-dev -- node "$(pwd)/dist/cli.js" serve --managed-home "$dev_home"
 ```
 
 ## The scripts you will use
@@ -77,7 +53,7 @@ claude mcp add argos-dev -- node "$(pwd)/dist/cli.js" serve --config "$(pwd)/con
 | `npm run validate` | lint:check, format:check, type-check, test — run this before pushing |
 | `npm run validate-docs` | Checks the docs against the code for the things it can verify |
 | `npm run build` | Clean, type-check, compile |
-| `npm run build:fast` | esbuild bundle; quicker, for iterating |
+| `npm run build:fast` | TypeScript compilation without type checking |
 
 `npm run validate` is what CI runs, so a clean run locally means a clean run
 there.
@@ -99,17 +75,7 @@ separately because a squash merge takes the title as the commit subject.
 
 ## Debugging
 
-The server never writes to stdout: that stream carries JSON-RPC, and anything
-else on it breaks the client. Everything goes to `argos.log`, rotated to
-`argos.log.1` on each start.
-
-```bash
-tail -f argos.log
-grep -E '\[(ERROR|CRITICAL)\]' argos.log
-```
-
-`SSH_DEBUG=true` adds the ssh2 handshake trace to the same file. There is no
-general verbosity switch; the level is INFO.
+Reserve server stdout for JSON-RPC. Use `node dist/cli.js doctor --managed-home "$dev_home"` to inspect a running service and [the private terminal](../claude-code/pane.md) for activity and audit. Keep secrets out of reports.
 
 For a single test, jest's own filtering is usually enough:
 
@@ -127,9 +93,14 @@ node --inspect-brk node_modules/.bin/jest --runInBand tests/unit/some.test.ts
 
 ```
 src/
-  index.ts                 entry point; starts the server
-  setup.ts                 entry point; the configuration wizard
-  classes/                 SQLMCPServer and the managers it coordinates
+  cli.ts                   terminal, setup, inspection, plugin and stdio commands
+  index.ts, setup.ts       compatibility entry points
+  service/                 local owner, IPC, stdio and execution
+  management/, ui/         interactive controls and shared screens
+  terminal/                terminal input and protected review
+  policy/, activity/       policy, disclosure and retention
+  migration/, storage/     INI import and managed stores
+  credentials/             credential providers
   database/adapters/       one adapter per engine, over a shared base class
   tools/                   MCP tool definitions, dispatcher, handlers
   types/                   shared types
@@ -138,7 +109,7 @@ tests/
   unit/                    mirrors src/
   integration/             server and tunnel behaviour end to end
   fixtures/                shared test data
-examples/                  templates to copy, including a custom adapter
+examples/                  legacy examples and a custom adapter
 scripts/                   validate-documentation.js, verify-sqlite-streaming.cjs
 ```
 

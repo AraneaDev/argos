@@ -1,5 +1,8 @@
 # Configuration Guide
 
+> **Legacy Argos 6 guide.**
+> These instructions apply to the older INI workflow. For managed Argos, see [installation](../install.md), [migration](../commands.md), [connections](../connections.md) and [MCP tools](../api/mcp-tools-reference.md).
+
 This comprehensive guide covers all configuration options for the Argos, from basic setup to advanced enterprise deployments.
 
 ## Table of Contents
@@ -116,7 +119,7 @@ value Argos cannot read is reported instead of guessed.
 | `timeout` | `30000` | Connection timeout (ms) | `15000` |
 | `mcp_configurable` | `false` | Allow MCP tools to modify this database config | `true` |
 | `require_readonly_role` | `false` | Refuse a `select_only` connection whose database role can write, or whose privileges could not be checked. Off, the check only warns; see [Database role check](security-guide.md#database-role-check) | `true` |
-| `name_check` | `true` | Check column names against the cached schema before a SELECT runs; see [Name Checking](../api/mcp-tools-reference.md#name-checking) | `false` |
+| `name_check` | `true` | Check column names against the cached schema before a SELECT runs; see [Name Checking](security-guide.md#name-check) | `false` |
 
 #### SQLite-Specific Parameters
 | Parameter | Description | Example |

@@ -1,159 +1,44 @@
-# Connection examples
+# Manage connections
 
-## Configuration examples
+Open `argos setup` or press `m` in the terminal. In the [Claude Code pane](./claude-code/pane.md), press `m` and choose **Manage all · including disabled**. Sign in if prompted. Changes apply to the selected managed home.
 
-### Production PostgreSQL with SSH
-```ini
-[database.production]
-type=postgresql
-host=internal-db.company.local
-port=5432
-database=production_app
-username=readonly_user
-password=secure_random_password
-ssl=true
-select_only=true
-timeout=15000
+## Connect a test database
 
-# SSH Tunnel Configuration
-ssh_host=bastion.company.com
-ssh_port=22
-ssh_username=tunnel_user
-ssh_private_key=/secure/path/ssh_key
-# Required: without a pinned fingerprint the tunnel refuses to connect, rather
-# than trusting whatever host key it is offered. Get it from the bastion with
-#   ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
-ssh_host_fingerprint=SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU
+1. Choose **New connection** → **sqlite**. Enter a unique **name**, such as `scratch`, and an absolute **file** path to an existing test database. Use Enter to edit and accept a field, Ctrl+U to clear it and Esc to cancel.
+2. Keep **enabled** false, **select only** true, **Permission profile** set to **Read-only**, **Redaction profile** set to **Secrets** and **Allow temporary reveal** false. Check **Recording** before running queries. [Metadata only](./permissions.md#recording-and-retention) is the default.
+3. Choose **Save offline** or press `s`. Page through the review with `j` and confirm with `y`. This validates the settings without reaching the database.
+4. Open **scratch** and choose **Test**. Confirm the request. Management can test a disabled connection. Inspect the observed time and applicable checks for DNS, SSH, network, TLS, authentication, database access and privileges. A saved status describes the last test. Argos never polls the database for connectivity.
+5. Choose **Enable** and review the policy and shared access. Every client using this managed home can now request permitted operations. Check `argos connections` and `argos schema scratch`. To stop access choose **Disable**. Disabled entries disappear from MCP discovery and cannot be called by ID.
 
-[security]
-max_joins=5
-max_subqueries=3
-max_complexity_score=50
-```
+An unreachable enabled connection stays listed when discovery is allowed. Use **Edit** to correct it, or **Duplicate** to start a separate disabled draft. Review the endpoint and select credentials again. **Paste URI** accepts a connection string in the private terminal and discards any password. Never put a URI with secrets in a command, public pane field or chat.
 
-### Azure SQL without a password
+## Server databases
 
-The Azure CLI's own sign-in is the credential, so no secret is written to
-`config.ini` at all.
+First open **Credentials and SSH** → **New database credential**. Choose a provider and a descriptive name. Enter a stored secret only after reviewing the prompt. For `vault`, first use **Security and vault** → **Create vault** or **Unlock vault**. The `native` provider requires an available operating-system credential store. With `environment`, enter the variable name and make the value available to the process starting the service.
 
-```ini
-[database.azure_sql]
-type=mssql
-host=your-server.database.windows.net
-port=1433
-database=your_database_name
-authentication=azure-cli
-select_only=true
+Choose **New connection**, select the adapter and set **Database credential**. For a database called `reports`, use the actual hostname, port, database and a dedicated reader username. These are example endpoints.
 
-# Only when the server's tenant is not the CLI's active context, which is the
-# usual case for an account with access to several tenants. Must be the GUID.
-# azure_tenant_id=00000000-0000-0000-0000-000000000000
-```
+| Adapter | Host | Typical port | Login |
+| --- | --- | --- | --- |
+| `postgresql` | `pg.example.test` | 5432 | Password or Azure CLI |
+| `mysql` | `mysql.example.test` | 3306 | Password |
+| `mssql` | `sql.example.test` | 1433 | Password or Azure CLI |
 
-Needs `az login` beforehand, and the signed-in identity mapped as a database
-user. Map a dedicated reader identity, or a group, with `db_datareader` only:
+New network connections start with TLS and certificate verification enabled. Verify the hostname and trusted certificate chain before connecting. Review timeouts, row, batch and complexity limits in the form. Keep a database role with only the required grants. See [Permissions](./permissions.md#database-access) for the read-only role check.
 
-```sql
-CREATE USER [argos-readers] FROM EXTERNAL PROVIDER;
-ALTER ROLE db_datareader ADD MEMBER [argos-readers];
-```
+### Azure CLI
 
-Do not let Argos sign in as the server's Entra admin: the admin is a member of
-`db_owner` in every user database and enters each one as `dbo`, so the only thing
-between the agent and a `DELETE` is Argos's filter. Argos checks this on connect
-and warns (see the [database role check](./guides/security-guide.md#database-role-check)).
-Encryption and certificate verification are forced on for this mode, because an
-access token is a bearer credential and an unverified connection hands it to
-whoever answers.
+For Azure Database for PostgreSQL and Azure SQL, install the Azure CLI in the service environment and sign in with `az login` as a dedicated reader mapped in the database. For a separate local profile, set `AZURE_CONFIG_DIR` before signing in. Select `azure-cli` as the credential provider, choose `postgresql` or `sqlserver` and supply the tenant GUID and absolute Azure directory where needed. Select that credential on the matching connection and check **authentication**, tenant and directory agree. Use the mapped PostgreSQL username for PostgreSQL. Azure authentication requires verified TLS. Check the effective database identity before allowing agent access.
 
-#### A separate Azure identity for the agent
+### SSH
 
-The Azure CLI keeps its sign-in in a profile directory, `~/.azure` unless
-`AZURE_CONFIG_DIR` says otherwise. Sign the reader identity in to a profile of
-its own, and start Argos with that variable, so the agent never uses your own,
-possibly admin, login:
+Create a **New SSH credential** for a password, private key path or local SSH agent. Keep key files private and available at the path the service sees. Choose **New SSH profile** to reuse the bastion across connections. Supply the bastion host, port, username, credential and a SHA256 host fingerprint obtained through a trusted channel. Keep host key checking enabled. Select the profile in the connection and use the database address reachable from the bastion.
 
-```bash
-export AZURE_CONFIG_DIR="$HOME/.azure-claude-ro"
-az login            # as the reader identity
-claude mcp add argos --scope user -e AZURE_CONFIG_DIR="$HOME/.azure-claude-ro" -- \
-  node "$(pwd)/dist/cli.js" serve --config "$HOME/.config/argos/config.ini"
-```
+Managed SSH listeners bind only to `127.0.0.1` or `::1`. Blank or `localhost` uses `127.0.0.1`. A legacy wildcard or external `ssh_local_host` blocks import. Correct the setting on a private copy and review the exact path you import. Arrange any network access in the service environment, including WSL.
 
-Your own shell keeps `~/.azure` and your own login. To give one database its own
-profile instead of the whole server, set `azure_config_dir` on it:
+## Changes and shared references
 
-```ini
-[database.azure_sql]
-type=mssql
-host=your-server.database.windows.net
-database=your_database_name
-authentication=azure-cli
-azure_config_dir=~/.azure-claude-ro
-```
-
-Then check who Argos is from inside a session, with `sql_query`:
-
-```sql
-SELECT USER_NAME() AS db_user, IS_ROLEMEMBER('db_owner') AS is_owner,
-       IS_ROLEMEMBER('db_datawriter') AS is_writer;
-```
-
-`db_user` should be the reader, and both flags `0`. `sql_test_connection` runs
-the same check and says so.
-
-See the [SQL Server guide](./databases/sql-server.md#azure-cli-authentication)
-for the details, including unattended use.
-
-### Azure Database for PostgreSQL without a password
-
-The same Azure CLI sign-in works for Azure Database for PostgreSQL. The Entra
-access token is the password, fetched fresh for every new connection because it
-is valid for 5 to 60 minutes.
-
-```ini
-[database.azure_pg]
-type=postgresql
-host=your-server.postgres.database.azure.com
-port=5432
-database=your_database_name
-username=argos-readers
-authentication=azure-cli
-select_only=true
-# azure_tenant_id=00000000-0000-0000-0000-000000000000
-```
-
-`username` is the Entra user or group as mapped in the database with
-`pgaadauth_create_principal`. TLS with certificate verification is forced, for
-the same reason as for Azure SQL. See the
-[PostgreSQL guide](./databases/postgresql.md#azure-database-for-postgresql-with-azure-cli-authentication).
-
-### Multi-Database Analytics Setup
-```ini
-[database.transactions]
-type=postgresql
-host=transactions-db.company.com
-database=transactions
-select_only=true
-
-[database.users]
-type=mysql
-host=users-db.company.com
-database=users
-select_only=true
-
-[database.analytics]
-type=sqlite
-file=./data/analytics.sqlite
-select_only=false
-
-[database.local_cache]
-type=sqlite
-file=./data/cache.sqlite
-select_only=false
-mcp_configurable=true
-
-[extension]
-max_rows=1000
-query_timeout=30000
-```
+- **New group** and the **group** field organize connections. Moving one preserves permissions. Under **Groups**, check the complete affected list before a bulk test, enable or disable. Inspect each outcome.
+- For rotation, create the replacement credential first. Select the old credential → **Replace**, review every dependent connection and SSH profile, then confirm. The old credential stays until separately removed. Reassign all uses before **Remove**.
+- A change can interrupt pending work and purge affected history, pins, drafts and caches. If another session changes settings, reopen the form and review again. Check the database outcome of interrupted writes before proceeding.
+- To move settings, see [export and encrypted backup](./operations/backup-recovery.md).

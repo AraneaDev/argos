@@ -1,5 +1,8 @@
 # Advanced Tutorial 4: Performance Optimization
 
+> **Legacy Argos 6 guide.**
+> These instructions apply to the older INI workflow. For managed Argos, see [installation](../install.md), [migration](../commands.md), [connections](../connections.md) and [MCP tools](../api/mcp-tools-reference.md).
+
 ## Overview
 
 This advanced tutorial focuses on comprehensive performance optimization strategies for Argos in production environments. You'll learn advanced query optimization, caching strategies, connection pooling, memory management, and system-level performance tuning.
@@ -346,7 +349,7 @@ After mastering performance optimization:
 
 - [Performance Tuning Guide](../operations/performance-tuning.md) - Detailed performance optimization
 - [Monitoring Documentation](../operations/monitoring.md) - System monitoring setup
-- [Database Optimization](../README.md#databases) - Database-specific optimizations
+- [Database Optimization](../README.md#argos-6-archive) - Database-specific optimizations
 - [Architecture Guide](../architecture/system-architecture.md) - System design principles
 
 ---

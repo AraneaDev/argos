@@ -1,5 +1,7 @@
 # Basic Setup Examples
 
+> **Legacy Argos 6 examples.** These examples describe the old INI workflow. Use [managed setup](../../docs/install.md) and the [SQLite walkthrough](../../docs/guides/quick-start.md) for the current CLI.
+
 This directory contains simple, minimal examples for getting started with Argos quickly. These examples are perfect for new users who want to get up and running in minutes.
 
 ## Directory Structure

@@ -1,5 +1,7 @@
 # SQLite Working Demo - 5 Minute Setup
 
+> **Legacy Argos 6 examples.** These examples describe the old INI workflow. Use [managed setup](../../../docs/install.md) and the [SQLite walkthrough](../../../docs/guides/quick-start.md) for the current CLI.
+
 **Objective**: Get Argos running with zero external dependencies in under 5 minutes.
 
 ## Prerequisites

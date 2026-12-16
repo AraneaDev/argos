@@ -13,7 +13,7 @@ There are many ways to contribute to this project:
 - ** Improve documentation** - Help make our docs clearer and more comprehensive
 - ** Submit code** - Fix bugs, implement features, or optimize performance
 - ** Write tests** - Improve test coverage and reliability
-- ** Enhance UI/UX** - Improve the setup wizard and user experience
+- ** Enhance UI/UX** - Improve the managed terminal and user experience
 
 ## Getting Started
 
@@ -48,11 +48,7 @@ There are many ways to contribute to this project:
 
 4. **Set Up Test Environment**
  ```bash
- # Copy configuration template
- cp config.ini.template config.ini
- 
- # Edit config.ini with your test database credentials
- # Use test/development databases only!
+ node dist/cli.js setup --encrypt --managed-home "$(mktemp -d)"
  ```
 
 5. **Run Tests**
@@ -152,53 +148,7 @@ There are many ways to contribute to this project:
 
 ## Project Structure
 
-Understanding the codebase structure will help you contribute more effectively:
-
-```
-src/
-|-- classes/ # Core service classes
-| |-- SQLMCPServer.ts # Main MCP protocol handler
-| |-- ConnectionManager.ts # Database connection management
-| |-- SecurityManager.ts # Query security and validation
-| |-- SchemaManager.ts # Database schema caching
-| \-- SSHTunnelManager.ts # SSH tunnel management
-|-- database/ # Database layer
-| \-- adapters/ # Database-specific implementations
-| |-- base.ts # Abstract adapter base class
-| |-- postgresql.ts # PostgreSQL adapter
-| |-- mysql.ts # MySQL adapter
-| |-- sqlite.ts # SQLite adapter
-| \-- mssql.ts # SQL Server adapter
-|-- types/ # TypeScript type definitions
-| |-- config.ts # Configuration types
-| |-- database.ts # Database-related types
-| |-- mcp.ts # MCP protocol types
-| |-- security.ts # Security-related types
-| \-- ssh.ts # SSH tunnel types
-|-- utils/ # Utility functions
-| |-- config.ts # Configuration parsing
-| |-- logger.ts # Logging utilities
-| \-- error-handler.ts # Error handling
-|-- setup/ # Interactive setup system
-| |-- wizard.ts # Setup wizard
-| \-- config-generator.ts # Configuration generation
-|-- index.ts # Server entry point
-\-- setup.ts # Setup script entry point
-
-tests/
-|-- fixtures/ # Test data and mocks
-|-- unit/ # Unit tests
-|-- integration/ # Integration tests
-\-- setup.ts # Test environment setup
-
-docs/ # Documentation
-|-- architecture/ # Architecture documentation
-|-- api/ # API reference
-|-- guides/ # User guides
-|-- tutorials/ # Step-by-step tutorials
-|-- operations/ # Deployment and operations
-\-- development/ # Development documentation
-```
+See the [managed project layout](./development-setup.md#layout).
 
 ## Coding Standards
 
@@ -409,18 +359,11 @@ What actually happened.
 - Database type: [e.g. PostgreSQL 13]
 
 **Configuration**
-```ini
-# Remove sensitive information like passwords
-[database.example]
-type=postgresql
-host=[REDACTED]
-# ... other settings
-```
+Describe the adapter, management mode and relevant settings. Omit credentials,
+connection strings, real endpoints and exported configuration files.
 
-**Logs/Error Messages**
-```
-Paste relevant logs here
-```
+**Error Messages**
+Include the sanitized status and failing step. Omit SQL and query results.
 
 **Additional Context**
 Any other context about the problem.

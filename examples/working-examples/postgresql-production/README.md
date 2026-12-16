@@ -1,5 +1,7 @@
 # PostgreSQL Production Setup - Working Example
 
+> **Legacy Argos 6 examples.** These examples describe the old INI workflow. Use [managed setup](../../../docs/install.md) and the [SQLite walkthrough](../../../docs/guides/quick-start.md) for the current CLI.
+
 **Objective**: Demonstrate production-ready PostgreSQL configuration with security, monitoring, and real-world data patterns.
 
 ## Prerequisites
