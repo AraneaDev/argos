@@ -8,16 +8,13 @@ import { cliEnv } from './cli'
 function choices(view: ViewState): Menu {
   const { target, fields } = view.launcher!
   if (target) {
-    const { kind } = launchTarget(target)
+    const { kind, id } = launchTarget(target)
+    // The public list omits the adapter. Only the name is common to every connection.
+    const available = id ? ['name'] : ordinaryFields.filter(key => key === 'name' || (kind === 'sqlite') === (key === 'file'))
     return {
       title: 'Manage · ' + kind,
       hint: 'Public fields only · no secrets',
-      items: [
-        ...ordinaryFields
-          .filter(key => key === 'name' || kind === 'edit' || kind === 'duplicate' || (kind === 'sqlite') === (key === 'file'))
-          .map(key => ({ key, label: key + ' · ' + (fields?.[key] ?? 'unchanged') })),
-        { key: 'local', label: 'Continue in local terminal' },
-      ],
+      items: [...available.map(key => ({ key, label: key + ' · ' + (fields?.[key] ?? 'unchanged') })), { key: 'local', label: 'Continue in local terminal' }],
     }
   }
   const row = selectedItem(view)
@@ -69,8 +66,9 @@ async function local(io: Port, target: string, fields: unknown) {
   if (!env.ok || !env.value.home) return void io.ui.toast('Managed Argos installation required')
   const { node, cli, home } = env.value
   try {
-    launchTarget(target)
-    const draft = ordinaryDraft(fields ?? {})
+    const { id } = launchTarget(target)
+    const validated = ordinaryDraft(fields ?? {})
+    const draft = id ? { name: validated.name } : validated
     const result = await io.process.run([node, cli, 'pane-helper', 'manage', home, target], {
       terminal: true,
       env: { ARGOS_PUBLIC_DRAFT: JSON.stringify(draft) },

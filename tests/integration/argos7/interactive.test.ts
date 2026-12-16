@@ -339,3 +339,48 @@ test('growing the review window cannot skip earlier pages and a remote lock clea
     await running;
   }
 });
+
+test('disconnect during masked entry discards input until acknowledgement before returning the terminal', async () => {
+  const { client } = await fixture();
+  const input = Object.assign(new PassThrough(), {
+    isTTY: true,
+    isRaw: false,
+    setRawMode: jest.fn(),
+  });
+  const output = Object.assign(new PassThrough(), { isTTY: true, columns: 60, rows: 10 });
+  let frames = '';
+  output.on('data', (data) => (frames += data.toString()));
+  const running = runTerminal(client, { input, output }, { target: 'home' }).catch(
+    (error) => error
+  );
+  const wait = async (text: string) => {
+    for (let i = 0; i < 200; i++) {
+      if (frames.split('\x1b[2J').pop()?.includes(text)) return;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    throw Error('Missing ' + text);
+  };
+  try {
+    await wait('Standard');
+    input.write('j\r');
+    await wait('Confirm');
+    input.write('y');
+    await wait('New password');
+    input.write(secret);
+    client.close();
+    await wait('disconnected');
+    input.write('q3i' + secret + '\x1b[200~\rq' + secret + '\x1b[201~');
+    output.emit('resize');
+    expect(input.setRawMode.mock.calls).toEqual([[true]]);
+    expect(frames).not.toContain(secret);
+    expect(frames.split('\x1b[2J').pop()).not.toContain('New password');
+    expect(frames).not.toContain('\x1b[?1049l');
+    input.write('\r');
+    expect(await running).toEqual(Error('Local service disconnected'));
+    expect(input.setRawMode.mock.calls).toEqual([[true], [false]]);
+    expect(input.listenerCount('data')).toBe(0);
+  } finally {
+    input.write('\x03');
+    await running;
+  }
+});

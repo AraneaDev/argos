@@ -408,6 +408,11 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
     press,
     render,
     active: () => active,
+    disconnect() {
+      const waitForAcknowledgement = !!prompt || revoked;
+      clear();
+      return waitForAcknowledgement;
+    },
     resetReview: () => {
       if (review) review.page = 0;
     },

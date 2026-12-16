@@ -66,3 +66,24 @@ it('stages ordinary fields, drops a pasted URI and hands over a real terminal wi
   })
   expect((await port.io.state.managed.read()).launcher).toBeUndefined()
 })
+
+it.each(['edit', 'duplicate'])('offers only common fields for %s until the adapter is known', async kind => {
+  const port = fakePort({ files: { [ENV_PATH]: JSON.stringify({ node: '/node', cli: '/cli', home: '/private' }) } })
+  const view = reduce(initialView(60, 14), { type: 'refresh', screen: 'connections', items: [{ id: 'abc', name: 'Demo', revision: 4 }] })
+  await port.io.state.managed.update(() => view)
+  const press = async (id: string) => {
+    managedHandlers(port.io, await port.io.state.managed.read()).press(id)
+    await port.advance()
+  }
+  await press('hotkey:m')
+  await press('manage:' + kind)
+  const ui = { Box: 'Box', Button: 'Button', Text: 'Text' } as never
+  const tree = JSON.stringify(await drawManaged(port.io, ui, 'terminal', { bodyColumns: 60, scroll: { bodyRows: 14 } }))
+  expect(tree).toContain('name ·')
+  expect(tree).not.toMatch(/(file|host|port|database|username) ·/)
+  await press('manage:host')
+  expect((await port.io.state.managed.read()).launcher?.editing).toBeUndefined()
+  await press('hotkey:down')
+  await press('hotkey:enter')
+  expect(port.runs[0]?.argv.at(-1)).toBe(kind + ':abc:4')
+})

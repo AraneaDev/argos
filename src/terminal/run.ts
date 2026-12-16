@@ -73,6 +73,10 @@ export async function runTerminal(
   const management = terminalManagement(client, paint, stop.signal);
   function paint() {
     if (stop.signal.aborted) return;
+    if (disconnected) {
+      output.write('\x1b[H\x1b[2JLocal service disconnected. Press Enter to exit.');
+      return;
+    }
     if (location && !management.active()) {
       quit();
       return;
@@ -90,7 +94,7 @@ export async function runTerminal(
   }
   function keypress(text: string | undefined, key: Key) {
     if (stop.signal.aborted) return;
-    if (key.ctrl && key.name === 'c') {
+    if (!pasting && key.ctrl && key.name === 'c') {
       quit();
       return;
     }
@@ -108,6 +112,11 @@ export async function runTerminal(
       : key.shift && key.name === 'tab'
         ? 'shift+tab'
         : (key.name ?? text ?? '');
+    if (disconnected) {
+      // Hold the raw terminal while the user finishes typing. Pasted returns cannot release it.
+      if (name === 'return' || name === 'enter') quit();
+      return;
+    }
     if (management.active()) {
       management.press(name, text, pasting);
       return;
@@ -158,7 +167,8 @@ export async function runTerminal(
     } catch {
       if (!stop.signal.aborted) {
         disconnected = true;
-        quit();
+        if (management.disconnect()) paint();
+        else quit();
       }
     }
   }
