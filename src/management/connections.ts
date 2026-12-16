@@ -32,6 +32,12 @@ export interface Group {
   id: string;
   name: string;
 }
+export interface BulkOutcome {
+  id: string;
+  ok: boolean;
+  status?: 'failed' | 'rolled-back';
+  reason?: string;
+}
 export type BulkAction = 'enable' | 'disable' | 'test';
 interface Hooks {
   /** Synchronously cancel pending decisions and fence old handles before yielding. */
@@ -350,7 +356,7 @@ export function createConnections(runtime: Runtime, hooks: Hooks) {
     rows: ConnectionDraft[],
     expected: number,
     added: Group[] = [],
-    mode: 'save' | 'restore' | 'disable' = 'save'
+    mode: 'save' | 'restore' = 'save'
   ) {
     const next = expected + 1;
     stores.transaction(() => {
@@ -372,9 +378,7 @@ export function createConnections(runtime: Runtime, hooks: Hooks) {
         throw Error('Connection conflict');
       const names = new Set(existing.filter((r) => !changed.has(r.id)).map((r) => label(r.name)));
       for (const input of rows) {
-        // Revocation must remain possible when a provider or policy is missing.
-        const row =
-          mode === 'disable' ? { ...get(input.id), enabled: false } : validate(input, known);
+        const row = validate(input, known);
         if (names.has(label(row.name))) throw Error('Connection name conflict');
         names.add(label(row.name));
         store.set('connection:' + row.id, { ...row, revision: next });
@@ -414,7 +418,7 @@ export function createConnections(runtime: Runtime, hooks: Hooks) {
       members: rows.map(({ id, name, policyId, enabled }) => ({ id, name, policyId, enabled })),
     };
   }
-  async function bulk(review: ReturnType<typeof reviewGroup>) {
+  async function bulk(review: ReturnType<typeof reviewGroup>): Promise<BulkOutcome[]> {
     const current = reviewGroup(review.groupId, review.action);
     if (!current.ids.length || !isDeepStrictEqual(copy(current), copy(review)))
       throw Error('Review affected connections again');
@@ -433,12 +437,48 @@ export function createConnections(runtime: Runtime, hooks: Hooks) {
       }
       return results;
     }
-    publish(
-      rows.map((r) => ({ ...r, enabled: current.action === 'enable' })),
-      current.revision,
-      [],
-      current.action === 'disable' ? 'disable' : 'save'
-    );
+    // No names change here. Revocation must work even with legacy names or missing references.
+    const failures = new Map<string, string>();
+    const rollback = new Error('Group change rolled back');
+    try {
+      stores.transaction(() => {
+        requireRevision(current.revision);
+        const known = groups();
+        const next = current.revision + 1;
+        for (const row of rows) {
+          let updated: ConnectionDraft = { ...row, enabled: false };
+          if (current.action === 'enable') {
+            try {
+              updated = validate({ ...row, enabled: true }, known);
+            } catch {
+              failures.set(
+                row.id,
+                row.policyId === 'legacy'
+                  ? 'Choose a permission profile before enabling'
+                  : 'Check connection settings and references'
+              );
+              continue;
+            }
+          }
+          try {
+            store.set('connection:' + row.id, { ...updated, revision: next });
+          } catch {
+            failures.set(row.id, 'Unable to store change');
+            throw rollback;
+          }
+        }
+        if (failures.size) throw rollback;
+        store.set('revision', next);
+      });
+    } catch (error) {
+      if (error !== rollback) throw error;
+      return rows.map(({ id }) =>
+        failures.has(id)
+          ? { id, ok: false, status: 'failed', reason: failures.get(id) }
+          : { id, ok: false, status: 'rolled-back' }
+      );
+    }
+    hooks.invalidate(current.ids);
     return rows.map(({ id }) => ({ id, ok: true }));
   }
   return {

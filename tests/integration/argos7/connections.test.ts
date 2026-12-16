@@ -161,9 +161,15 @@ test('two sessions, gated writable migration, ungrouped review, atomic malformed
   const a = connectionForm(manager),
     b = connectionForm(manager);
   const affected = await a.dispatch({ type: 'review', action: 'enable' });
-  await expect(a.dispatch({ type: 'confirm', ids: affected.review!.ids })).rejects.toThrow(
-    /permission/
-  );
+  const denied = await a.dispatch({ type: 'confirm', ids: affected.review!.ids });
+  expect(denied.outcomes).toEqual([
+    {
+      id: row.id,
+      ok: false,
+      status: 'failed',
+      reason: 'Choose a permission profile before enabling',
+    },
+  ]);
   await a.dispatch({ type: 'edit', id: row.id });
   await b.dispatch({ type: 'edit', id: row.id });
   await a.dispatch({ type: 'set', field: 'policyId', value: 'read-only' });
@@ -221,4 +227,52 @@ test('guided credential selection, group assignment and emergency disable after 
   expect(manager.discover()).toHaveLength(0);
   expect(invalidate).toHaveBeenLastCalledWith([row.id]);
   expect(networkCalls).toBe(0);
+});
+
+test('mixed group reports invalid members and rolls back valid members together', async () => {
+  const good = newConnection('sqlite');
+  good.name = 'Working';
+  good.config.file = ':memory:';
+  await manager.saveConnection(good, 0);
+  const bad = manager.duplicate(good.id);
+  bad.policyId = 'legacy';
+  await manager.saveConnection(bad, 1);
+  invalidate.mockClear();
+  const form = connectionForm(manager);
+  const review = await form.dispatch({ type: 'review', action: 'enable' });
+  const result = await form.dispatch({ type: 'confirm', ids: review.review!.ids });
+  expect(result.outcomes).toEqual(
+    expect.arrayContaining([
+      { id: good.id, ok: false, status: 'rolled-back' },
+      {
+        id: bad.id,
+        ok: false,
+        status: 'failed',
+        reason: 'Choose a permission profile before enabling',
+      },
+    ])
+  );
+  expect(manager.revision()).toBe(2);
+  expect(manager.discover()).toHaveLength(0);
+  expect(invalidate).not.toHaveBeenCalled();
+});
+test('revocation skips name checks on changed and unrelated legacy entries', async () => {
+  const row = newConnection('sqlite');
+  row.name = 'Main';
+  row.config.file = ':memory:';
+  row.enabled = true;
+  await manager.saveConnection(row, 0);
+  runtime.stores.config.set('connection:legacy', {
+    ...row,
+    name: 'token=legacy',
+    groupId: 'other',
+    revision: 1,
+  });
+  await manager.bulk(manager.reviewGroup(undefined, 'disable'));
+  expect(manager.get(row.id).enabled).toBe(false);
+  expect(manager.get('legacy').enabled).toBe(true);
+  await manager.bulk(manager.reviewGroup('other', 'disable'));
+  expect(manager.get('legacy').enabled).toBe(false);
+  expect(manager.get('legacy').name).toBe('token=legacy');
+  expect(invalidate).toHaveBeenLastCalledWith(['legacy']);
 });

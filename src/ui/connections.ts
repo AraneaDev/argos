@@ -12,6 +12,7 @@ import {
   securityFields,
   sshFields,
   type BulkAction,
+  type BulkOutcome,
   type ConnectionDraft,
   type Connections,
 } from '../management/connections.js';
@@ -48,7 +49,7 @@ export function connectionForm(manager: Connections, catalog: () => Catalog = ()
   let fields: Record<string, string> = {};
   let expected = manager.revision();
   let review: ReturnType<Connections['reviewGroup']> | undefined;
-  let outcomes: { id: string; ok: boolean }[] = [];
+  let outcomes: BulkOutcome[] = [];
   let notice = '';
   function start(draft?: ConnectionDraft) {
     row = draft;
