@@ -114,10 +114,7 @@ jobs:
 
       - name: Package release assets
         if: ${{ steps.release.outputs.release_created }}
-        run: |
-          npm pack
-          zip -r "argos-${{ steps.release.outputs.tag_name }}.zip" \
-            dist package.json README.md CHANGELOG.md
+        run: sh scripts/package-release.sh
 
       - name: Attach assets to the GitHub Release
         if: ${{ steps.release.outputs.release_created }}
@@ -128,7 +125,7 @@ jobs:
             argos-mcp-*.tgz
             argos-*.zip
 
-      # Pre-release: not on npm yet. Intentionally dormant. To go public:
+      # GitHub downloads only. Intentionally dormant. To go public:
       # remove `if: false` and set up auth (Trusted Publishing / OIDC, or NPM_TOKEN).
       - name: Publish to npm (provenance)
         if: false

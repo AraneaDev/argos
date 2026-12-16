@@ -1,4 +1,4 @@
-# Build, configure and register Argos
+# Install, configure and register Argos
 
 ## Installation
 
@@ -8,24 +8,40 @@ Connecting to Azure SQL or Azure Database for PostgreSQL with
 [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli) on `PATH`
 and a completed `az login`; nothing else does.
 
-### 1. Build
+### 1. Install
+
+Download the `argos-mcp-*.tgz` file from the [latest GitHub release](https://github.com/AraneaDev/argos/releases/latest) into an empty directory. The pane is included in both downloads starting with 6.2.1. Use npm 10+ to install the local tarball and its dependencies from that directory.
+
+```bash
+npm install --prefix "$HOME/.local/share/argos" ./argos-mcp-*.tgz
+argos="$HOME/.local/share/argos/node_modules/.bin/argos"
+"$argos" --version
+```
+
+Alternatively, build from source.
+
 ```bash
 git clone https://github.com/AraneaDev/argos.git
 cd argos
-npm install
+npm ci
 npm run build
+argos="$PWD/dist/cli.js"
 ```
+
+Continue in the same shell so the commands below use the executable you chose.
 
 ### 2. Configure databases
 ```bash
-npm run setup
+mkdir -p "$HOME/.config/argos"
+config="$HOME/.config/argos/config.ini"
+"$argos" setup --config "$config"
 ```
 Interactive wizard for adding database connections, security settings, and SSH tunnels. It writes a `config.ini`, by convention at `~/.config/argos/config.ini`, though any path works. You can also add databases at runtime with the `sql_add_database` tool.
 
 ### 3. Register with Claude Code
 ```bash
 claude mcp add argos --scope user -- \
-  node "$(pwd)/dist/cli.js" serve --config "$HOME/.config/argos/config.ini"
+  "$argos" serve --config "$config"
 ```
 
 Scopes:
@@ -38,8 +54,8 @@ Scopes:
 
 ### 4. Install the pane
 ```bash
-node dist/cli.js install-plugin --config "$HOME/.config/argos/config.ini"            # preview
-node dist/cli.js install-plugin --config "$HOME/.config/argos/config.ini" --execute  # install
+"$argos" install-plugin --config "$config"            # preview
+"$argos" install-plugin --config "$config" --execute  # install
 ```
 Use the same `config.ini` you registered the server with: the pane reads the history the server
 writes beside it. Start a new Claude Code session afterwards.

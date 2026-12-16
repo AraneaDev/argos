@@ -1,7 +1,7 @@
 {
   "name": "argos",
   "displayName": "Argos",
-  "version": "0.0.0",
+  "version": "6.2.0",
   "description": "A pane beside the chat for Argos: the connections, the schema, and every query Claude runs against your databases.",
   "author": {
     "name": "AraneaDev",

@@ -115,6 +115,14 @@
   },
   "files": [
     "dist/**/*",
+    "plugin/.claude-plugin/plugin.json",
+    "plugin/types/index.d.ts",
+    "plugin/hooks/hooks.json",
+    "plugin/hooks/**/*.ts",
+    "plugin/hooks/**/*.tsx",
+    "!plugin/hooks/**/*.spec.ts",
+    "!plugin/hooks/**/*.test.ts",
+    "!plugin/hooks/**/__tests__/**",
     "README.md",
     "CHANGELOG.md",
     "package.json"

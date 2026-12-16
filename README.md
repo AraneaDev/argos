@@ -18,7 +18,6 @@
 [![Last commit](https://img.shields.io/github/last-commit/AraneaDev/argos?label=last%20commit)](https://github.com/AraneaDev/argos/commits/main)
 [![Conventional Commits](https://img.shields.io/badge/commits-conventional-fe5196?logo=conventionalcommits&logoColor=white)](https://www.conventionalcommits.org/)
 [![MCP Observatory](https://mcpobservatory.com/servers/github:AraneaDev/argos/badge.svg)](https://mcpobservatory.com/servers/github:AraneaDev/argos/security)
-[![Status](https://img.shields.io/badge/status-in%20development-orange)](#install)
 
 </div>
 
@@ -28,21 +27,24 @@ Argos connects Claude Code to databases you configure. Compare an answer with th
 
 ## Install
 
-This pre-release installs from source. Use Node.js 24.15+ and the Claude Code CLI. Start with a test database and a read-only account.
+Use Node.js 24.15+, npm 10+ and the Claude Code CLI. Download the `argos-mcp-*.tgz` file from the [latest GitHub release](https://github.com/AraneaDev/argos/releases/latest) into an empty directory. From that directory, run the following commands. Start with a test database and a read-only account.
 
 ```sh
-git clone https://github.com/AraneaDev/argos.git
-cd argos
-npm install
-npm run build
-npm run setup
-claude mcp add argos --scope user -- \
-  node "$(pwd)/dist/cli.js" serve --config "$HOME/.config/argos/config.ini"
+mkdir -p "$HOME/.config/argos"
+npm install --prefix "$HOME/.local/share/argos" ./argos-mcp-*.tgz
+argos="$HOME/.local/share/argos/node_modules/.bin/argos"
+config="$HOME/.config/argos/config.ini"
+"$argos" --version
+"$argos" setup --config "$config"
+claude mcp add argos --scope user -- "$argos" serve --config "$config"
+"$argos" install-plugin --config "$config" --execute
 ```
+
+The [installation guide](docs/install.md) also covers building from source and previewing the pane installation.
 
 ## Inspect a query
 
-[Install the pane](docs/install.md#4-install-the-pane) and start a fresh session. Ask Claude to count the rows in a table you know. Open `/argos`, choose **Queries** and select the count. Check the connection, filters and result against the answer.
+Start a fresh session. Ask Claude to count the rows in a table you know. Open `/argos`, choose **Queries** and select the count. Check the connection, filters and result against the answer.
 
 [Connection examples](docs/connections.md) · [Permissions and redaction](docs/permissions.md)
 

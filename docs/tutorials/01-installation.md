@@ -23,26 +23,11 @@ The Argos supports these database systems:
 
 ## Installation Methods
 
-### Method 0: Register with Claude Code (Easiest)
+### Install from a GitHub release
 
-The fastest way to get started. Registration is handled by Claude Code's own CLI:
-
-```bash
-git clone https://github.com/AraneaDev/argos.git
-cd argos
-npm install && npm run build
-
-claude mcp add argos --scope user -- \
-  node "$(pwd)/dist/cli.js" serve --config "$HOME/.config/argos/config.ini"
-```
-
-Then add your databases with the `sql_add_database` MCP tool directly from Claude, or run `npm run setup` to write `~/.config/argos/config.ini` by hand.
+Follow the [installation guide](../install.md) to install the released npm tarball, configure a connection and register the pane. The tarball is published on GitHub. Installing by package name from the npm registry is not supported.
 
 ### Install from source
-
-This is the only supported installation today. Argos is not on the npm registry
-yet — the publish step in the release workflow is deliberately dormant until the
-first public release — so `npm install -g argos-mcp` will not resolve.
 
 ```bash
 git clone https://github.com/AraneaDev/argos.git
@@ -83,10 +68,10 @@ npm link      # provides the argos command
 The easiest way to configure the server is using the interactive setup wizard:
 
 ```bash
-# Run the setup wizard
-npm run setup
-# or if globally installed:
-argos setup
+mkdir -p "$HOME/.config/argos"
+npm run setup -- --config "$HOME/.config/argos/config.ini"
+# Or if globally installed
+argos setup --config "$HOME/.config/argos/config.ini"
 ```
 
 The wizard will guide you through:

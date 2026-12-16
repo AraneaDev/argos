@@ -139,7 +139,7 @@ correct a misleading commit subject, since it is what users will read.
 Merging tags `vX.Y.Z`, creates the GitHub Release, and runs the verification
 steps in the same workflow: build, lint, format check, typecheck, the full test
 suite, then an assertion that every bin target exists and `dist/cli.js` kept its
-shebang. The packaged `.tgz` and `.zip` are attached to the Release.
+shebang. The build job and release workflow use `sh scripts/package-release.sh` to create the ZIP from the npm tarball, compare both file trees and run the extracted pane installer with a test double for Claude. The workflow attaches both archives to the GitHub release.
 
 Publishing to npm is wired up but dormant (`if: false`) — Argos is not on the
 registry yet. To go public, remove that guard and configure Trusted Publishing
