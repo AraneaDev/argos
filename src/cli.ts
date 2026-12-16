@@ -5,12 +5,39 @@
  * Dispatches to the MCP server (`argos serve`) or the setup wizard (`argos setup`).
  */
 
+import { isAbsolute } from 'node:path';
 import { resolveCommand, usage } from './cli/commands.js';
 import { SERVER_VERSION } from './types/index.js';
 
 const command = resolveCommand(process.argv.slice(2));
 
 switch (command.kind) {
+  case 'tui': {
+    const [flag, home] = command.args;
+    if (flag !== '--managed-home' || !home || !isAbsolute(home) || command.args.length !== 2) {
+      process.stderr.write('Usage: argos tui --managed-home <absolute path>\n');
+      process.exitCode = 1;
+      break;
+    }
+    if (!process.stdin.isTTY || !process.stdout.isTTY) {
+      process.stdout.write(usage());
+      break;
+    }
+    try {
+      const { connectLocal } = await import('./service/lifecycle.js');
+      const { runTerminal } = await import('./terminal/run.js');
+      const client = await connectLocal(home);
+      try {
+        await runTerminal(client);
+      } finally {
+        client.close();
+      }
+    } catch {
+      process.stderr.write('Argos terminal unavailable.\n');
+      process.exitCode = 1;
+    }
+    break;
+  }
   case 'serve': {
     // stdout belongs to the MCP JSON-RPC stream from here on
     const { startServer } = await import('./server.js');

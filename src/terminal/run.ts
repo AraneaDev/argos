@@ -1,0 +1,163 @@
+import { emitKeypressEvents, type Key } from 'node:readline';
+import { PassThrough } from 'node:stream';
+import type { LocalClient } from '../service/protocol.js';
+import { request, type Operations } from '../service/router.js';
+import { initialView, type ViewState } from '../ui/model.js';
+import { keyAction, reduce, screenCommand } from '../ui/reduce.js';
+import { enterTerminal, leaveTerminal, render } from './render.js';
+
+const aliases = new Map(
+  Object.entries({ h: 'left', l: 'right', d: 'enter', b: 'escape', return: 'enter' })
+);
+/** Map one navigation key without dispatching privileged operations. */
+export function terminalKey(view: ViewState, key: string) {
+  const normalized = aliases.get(key) ?? key;
+  const action = keyAction(view, normalized);
+  return { view: action ? reduce(view, action) : view, intent: screenCommand(view, normalized) };
+}
+
+// Field controllers own ordinary text while focused. Escape returns to navigation.
+interface Field {
+  handle(view: ViewState, key: string, text?: string): ViewState;
+}
+const editor: Field = {
+  handle(view, key, text) {
+    if (key === 'backspace')
+      return reduce(view, { type: 'draft', value: Array.from(view.draft).slice(0, -1).join('') });
+    if (text && !key.startsWith('ctrl+') && !/\p{Cc}/u.test(text))
+      return reduce(view, { type: 'draft', value: view.draft + text });
+    return view;
+  },
+};
+function focusField(view: ViewState, key: string): Field | undefined {
+  if (view.screen === 'editor' && key === 'i') return editor;
+  return undefined;
+}
+
+interface TerminalIO {
+  input: NodeJS.ReadableStream & {
+    isTTY: boolean;
+    isRaw: boolean;
+    readableFlowing: boolean | null;
+    setRawMode(raw: boolean): unknown;
+  };
+  output: NodeJS.WritableStream & { isTTY: boolean; columns: number; rows: number };
+}
+
+/** The caller owns the client. A pending refresh must never delay restoration. */
+export async function runTerminal(
+  client: LocalClient,
+  { input, output }: TerminalIO = { input: process.stdin, output: process.stdout }
+): Promise<void> {
+  if (!input.isTTY || !output.isTTY) throw Error('Interactive terminal required');
+  const raw = input.isRaw;
+  const flowing = input.readableFlowing;
+  const keys = new PassThrough();
+  emitKeypressEvents(keys);
+  let view = initialView(output.columns, output.rows);
+  let field: Field | undefined;
+  let pasting = false,
+    notice = '';
+  const stop = new AbortController();
+  const finished = new Promise<void>((resolve) =>
+    stop.signal.addEventListener('abort', () => resolve(), { once: true })
+  );
+  const quit = () => stop.abort();
+  const paint = () => {
+    output.write(render(view, !!field, notice));
+  };
+  function resize() {
+    view = reduce(view, { type: 'resize', width: output.columns, height: output.rows });
+    paint();
+  }
+  function keypress(text: string | undefined, key: Key) {
+    if (stop.signal.aborted) return;
+    if (key.ctrl && key.name === 'c') {
+      quit();
+      return;
+    }
+    if (key.name === 'paste-start') {
+      pasting = true;
+      return;
+    }
+    if (key.name === 'paste-end') {
+      pasting = false;
+      return;
+    }
+    if (pasting || key.meta) return;
+    const name = key.ctrl
+      ? 'ctrl+' + key.name
+      : key.shift && key.name === 'tab'
+        ? 'shift+tab'
+        : (key.name ?? text ?? '');
+    notice = '';
+    // Focused fields consume text before navigation, including q and digits.
+    if (field) {
+      if (name === 'escape') field = undefined;
+      else view = field.handle(view, name, text);
+    } else if (name === 'q') {
+      quit();
+      return;
+    } else {
+      field = focusField(view, name);
+      if (!field) {
+        const step = terminalKey(view, name);
+        view = step.view;
+        if (step.intent) notice = 'Action unavailable';
+      }
+    }
+    paint();
+  }
+  let cursor: Operations['changes']['input'] = null;
+  let disconnected = false;
+  let timer: NodeJS.Timeout | undefined;
+  async function refresh() {
+    try {
+      const reply = await request(client, 'changes', cursor, stop.signal);
+      if (stop.signal.aborted) return;
+      cursor = { serviceId: reply.serviceId, sequence: reply.sequence };
+      if (reply.kind === 'snapshot') {
+        view = reduce(view, {
+          type: 'refresh',
+          screen: 'connections',
+          items: reply.connections.map(({ id, name, revision }) => ({ id, name, revision })),
+        });
+        paint();
+      }
+      timer = setTimeout(() => void refresh(), 1000);
+    } catch {
+      if (!stop.signal.aborted) {
+        disconnected = true;
+        quit();
+      }
+    }
+  }
+  const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
+  try {
+    for (const signal of signals) process.on(signal, quit);
+    input.on('end', quit).on('error', quit);
+    output.on('resize', resize).on('error', quit);
+    input.setRawMode(true);
+    output.write(enterTerminal);
+    paint();
+    keys.on('keypress', keypress);
+    input.pipe(keys);
+    void refresh();
+    await finished;
+    if (disconnected) throw Error('Local service disconnected');
+  } finally {
+    clearTimeout(timer);
+    input.unpipe(keys);
+    keys.off('keypress', keypress).destroy();
+    input.off('end', quit).off('error', quit);
+    output.off('resize', resize).off('error', quit);
+    for (const signal of signals) process.off(signal, quit);
+    if (flowing === true) input.resume();
+    else input.pause();
+    try {
+      input.setRawMode(raw);
+    } finally {
+      output.write(leaveTerminal);
+    }
+  }
+}

@@ -19,7 +19,7 @@ export type PaneCommandKind = (typeof PANE_COMMANDS)[number];
 
 export type Command =
   | {
-      kind: 'serve' | 'setup' | 'pane-helper' | 'help' | 'version' | PaneCommandKind;
+      kind: 'serve' | 'setup' | 'tui' | 'pane-helper' | 'help' | 'version' | PaneCommandKind;
       args: string[];
     }
   | { kind: 'unknown'; args: string[]; name: string };
@@ -39,7 +39,7 @@ const ALIASES: Record<string, 'help' | 'version'> = {
 export function resolveCommand(args: readonly string[]): Command {
   const [first, ...rest] = args;
   if (first === undefined) return { kind: 'help', args: [] };
-  if (first === 'serve' || first === 'setup' || first === 'pane-helper')
+  if (first === 'serve' || first === 'setup' || first === 'tui' || first === 'pane-helper')
     return { kind: first, args: rest };
   if ((PANE_COMMANDS as readonly string[]).includes(first)) {
     return { kind: first as PaneCommandKind, args: rest };
