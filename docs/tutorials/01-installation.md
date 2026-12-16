@@ -47,7 +47,7 @@ dist/cli.js   argos serve (the MCP server) and argos setup (the configuration wi
 
 <!-- x-release-please-start-version -->
 ```
-Argos v6.2.0
+Argos v6.2.1
 ```
 <!-- x-release-please-end-version -->
 

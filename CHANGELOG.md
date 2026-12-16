@@ -5,6 +5,13 @@ All notable changes to the Argos-MCP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [6.2.1](https://github.com/AraneaDev/argos/compare/v6.2.0...v6.2.1) (2026-12-16)
+
+
+### Fixes
+
+* include the Claude Code pane in both Argos release downloads ([#76](https://github.com/AraneaDev/argos/issues/76)) ([48698a7](https://github.com/AraneaDev/argos/commit/48698a77b9d7584f0910a8cc0012b9ac0288ba20))
+
 ## [6.2.0](https://github.com/AraneaDev/argos/compare/v6.1.0...v6.2.0) (2026-10-30)
 
 
