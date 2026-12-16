@@ -118,3 +118,22 @@ export async function azureCliCredential(
   const { AzureCliCredential } = await import('@azure/identity');
   return tenantId ? new AzureCliCredential({ tenantId }) : new AzureCliCredential();
 }
+
+/** Managed connections supply an adapter, never a caller-controlled shell argument. */
+export async function azureAccessToken(
+  profile: Pick<DatabaseConfig, 'azure_tenant_id' | 'azure_config_dir'>,
+  adapter: 'postgresql' | 'sqlserver'
+): Promise<Buffer> {
+  if (adapter !== 'postgresql' && adapter !== 'sqlserver')
+    throw unavailable('Invalid Azure adapter');
+  const tenant = profile.azure_tenant_id;
+  if (tenant && !/^[a-zA-Z0-9.-]+$/.test(tenant)) throw unavailable('Invalid Azure tenant');
+  const scope =
+    adapter === 'postgresql'
+      ? 'https://ossrdbms-aad.database.windows.net/.default'
+      : 'https://database.windows.net/.default';
+  const credential = await azureCliCredential(profile);
+  const result = await credential.getToken(scope);
+  if (!result?.token) throw unavailable('Azure identity unavailable');
+  return Buffer.from(result.token);
+}
