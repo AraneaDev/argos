@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from 'node:util';
 import { execFileSync } from 'node:child_process';
 import { PassThrough } from 'node:stream';
 import { resolve } from 'node:path';
@@ -15,29 +16,20 @@ function transcript(output: PassThrough) {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-test('terminal navigation captures commands without executing them', () => {
+test('terminal keys only move around: nothing in the scenario acts on a query', () => {
   let start = initialView(48, 9);
   for (const screen of scenario.screens)
     start = reduce(start, { type: 'refresh', screen: screen as Screen, items: scenario.records });
-  start = reduce(start, { type: 'draft', value: 'SELECT 1' });
   let terminal = start;
-  const terminalTrace = scenario.keys.map((key) => {
-    const step = terminalKey(terminal, key);
-    terminal = step.view;
-    return step;
+  const visited = scenario.keys.map((key) => {
+    terminal = terminalKey(terminal, key);
+    return terminal.screen;
   });
-  expect(terminalTrace.flatMap((step) => (step.intent ? [step.intent] : []))).toEqual([
-    { type: 'pin', screen: 'queries', id: 'two' },
-    { type: 'page', screen: 'queries', id: 'two', direction: 1 },
-    { type: 'pin', screen: 'pins', id: 'one' },
-    { type: 'page', screen: 'results', id: 'one', direction: 1 },
-    { type: 'page', screen: 'results', id: 'one', direction: -1 },
-    { type: 'run', screen: 'editor', draft: 'SELECT 1' },
-  ]);
-  expect(terminalTrace.flatMap((step) => (step.intent ? [step.intent.type] : []))).toEqual(
-    scenario.intents
+  expect(new Set(visited)).toEqual(
+    new Set(['connections', 'schema', 'queries', 'activity', 'audit', 'approvals'])
   );
-  expect(terminal.draft).toBe('SELECT 1');
+  // Only the position, the selection and the focus changed: every list is as it was.
+  expect(terminal.items).toEqual(start.items);
 });
 
 test('SIGINT during polling restores the terminal and detaches input', async () => {
@@ -64,10 +56,7 @@ test('SIGINT during polling restores the terminal and detaches input', async () 
   const frames = transcript(output);
   expect(frames).not.toContain('abcq');
   expect(frames).toContain('\x1b[?1049l');
-  expect(client.request.mock.calls).toEqual([
-    ['changes', null, expect.any(AbortSignal)],
-    ['management.status', null, expect.any(AbortSignal)],
-  ]);
+  expect(client.request.mock.calls).toEqual([['changes', null, expect.any(AbortSignal)]]);
 });
 
 test('non-TTY prints usage before accessing the service', () => {
@@ -130,4 +119,75 @@ test('a failed refresh restores the screen and drops the underlying error', asyn
   const frames = transcript(output);
   expect(frames).toContain('\x1b[?1049l');
   expect(frames).not.toContain('canary');
+});
+
+test('the terminal shows the same statement and newest result as the pane', async () => {
+  const input = Object.assign(new PassThrough(), {
+    isTTY: true,
+    isRaw: false,
+    setRawMode: jest.fn(),
+  });
+  const output = Object.assign(new PassThrough(), { columns: 140, rows: 36, isTTY: true });
+  const now = Date.now();
+  const replies: Record<string, unknown> = {
+    changes: {
+      serviceId: 'x',
+      sequence: 1,
+      kind: 'snapshot',
+      pendingCount: 0,
+      connections: [{ id: 'c1', name: 'yci_acc', revision: 1 }],
+      approvals: [],
+    },
+    'pane.overview': {
+      strict: false,
+      queries: [
+        {
+          key: 'q1',
+          at: now,
+          connection: 'yci_acc',
+          connectionId: 'c1',
+          client: 'MCP',
+          operation: 'SELECT',
+          tables: ['dbo.user_onboarding'],
+          status: 'ok',
+          rowCount: 1,
+          elapsedMs: 54,
+          cached: false,
+          truncated: false,
+          pinned: false,
+        },
+      ],
+      connections: [],
+      audit: [],
+    },
+    'pane.detail': {
+      kind: 'query',
+      sql: 'SELECT user_email FROM dbo.user_onboarding',
+      columns: ['user_email'],
+      rows: [['eelco@example.com']],
+      rowCount: 1,
+      latest: true,
+      transformed: [],
+    },
+  };
+  const client = {
+    serviceId: 'x',
+    request: jest.fn(async (op: string) => replies[op] ?? null),
+    close: jest.fn(),
+  };
+  const running = runTerminal(client, { input, output });
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+  await settle();
+  input.write('1');
+  await settle();
+  input.write('j');
+  await settle();
+  input.write('q');
+  await running;
+  const frames = stripVTControlCharacters(transcript(output));
+  expect(frames).toContain('SELECT user_email FROM dbo.user_onboarding');
+  expect(frames).toContain('eelco@example.com');
+  expect(client.request.mock.calls.map(([op]) => op)).toEqual(
+    expect.arrayContaining(['pane.overview', 'pane.detail'])
+  );
 });

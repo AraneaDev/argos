@@ -8,12 +8,9 @@ export const leaveTerminal = '\x1b[H\x1b[2J\x1b[0m\x1b[?2004l\x1b[?25h\x1b[?1049
 const clear = '\x1b[H\x1b[2J';
 
 /** A tab screen in the shared frame, drawn with the terminal theme. */
-export function render(view: ViewState, editing: boolean, notice: string) {
+export function render(view: ViewState) {
   if (!view.height || !view.width) return clear;
   const { width } = terminalLayout(view.width);
-  const layout = { ...view, width };
-  const frame = screenFrame(layout, 'terminal');
-  if (editing) frame.bindings = [{ action: 'escape', label: 'Finish draft' }];
-  if (notice && !editing) frame.notice = { text: notice, warning: true };
+  const frame = screenFrame({ ...view, width }, 'terminal');
   return paintScreen(layoutFrame(frame, width, view.height, 'terminal'), view.width);
 }

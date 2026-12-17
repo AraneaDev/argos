@@ -1,5 +1,4 @@
 import { terminalLayout } from './layout.js';
-import { queryWorkspace } from './queries.js';
 import { approvalViewer } from './approvals.js';
 import type { PendingApproval } from '../ui/approvals.js';
 import type { LocalClient } from '../service/protocol.js';
@@ -16,7 +15,7 @@ import { failureNotice } from './notice.js';
 import { renderPrompt, renderReview } from './dialog.js';
 import { moveSetup, renderSetup } from './setup.js';
 import type { Choice, Menu, OrdinaryDraft, SetupSection } from '../ui/menu.js';
-import { fit, queryTab } from '../ui/model.js';
+import { fit } from '../ui/model.js';
 
 type Status = Operations['management.status']['result'];
 type Prompt = {
@@ -65,14 +64,6 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
   let revoked = false;
   let targeted = false;
   const viewer = approvalViewer(client, paint, consent);
-  const queries = queryWorkspace(client, {
-    paint,
-    run,
-    consent,
-    ask,
-    close: clear,
-    revoke: revokeQueries,
-  });
   let approvals: PendingApproval[] = [];
   let suspended: { menu: Menu; at: number } | undefined;
   let queue: { id?: string } | undefined;
@@ -90,23 +81,8 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
     prompt = undefined;
     review = undefined;
   }
-  function revokeQueries(reason: string) {
-    const target = queries.destination();
-    if (!target) return;
-    const wasEntering = !!prompt;
-    if (queue) {
-      queries.clear();
-      suspended = undefined;
-      return;
-    }
-    clear();
-    open({ target });
-    revoked = wasEntering;
-    notice = wasEntering ? reason + ' · press Enter' : reason;
-  }
   function clear() {
     lastSection = 'Connections';
-    queries.clear();
     queue = undefined;
     suspended = undefined;
     cancel();
@@ -354,7 +330,6 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
   async function start(stop: AbortSignal) {
     await refresh(stop);
     if (!status?.authenticated) return locked();
-    if (queryTab(location.target)) return queries.open(location.target, stop);
     if (location.target === 'approvals') return list();
     if (location.target.startsWith('approval-deny:'))
       return decision(location.target.slice('approval-deny:'.length), true);
@@ -598,7 +573,6 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
       else if (['k', 'up', 'pageup'].includes(key) && review.page > 0) review.page--;
     } else if (busy) return;
     else if (key === 'a' && status?.authenticated && !queue) {
-      queries.suspend();
       suspended = { menu, at };
       list();
     } else if (queue && key === 'q') leaveQueue();
@@ -606,13 +580,9 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
     else if (key === 'x' && status?.authenticated) {
       queue = undefined;
       suspended = undefined;
-      queries.clear();
       run((stop) => choose(entry('Lock', 'lock'), stop));
     } else if (key === 'q') {
       clear();
-    } else if (!queue && queries.active()) {
-      notice = '';
-      queries.press(key);
     } else if (menu.information && !queue) {
       if (['enter', 'escape'].includes(key)) run((stop) => choose(menu.items[0], stop));
       else if (['down', 'j', 'tab'].includes(key)) infoLine++;
@@ -674,8 +644,6 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
     if (prompt) return renderPrompt(prompt, width, height);
     if (review) return renderReview(review, width, height);
     if (busy) return inset + 'Working…';
-    if (!queue && queries.active())
-      return align(queries.render(available, height, approvals.length, notice));
     if (menu.information) {
       const panel = renderInformation(menu.title, menu.information, infoLine, width, height);
       infoLine = panel.start;
@@ -717,7 +685,6 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
         !viewer.id()),
     reviewAlert(id: string, deny: boolean) {
       if (!active) return open({ target: (deny ? 'approval-deny:' : 'approval:') + id });
-      queries.suspend();
       suspended = { menu, at };
       decision(id, deny);
       paint();
@@ -743,16 +710,15 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
       viewer.resize();
       if (review) review.page = 0;
     },
-    async check(rows?: { id: string; revision: number }[]) {
+    async check(_rows?: { id: string; revision: number }[]) {
       const previous = status;
       const checkedMenu = menu;
       const inspecting = viewer.id();
-      const revealing = queries.revealing();
       if (!active || !previous?.authenticated) return;
       const next = await request(client, 'management.status', null, signal);
       if (next.authenticated && previous === status && next.staleMenu) {
         if (suspended?.menu.guarded) suspended = undefined;
-        if (menu === checkedMenu && menu.guarded && !queue && !queries.active()) {
+        if (menu === checkedMenu && menu.guarded && !queue) {
           const entering = !!prompt;
           clear();
           open();
@@ -765,8 +731,6 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
         viewer.cancel();
         paint();
       }
-      if (next.authenticated && previous === status)
-        await queries.check(next, rows, busy || !!queue, signal, revealing);
       if (!next.authenticated && previous === status) {
         const wasEntering = !!prompt || revoked;
         clear();

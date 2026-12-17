@@ -3,8 +3,8 @@ import { render } from '../../../src/terminal/render.js';
 import { cells, initialView, screens, tabs, type ViewState } from '../../../src/ui/model.js';
 import { reduce } from '../../../src/ui/reduce.js';
 
-function lines(view: ViewState, notice = '') {
-  return stripVTControlCharacters(render(view, false, notice)).split('\r\n');
+function lines(view: ViewState) {
+  return stripVTControlCharacters(render(view)).split('\r\n');
 }
 
 test('the connections dashboard distinguishes loading from empty and points to management', () => {
@@ -18,18 +18,17 @@ test('the connections dashboard distinguishes loading from empty and points to m
   expect(display).not.toContain('Enter Details');
 });
 
-test('each tab explains the applicable launch key without color or placeholder text', () => {
+test('each tab names its keys without color or placeholder text and never hands off', () => {
   const original = process.env.NO_COLOR;
   process.env.NO_COLOR = '1';
   try {
     for (const screen of screens) {
       const view = reduce(initialView(), { type: 'open', screen });
-      const output = render(view, false, '');
+      const output = render(view);
       expect(output).not.toMatch(/\x1b\[\d+m|Not loaded/);
       expect(output).toContain(tabs[screen] + ']');
       expect(output).toContain('m Manage');
-      if (['queries', 'pins', 'results', 'editor', 'schema', 'audit', 'activity'].includes(screen))
-        expect(output).toContain('Enter Open');
+      expect(output).not.toContain('Enter Open');
     }
   } finally {
     if (original === undefined) delete process.env.NO_COLOR;
@@ -61,7 +60,13 @@ test.each([
     for (const row of frame) expect(cells(row)).toBeLessThanOrEqual(width);
     if (height > 3) expect(frame.join('')).toContain('› DB' + by);
   }
-  const unsafe = render(view, false, 'bad\x1b[4J');
+  const unsafe = render(
+    reduce(view, {
+      type: 'refresh',
+      screen: 'connections',
+      items: [{ id: 'x', name: 'bad\x1b[4J' }],
+    })
+  );
   expect(unsafe).not.toContain('\x1b[4J');
 });
 

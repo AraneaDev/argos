@@ -14,7 +14,7 @@ import { managedHandlers, type Handlers } from './actions'
 import { paneRows } from '../lib/roles'
 import { alertFrame, approvalAlert, screenRows, screens } from '../shared/model'
 import { layoutFrame } from '../shared/frame'
-import { reduce, screenCommand } from '../shared/reduce'
+import { reduce } from '../shared/reduce'
 import type { Port } from './port'
 import { initialView } from '../shared/model'
 
@@ -217,10 +217,10 @@ export async function drawManaged(io: Port, ui: Elements[RenderSurface], surface
   if (badge) badge.id = 'pending'
   // Claude reserves arrows, Escape and Enter for host navigation: the footer names k, j, d and b.
   const keys = [
-    ['v', 'v'], ['p', 'p'], ['[', '['], [']', ']'], ['r', 'r'], ['m', 'm'],
+    ['v', 'v'], ['n', 'n'], ['m', 'm'],
     ['left', 'h'], ['right', 'l'], ['up', 'k'], ['down', 'j'], ['escape', 'b'], ['enter', 'd'], ['a', 'a'],
   ] as const
-  const bindings = keys.filter(([key]) => !['p', '[', ']', 'r'].includes(key) || screenCommand(view, key))
+  const bindings = keys
   // Hidden hotkeys avoid Claude adding a visible prefix to each button.
   const digits = screens.slice(0, 9).map((_, i) => [String(i + 1), String(i + 1)] as const)
   rows[0]?.segments.push(...[...digits, ...bindings].map(([key, hotkey]) => ({

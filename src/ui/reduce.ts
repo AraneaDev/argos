@@ -4,7 +4,7 @@ import {
   defaultPosition,
   dimension,
   screenFrame,
-  tabsOf,
+  screens,
   visibleItems,
   type Action,
   type Screen,
@@ -41,7 +41,7 @@ function reconcile(v: ViewState): ViewState {
 }
 
 function open(v: ViewState, screen: Screen): ViewState {
-  if (screen === v.screen || !tabsOf(v).includes(screen)) return v;
+  if (screen === v.screen || !screens.includes(screen)) return v;
   const { selectedId, focus, scroll, detailScroll } = v;
   return reconcile({
     ...v,
@@ -82,13 +82,11 @@ export function reduce(state: ViewState, action: Action): ViewState {
     }
     case 'open':
       return open(state, action.screen);
-    case 'draft':
-      return { ...state, draft: action.value };
     case 'select':
       if (!visibleItems(state).some((item) => item.id === action.id)) return state;
       return reconcile({ ...state, selectedId: action.id, detailScroll: 0, focus: 'detail' });
     case 'move': {
-      if (!Number.isSafeInteger(action.by) || state.focus === 'draft') return state;
+      if (!Number.isSafeInteger(action.by)) return state;
       if (state.focus === 'detail')
         return reconcile({ ...state, detailScroll: state.detailScroll + action.by });
       const records = visibleItems(state);
@@ -110,7 +108,7 @@ export function reduce(state: ViewState, action: Action): ViewState {
 
 /** Translate a pane press using the view that produced the button. */
 export function pressAction(v: ViewState, id: string): Action | null {
-  const screen = tabsOf(v).find((s) => 'tab:' + s === id);
+  const screen = screens.find((s) => 'tab:' + s === id);
   if (screen) return { type: 'open', screen };
   if (/^row:\d+$/.test(id)) {
     const item = visibleItems(v)[Number(id.slice(4))];
@@ -121,7 +119,6 @@ export function pressAction(v: ViewState, id: string): Action | null {
 
 /** Normalized navigation keys. Adapters keep ordinary text input in focused fields. */
 export function keyAction(v: ViewState, key: string): Action | null {
-  const screens = tabsOf(v);
   const at = screens.indexOf(v.screen);
   switch (key) {
     case 'a':
@@ -155,35 +152,5 @@ export function keyAction(v: ViewState, key: string): Action | null {
       return /^[1-9]$/.test(key) && Number(key) <= screens.length
         ? { type: 'open', screen: screens[Number(key) - 1]! }
         : null;
-  }
-}
-
-// Explicit intents for adapters. Neither a key nor a preview grants execution authority.
-export type ScreenCommand =
-  | { type: 'page'; screen: 'results' | 'queries'; id: string; direction: 1 | -1 }
-  | { type: 'run'; screen: 'editor'; draft: string }
-  | { type: 'pin'; screen: 'queries' | 'pins'; id: string };
-/** Capture the target at dispatch so later navigation cannot retarget an operation. */
-export function screenCommand(v: ViewState, key: string): ScreenCommand | null {
-  const { screen, selectedId: id } = v;
-  if (screen === 'editor' && (key === 'ctrl+enter' || key === 'r') && v.draft.trim())
-    return { type: 'run', screen, draft: v.draft };
-  if (id === null) return null;
-  if ((screen === 'results' || screen === 'queries') && (key === '[' || key === ']'))
-    return { type: 'page', screen, id, direction: key === ']' ? 1 : -1 };
-  if ((screen === 'queries' || screen === 'pins') && key === 'p')
-    return { type: 'pin', screen, id };
-  return null;
-}
-
-/** Managed previews cannot execute commands. Keep record identifiers and SQL out of notifications. */
-export function unavailable(command: ScreenCommand): string {
-  switch (command.type) {
-    case 'run':
-      return 'Query execution unavailable';
-    case 'pin':
-      return 'Pin changes unavailable';
-    case 'page':
-      return command.direction === 1 ? 'Next page unavailable' : 'Previous page unavailable';
   }
 }

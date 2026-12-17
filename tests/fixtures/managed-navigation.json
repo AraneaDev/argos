@@ -1,5 +1,5 @@
 {
-  "screens": ["connections", "schema", "queries", "pins", "results"],
+  "screens": ["connections", "schema", "queries", "activity", "audit"],
   "records": [
     {
       "id": "one",
@@ -10,31 +10,5 @@
       "name": "Extra"
     }
   ],
-  "keys": [
-    "j",
-    "d",
-    "b",
-    "k",
-    "h",
-    "l",
-    "2",
-    "j",
-    "d",
-    "b",
-    "1",
-    "j",
-    "p",
-    "]",
-    "5",
-    "p",
-    "6",
-    "]",
-    "[",
-    "3",
-    "r",
-    "a",
-    "b",
-    "4"
-  ],
-  "intents": ["pin", "page", "pin", "page", "page", "run"]
+  "keys": ["j", "d", "b", "k", "h", "l", "2", "j", "d", "b", "1", "j", "d", "j", "b", "4", "j", "5", "k", "6", "3", "a", "b", "4"]
 }

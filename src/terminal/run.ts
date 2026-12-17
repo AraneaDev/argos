@@ -5,29 +5,22 @@ import { PassThrough } from 'node:stream';
 import type { LocalClient } from '../service/protocol.js';
 import { request, type Operations } from '../service/router.js';
 import { renderAlert } from './alert.js';
-import {
-  approvalAlert,
-  approvalItem,
-  initialView,
-  privateTab,
-  type ViewState,
-} from '../ui/model.js';
-import { keyAction, reduce, screenCommand, unavailable } from '../ui/reduce.js';
+import { approvalAlert, approvalItem, initialView, type ViewState } from '../ui/model.js';
+import { keyAction, reduce } from '../ui/reduce.js';
+import { insightLoader, nextSchemaConnection, type Detail, type Overview } from '../ui/insight.js';
 import { enterTerminal, leaveTerminal, render } from './render.js';
 
 const aliases = new Map(
   Object.entries({ h: 'left', l: 'right', d: 'enter', b: 'escape', return: 'enter' })
 );
-/** Map one navigation key without dispatching privileged operations. */
-export function terminalKey(view: ViewState, key: string) {
-  const normalized = aliases.get(key) ?? key;
-  const action = keyAction(view, normalized);
-  const intent = screenCommand(view, normalized);
-  return {
-    view: action ? reduce(view, action) : view,
-    intent,
-    notice: intent ? unavailable(intent) : '',
-  };
+/** Map one navigation key. The terminal, like the pane, only shows what the agent ran. */
+export function terminalKey(view: ViewState, key: string): ViewState {
+  if (key === 'n' && view.screen === 'schema') {
+    const next = nextSchemaConnection(view);
+    return next ? { ...view, schemaConnection: next, detail: undefined } : view;
+  }
+  const action = keyAction(view, aliases.get(key) ?? key);
+  return action ? reduce(view, action) : view;
 }
 
 interface TerminalIO {
@@ -65,8 +58,7 @@ export async function runTerminal(
   const keys = new PassThrough();
   emitKeypressEvents(keys);
   let view = initialView(output.columns, output.rows);
-  let pasting = false,
-    notice = '';
+  let pasting = false;
   const stop = new AbortController();
   const finished = new Promise<void>((resolve) =>
     stop.signal.addEventListener('abort', () => resolve(), { once: true })
@@ -94,7 +86,7 @@ export async function runTerminal(
     output.write(
       management.active()
         ? '\x1b[H\x1b[2J' + management.render(view.width, view.height)
-        : render(view, false, notice)
+        : render(view)
     );
   }
   function resize() {
@@ -147,25 +139,29 @@ export async function runTerminal(
       return;
     }
     if (name === 'm') {
-      management.open({
-        target: ['security', 'credentials'].includes(view.screen) ? view.screen : 'home',
-      });
-      return;
-    }
-    notice = '';
-    if (
-      privateTab(view.screen) &&
-      (['return', 'enter', 'd'].includes(name) || (view.screen === 'editor' && name === 'i'))
-    ) {
-      management.open({ target: view.screen });
+      management.open({ target: 'home' });
       return;
     }
     if (name === 'q') return quit();
-    const step = terminalKey(view, name);
-    view = step.view;
-    notice = step.notice;
+    view = terminalKey(view, name);
     paint();
+    void insight.poll().then(paint);
   }
+  // The same overview and details the pane shows, from the same service requests.
+  const insight = insightLoader(
+    {
+      overview: () => request(client, 'pane.overview', null, stop.signal) as Promise<Overview>,
+      detail: async (input) =>
+        (await request(client, 'pane.detail', input, stop.signal)) as Detail | null,
+      failure: () => 'the Argos service did not answer',
+    },
+    {
+      read: () => view,
+      update: (change) => {
+        view = change(view);
+      },
+    }
+  );
   let cursor: Operations['changes']['input'] = null;
   let disconnected = false;
   let timer: NodeJS.Timeout | undefined;
@@ -202,8 +198,10 @@ export async function runTerminal(
           items: pending.map(approvalItem),
           pendingCount: pending.length,
         });
-        paint();
       }
+      await insight.poll();
+      if (stop.signal.aborted) return;
+      paint();
       timer = setTimeout(() => void refresh(), 1000);
     } catch {
       if (!stop.signal.aborted) {

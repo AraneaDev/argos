@@ -1,10 +1,9 @@
 import type { PluginOptions, Timer } from 'claude-code'
-import { initialView, paneScreens } from '../shared/model'
+import { initialView } from '../shared/model'
 import type { CliAnswer, CliEnv } from './cli'
 
 export const PANE = 'argos'
-// The pane offers only the tabs that show data; the terminal keeps every tab.
-export const INITIAL = { managed: { ...initialView(), tabs: paneScreens } }
+export const INITIAL = { managed: initialView() }
 
 function initialRegistration() {
   return {

@@ -1,4 +1,4 @@
-import { approvalId, queryTab, cells, printable } from './model.js';
+import { approvalId, cells, printable } from './model.js';
 import type { Binding, Frame } from './frame.js';
 
 /** The sidebar heading for the six management sections, on both surfaces. */
@@ -106,7 +106,7 @@ export function ordinaryDraft(input: unknown): OrdinaryDraft {
 /** Untrusted start location. Authority is established separately on a fresh socket. */
 export function launchTarget(target: string) {
   const [kind = '', id, revision, ...extra] = target.split(':');
-  if (queryTab(target) || target === 'approvals') return { kind };
+  if (target === 'approvals') return { kind };
   if (
     (kind === 'approval' || kind === 'approval-deny') &&
     id &&

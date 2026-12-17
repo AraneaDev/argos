@@ -21,13 +21,11 @@ To remove the user-scope pane, run `claude plugin uninstall argos@argos --scope 
 
 ## Navigate
 
-Open `/argos` and focus the pane. It offers the tabs that show data: **Queries**, **Schema**, **Connections**, **Pins**, **Audit**, **Activity** and **Approvals**, numbered `1` to `7`. The terminal adds **Editor** and **Results**, which run and page queries, and the **Settings**, **Security** and **Credentials** shortcuts into management. In the pane, `m` opens management. Press `a` to open the pending queue.
-
-In `argos tui`, press `4` to see enabled connections. Press `m` to manage disabled connections too.
+Open `/argos` and focus the pane, or run `argos tui` in a terminal. Both show the same six tabs, drawn by the same code: **Queries**, **Schema**, **Connections**, **Activity**, **Audit** and **Approvals**, numbered `1` to `6`. Neither edits or runs a query. Claude writes every query and sends it through Argos; these tabs show what it ran and what came back. Press `m` for management and `a` for the pending approvals.
 
 ![Standalone terminal showing enabled connections with the current selection and its revision](../images/terminal/connections.png)
 
-The pane and the terminal draw the same layout. The title, the connections and the pending approvals count sit on top, the tabs below them, then a row of figures for the current tab. The list fills the middle, with details beside it from 72 columns and under it on a narrower pane. The bottom row names the keys for the current screen, in the pane's letters or the terminal's arrows. Management groups its sections the same way. In the query workspace, a 140-column terminal keeps the history beside the page you opened.
+The title, the connections and the pending approvals count sit on top, the tabs below them, then a row of figures for the current tab. The list fills the middle, with details beside it from 72 columns and under it on a narrower screen. The bottom row names the keys, in the pane's letters or the terminal's arrows.
 
 The standalone TUI uses the same Knossos colors as Nekyia. Terminals advertising `COLORTERM=truecolor` or `COLORTERM=24bit` show the full palette. Other terminals use ANSI colors. Your terminal controls the background. Run `NO_COLOR=1 argos tui` to turn off colors.
 
@@ -35,37 +33,27 @@ With the pane open, a new request brings up **Approval required** on any tab. Us
 
 On an empty installation you may see **Manage Argos** first. Choose **Manage all · including disabled** to continue in a local terminal. In a standalone terminal, `argos setup` opens management directly.
 
-| Action | Claude pane | Standalone main view |
+| Action | Claude pane | Terminal |
 | --- | --- | --- |
 | Change tab | `h` / `l` | Left / Right or Tab |
 | Select an item | `k` / `j` | Up / Down |
-| Open a private screen | `o` | Enter |
+| Show details | `d` | Enter |
 | Go back | `b` | Esc |
+| Next connection on Schema | `n` | `n` |
 | Manage connections | `m` | `m` |
 | Review an approval | `a` then select and press `v` | `a` then select and press `v` |
 
-The pane uses letters because Claude reserves some navigation keys. It accepts public form suggestions such as a connection name. Choose **Continue in local terminal** to finish. Keep secrets, URIs and SQL out of pane fields and chat. Private inspection, passwords, confirmation and exact approval review use a local terminal session. If the handoff cannot open, run `argos tui` with the same managed home and follow the standalone keys. If a call is waiting, review it there before the deadline. [Approval procedure](../permissions.md#review-a-request)
+The pane uses letters because Claude reserves some navigation keys. It accepts public form suggestions such as a connection name. Choose **Continue in local terminal** to finish. Keep secrets, URIs and SQL out of pane fields and chat. Passwords, confirmation and exact approval review use a local terminal session. If the handoff cannot open, run `argos tui` with the same managed home and follow the terminal keys. [Approval procedure](../permissions.md#review-a-request)
 
-In Standard mode the pane shows what Claude can already read. **Queries** and **Pins** list each query with its time, connection, statement and tables. The details show the full statement as recorded, with literals replaced by `?`, and for Claude's newest query its result rows, held in memory only. For an older query, ask Claude to run it again. **Schema** lists the tables of one connection, `n` moves to the next, and a selected table shows its columns, keys, types and relations. **Activity** shows when each connection was last used and how many queries failed. **Audit** shows recent security events with their decision. Session identifiers stay in the local terminal. Connections with recording Off or Ephemeral appear without queries, and Metadata only shows no statement. Strict mode keeps all of it local, as its sign-in requires. Press `d` for a row's details.
+## What the tabs show
 
-## Inspect a query
+In Standard mode both surfaces show what Claude can already read.
 
-1. Ask for a count on an enabled test connection. Open **Queries** (`1`), then `o` in Claude or Enter in the terminal. Sign in if prompted and select the target with Enter.
-2. Select a query and press Enter. Check the client, outcome, elapsed time and number of rows. A count query may return one row containing a much larger count. **Metadata only** keeps the row count but omits the value. Review [recording settings](../permissions.md#recording-and-retention) before running a query whose results you need to inspect.
-3. Scroll wrapped details with the arrows or Page Up and Page Down. Use `[` and `]` to page through lists and rows. Press `b` to return, `?` for keys and `q` to close the private screen.
+- **Queries** lists each query with its time, connection, statement and tables. The details show the full statement as recorded, with literals replaced by `?`, then the client, row count and duration. Claude's newest query also shows its result rows, held in memory only. For an older query, ask Claude to run it again.
+- **Schema** lists the tables and views of one connection's snapshot, with figures for the snapshot. `n` moves to the next connection. A selected table shows its columns with keys, types and nullability, then its relations. Ask Claude for the schema of a connection to take or refresh a snapshot.
+- **Connections** lists the enabled connections and their revision.
+- **Activity** shows when each connection was last used, how many queries ran and how many failed.
+- **Audit** shows recent security events with their decision.
+- **Approvals** lists requests waiting for a decision.
 
-Inside the private workspace, `h` opens history, `l` live results, `e` the editor, `p` pins, `c` cache clearing and `t` target selection. In details, `p` confirms pinning or unpinning when permitted. **Pins** follows the original recording limits. In the terminal, **Results** (`6`) opens the live list. If eligible, `v` requests [temporary reveal](../permissions.md#redaction-and-reveal).
-
-## Read-only editor
-
-The editor is in the terminal only. Open **Editor** (`3`) in `argos tui`, enter the private screen and choose an enabled connection. Press `i` and type one single-line read, for example `SELECT COUNT(*) FROM orders`. Enter accepts the text. Press `r` to run once. Use `b` to cancel a pending read or `a` to review a waiting request. Successful delivery clears the input. The private response can be viewed for up to 60 seconds, even with recording Off.
-
-The editor has no parameter entry. Use [MCP bindings](../api/mcp-tools-reference.md#parameters) for parameterized statements. With SQL only or Full, `s` saves a sanitized draft, an empty save deletes it and `o` opens it. In query details, `e` can load available sanitized SQL. Inspect and edit placeholders before running. Original literals and bind values cannot be recovered from history.
-
-The editor enforces read-only rules even on writable connections. SQLite opens the file read-only. PostgreSQL and MySQL use read-only sessions. SQL Server relies on the SQL checks and database permissions. Functions, locks and temporary objects can have side effects. Use a database login limited to the required reads.
-
-## Schema, activity and audit
-
-- **Schema** (`2`) opens the explorer. Choose a target and **Browse** to load permitted objects. Search within the view, inspect columns, indexes, keys, relationships and redaction indicators, then check changes and the last refresh. Use **Refresh now** to request new metadata. **Refresh interval in seconds** defaults to 60 and accepts 1–86,400. Expired snapshots refresh on use. **Offline · cached only** needs an existing snapshot and always marks it stale. Failed refreshes can also show stale data. **Clear cache** discards schema and query caches. If discovery waits for approval, press `a`, review, return and choose **Open approved schema**.
-- **Activity** filters retained queries by connection, client (`MCP` or `Editor`), session and errors. Select details for **Same session** or **Same connection**. Totals cover matching retained entries across pages. Use **Retention** for limits.
-- **Audit** opens the security record of decisions and outcomes. Filter by action, session or connection ID. Refresh for the latest entries. A successful approval does not establish that execution completed.
+Connections with recording Off or Ephemeral appear without queries, and Metadata only shows no statement. Strict mode keeps the Queries, Schema, Activity and Audit tabs empty, as its sign-in requires. Session identifiers never appear.

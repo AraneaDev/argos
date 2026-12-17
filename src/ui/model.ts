@@ -10,58 +10,21 @@ import {
 export const tabs = {
   queries: 'Queries',
   schema: 'Schema',
-  editor: 'Editor',
   connections: 'Connections',
-  pins: 'Pins',
-  results: 'Results',
-  settings: 'Settings',
-  security: 'Security',
-  credentials: 'Credentials',
-  audit: 'Audit',
   activity: 'Activity',
+  audit: 'Audit',
   approvals: 'Approvals',
 };
-/** Private workspaces share a trusted terminal. Only the destination crosses the public pane. */
-export const queryTabs = {
-  queries: 'Query history',
-  editor: 'Read-only SQL',
-  pins: 'Pinned queries',
-  results: 'Live results',
-};
-export type QueryTab = keyof typeof queryTabs;
-/** Recognize only the private query destinations. */
-export function queryTab(screen: string): screen is QueryTab {
-  return Object.hasOwn(queryTabs, screen);
-}
-/** Destinations that hand off to a private management terminal. */
-export function privateTab(screen: string) {
-  return queryTab(screen) || screen === 'schema' || screen === 'activity' || screen === 'audit';
-}
 export type Screen = keyof typeof tabs;
-export const screens = Object.keys(tabs) as Screen[];
 /**
- * The pane shows data, it does not edit or run anything: the Editor, Results and the
- * Manage shortcuts (Settings, Security, Credentials) only work in a terminal.
+ * The pane and the terminal offer the same tabs, drawn by the same code. Neither edits or
+ * runs a query: the agent sends every query, and these tabs show what it ran and found.
  */
-export const paneScreens: readonly Screen[] = [
-  'queries',
-  'schema',
-  'connections',
-  'pins',
-  'audit',
-  'activity',
-  'approvals',
-];
-const manageTabs = new Set<Screen>([
-  'settings',
-  'security',
-  'credentials',
-  'audit',
-  'activity',
-  'approvals',
-]);
-/** The tabs this view offers, in order. */
-export const tabsOf = (v: { tabs?: readonly Screen[] }) => v.tabs ?? screens;
+export const screens = Object.keys(tabs) as Screen[];
+/** The tabs that show the agent's work, from the service's overview. */
+export const insightTabs: readonly Screen[] = ['queries', 'schema', 'activity', 'audit'];
+export const insightTab = (screen: string) => (insightTabs as readonly string[]).includes(screen);
+const manageTabs = new Set<Screen>(['activity', 'audit', 'approvals']);
 export interface ScreenItem {
   id: string;
   name: string;
@@ -81,7 +44,7 @@ export function approvalItem({ id, deadline }: { id: string; deadline: number })
     details: [id],
   };
 }
-export type Focus = 'list' | 'detail' | 'draft';
+export type Focus = 'list' | 'detail';
 interface Position {
   selectedId: string | null;
   focus: Focus;
@@ -89,8 +52,6 @@ interface Position {
   detailScroll: number;
 }
 export interface ViewState extends Position {
-  /** The tabs this surface offers; every tab when absent. */
-  tabs?: readonly Screen[];
   alerts?: string[];
   launcher?: { at: number; target?: string; editing?: string; fields?: Record<string, string> };
   width: number;
@@ -100,8 +61,7 @@ export interface ViewState extends Position {
   positions: Partial<Record<Screen, Position>>;
   returnTo: Screen | null;
   pendingCount: number;
-  draft: string;
-  /** Set by the pane's overview: Strict mode keeps the private tabs' rows local. */
+  /** Set by the overview: Strict mode keeps the insight tabs empty. */
   strict?: boolean;
   /** Why the pane's overview could not load, shown instead of the rows. */
   overviewError?: string;
@@ -111,7 +71,7 @@ export interface ViewState extends Position {
   tiles?: Partial<Record<Screen, Tile[]>>;
   /** Rich details for one item (a query's statement and result, a table's columns), by item id. */
   detail?: { id: string; lines: DetailLine[] };
-  /** The connection whose schema the Schema tab shows in the pane. */
+  /** The connection whose schema the Schema tab shows. */
   schemaConnection?: string;
 }
 export type Action =
@@ -121,8 +81,7 @@ export type Action =
   | { type: 'open'; screen: Screen }
   | { type: 'move'; by: number }
   | { type: 'select'; id: string }
-  | { type: 'enter' | 'back' }
-  | { type: 'draft'; value: string };
+  | { type: 'enter' | 'back' };
 
 // Structural subset of plugin/hooks/lib/types. The service build has no plugin dependency.
 export interface ScreenSegment {
@@ -156,11 +115,11 @@ export interface ScreenRow {
 }
 
 export const dimension = (n: number) => (Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0);
-export const defaultPosition = (screen: Screen): Position => ({
+export const defaultPosition = (_screen?: Screen): Position => ({
   selectedId: null,
   scroll: 0,
   detailScroll: 0,
-  focus: screen === 'editor' ? 'draft' : 'list',
+  focus: 'list',
 });
 /** Start disconnected, with no records inferred from the environment. */
 export function initialView(width = 80, height = 24): ViewState {
@@ -171,7 +130,6 @@ export function initialView(width = 80, height = 24): ViewState {
     items: {},
     positions: {},
     pendingCount: 0,
-    draft: '',
     returnTo: null,
     ...defaultPosition('connections'),
   };
@@ -215,7 +173,6 @@ export const selectedItem = (v: ViewState) => visibleItems(v).find((i) => i.id =
 /** A preview has no authority to make a decision, even if it fits. */
 export function details(v: ViewState) {
   const item = selectedItem(v);
-  if (v.screen === 'editor') return ['Read-only SQL', v.draft || 'Enter a query'];
   if (!item) return [];
   return [
     item.name,
@@ -228,7 +185,6 @@ export function details(v: ViewState) {
 
 /** What an empty tab says. Keys live in the footer, so the text names no key. */
 function guide({ screen, items }: ViewState): string[] {
-  if (queryTab(screen)) return [queryTabs[screen], 'Choose a connection to continue.'];
   switch (screen) {
     case 'connections':
       return items.connections === undefined
@@ -242,53 +198,25 @@ function guide({ screen, items }: ViewState): string[] {
       return items.approvals === undefined
         ? ['Loading approvals…']
         : ['No entries awaiting approval', 'New requests appear here automatically.'];
-    case 'settings':
-      return [
-        'Connection settings',
-        'Edit connections, permissions and redaction rules in Manage.',
-      ];
-    case 'credentials':
-      return ['Credentials and SSH', 'Set up database and SSH credentials in Manage.'];
-    case 'security':
-      return ['Security and vault', 'Change sign-in settings or unlock the vault in Manage.'];
-    case 'schema':
-      return ['Schema explorer', 'Browse tables, columns and relationships.'];
-    case 'activity':
-      return ['Activity', 'Inspect recent activity.'];
-    case 'audit':
-      return ['Security audit', 'Review security events.'];
     default:
       return [tabs[screen]];
   }
 }
 
-function bindings(v: ViewState, surface: Surface, workspace: boolean): Binding[] {
+function bindings(v: ViewState, surface: Surface): Binding[] {
   const out: Binding[] = [];
   const add = (action: string, label: string) => out.push({ action, label });
   if (v.screen === 'approvals' && v.selectedId) add('v', 'Review');
   if (v.focus === 'detail' || v.returnTo) add('escape', 'Back');
-  // The pane hands every private tab to the local terminal with o, rows or not.
-  if (workspace && surface === 'terminal') add('enter', 'Open');
-  // Only a tab the pane cannot show yet offers the hand-off; a listed tab shows its data here.
-  if (surface === 'pane' && privateTab(v.screen) && workspace) add('o', 'Open');
   add('m', 'Manage');
-  if (!workspace && v.selectedId && v.focus === 'list') add('enter', 'Details');
+  if (v.selectedId && v.focus === 'list') add('enter', 'Details');
   add('left', '');
   add('right', 'Tabs');
-  if (!workspace && v.focus !== 'draft' && (v.selectedId || v.focus === 'detail')) {
+  if (v.selectedId || v.focus === 'detail') {
     add('up', '');
     add('down', v.focus === 'detail' ? 'Scroll' : 'Move');
   }
-  // The pane's rows are metadata only: pinning and paging happen in the local terminal.
-  const local = surface === 'terminal';
-  if (local && v.selectedId && (v.screen === 'queries' || v.screen === 'pins')) add('p', 'Pin');
-  if (local && v.selectedId && (v.screen === 'queries' || v.screen === 'results')) {
-    add('[', 'Prev');
-    add(']', 'Next');
-  }
-  if (surface === 'pane' && v.screen === 'schema' && (v.items.connections?.length ?? 0) > 1)
-    add('n', 'Next connection');
-  if (v.screen === 'editor' && v.draft.trim()) add('r', 'Run');
+  if (v.screen === 'schema' && (v.items.connections?.length ?? 0) > 1) add('n', 'Next connection');
   if (v.screen !== 'approvals') add('a', 'Approvals');
   if (surface === 'terminal') add('q', 'Quit');
   return out;
@@ -298,8 +226,6 @@ const listTitles: Partial<Record<Screen, [string, string]>> = {
   connections: ['Enabled connections', '◆'],
   approvals: ['Waiting', '⚠'],
   queries: ['History', '≡'],
-  results: ['Results', '◇'],
-  pins: ['Pinned', '★'],
   activity: ['Connections', '◆'],
   schema: ['Tables', '■'],
   audit: ['Events', '⚑'],
@@ -307,46 +233,38 @@ const listTitles: Partial<Record<Screen, [string, string]>> = {
 /** The details column's title per tab: a query shows its statement first. */
 const detailTitles: Partial<Record<Screen, [string, string]>> = {
   queries: ['Query', '›_'],
-  results: ['Query', '›_'],
-  pins: ['Query', '›_'],
 };
 
-/** What the pane says on a private tab whose overview has no rows. */
+/** What an insight tab says when its overview has no rows. */
 const nothing: Partial<Record<Screen, string>> = {
-  queries: 'No recorded queries yet',
-  results: 'No recorded queries yet',
-  editor: 'Ask Claude to run a query. It shows up under Queries.',
-  pins: 'No pinned queries',
+  queries: 'No recorded queries yet. Ask Claude to run one.',
   activity: 'No enabled connections',
   schema: 'No schema snapshot yet. Ask Claude for the schema of this connection.',
   audit: 'No recent security events',
 };
 
-/** One tab screen as a shared frame. */
+/** One tab screen as a shared frame: the same for the pane and the terminal but for key names. */
 export function screenFrame(v: ViewState, surface: Surface): Frame {
   const records = visibleItems(v);
-  // The pane lists a private tab's metadata once the overview arrives.
-  const listed = surface === 'pane' && records.length > 0;
-  const workspace = privateTab(v.screen) && !v.selectedId && !v.draft && !listed;
-  const empty = !records.length && !v.draft;
-  const loaded = v.items[v.screen] !== undefined && Object.hasOwn(nothing, v.screen);
-  // The pane never sends you elsewhere: it shows rows, says it is loading, or says what failed.
+  const empty = !records.length;
+  const loaded = v.items[v.screen] !== undefined;
+  // Never send anyone elsewhere: show rows, say it is loading, or say what failed.
   // The one exception is a locked store: its passphrase must not be typed where Claude can read it.
-  const lines =
-    surface === 'pane' && v.locked
-      ? ['Storage locked', 'Run argos tui in a terminal to unlock it. The pane fills in by itself.']
-      : workspace && surface === 'pane'
-        ? v.overviewError
+  const lines = v.locked
+    ? ['Storage locked', 'Run argos tui in a terminal to unlock it. This fills in by itself.']
+    : !empty
+      ? details(v)
+      : !insightTab(v.screen)
+        ? guide(v)
+        : v.overviewError
           ? [tabs[v.screen], 'Could not load · ' + v.overviewError]
-          : loaded || v.screen === 'editor'
-            ? [tabs[v.screen], v.strict ? 'Hidden in Strict mode' : nothing[v.screen]!]
-            : [tabs[v.screen], 'Loading…']
-        : empty || workspace
-          ? guide(v)
-          : details(v);
+          : v.strict
+            ? [tabs[v.screen], 'Hidden in Strict mode']
+            : loaded
+              ? [tabs[v.screen], nothing[v.screen]!]
+              : [tabs[v.screen], 'Loading…'];
   const at = records.findIndex((i) => i.id === v.selectedId);
-  const rich =
-    v.detail && v.detail.id === v.selectedId && !workspace && !empty ? v.detail.lines : null;
+  const rich = v.detail && v.detail.id === v.selectedId && !empty ? v.detail.lines : null;
   const [detailTitle, detailIcon] = detailTitles[v.screen] ?? ['Details', '›'];
   const tiles = v.tiles?.[v.screen];
   const chips = (v.items.connections ?? []).map((c) => ({ label: c.name }));
@@ -357,9 +275,9 @@ export function screenFrame(v: ViewState, surface: Surface): Frame {
     ...(records.length ? { count: records.length } : {}),
     status: 'Approvals (' + v.pendingCount + ')',
     statusPress: 'tab:approvals',
-    nav: tabsOf(v).map((screen, i) => ({
+    nav: screens.map((screen, i) => ({
       id: 'tab:' + screen,
-      label: (i < 9 ? i + 1 + ' ' : '') + tabs[screen],
+      label: i + 1 + ' ' + tabs[screen],
       current: screen === v.screen,
       group: manageTabs.has(screen) ? 'MANAGE' : 'WORK',
     })),
@@ -367,25 +285,24 @@ export function screenFrame(v: ViewState, surface: Surface): Frame {
       ? { listTitle: listTitles[v.screen]![0], listIcon: listTitles[v.screen]![1] }
       : {}),
     ...(at >= 0 ? { position: at + 1 + ' of ' + records.length } : {}),
-    list:
-      workspace || empty || v.screen === 'editor'
-        ? []
-        : records.map((item, index) => ({
-            id: 'row:' + index,
-            label: item.name + (item.summary ? ' · ' + item.summary : ''),
-            selected: item.id === v.selectedId,
-          })),
+    list: empty
+      ? []
+      : records.map((item, index) => ({
+          id: 'row:' + index,
+          label: item.name + (item.summary ? ' · ' + item.summary : ''),
+          selected: item.id === v.selectedId,
+        })),
     scroll: v.scroll,
     // A table's details carry their own section titles.
-    ...(records.length && v.screen !== 'editor' && !(rich && v.screen === 'schema')
+    ...(records.length && !(rich && v.screen === 'schema')
       ? { detailsTitle: detailTitle, detailsIcon: v.focus === 'detail' ? '▸' : detailIcon }
       : {}),
     details: rich ?? lines.map((value) => ({ value })),
     // Too narrow for a details column: the selected query or table shows under the list.
     ...(rich ? { detailsBelow: true } : {}),
-    detailScroll: workspace || empty ? 0 : v.detailScroll,
+    detailScroll: empty ? 0 : v.detailScroll,
     focus: v.focus === 'list' ? 'list' : 'detail',
-    bindings: bindings(v, surface, workspace),
+    bindings: bindings(v, surface),
   };
 }
 

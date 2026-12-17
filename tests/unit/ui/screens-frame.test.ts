@@ -2,7 +2,6 @@ import {
   initialView,
   screenFrame,
   screenRows,
-  paneScreens,
   screens,
   type ViewState,
 } from '../../../src/ui/model.js';
@@ -23,12 +22,12 @@ const presses = (v: ViewState, key: string) =>
     .filter((r) => r.key === key || (key === 'body' && r.key.startsWith('body:')))
     .flatMap((r) => r.segments.flatMap((s) => (s.press ? [s.press.id] : [])));
 
-test('the nav lists all twelve screens in order, grouped into work and manage', () => {
+test('the nav lists all six screens in order, grouped into work and manage', () => {
   const frame = screenFrame(connections(initialView(120, 30)), 'pane');
   expect(frame.nav.map((n) => n.id)).toEqual(screens.map((s) => 'tab:' + s));
   expect(frame.nav.map((n) => n.group)).toEqual([
-    ...Array(6).fill('WORK'),
-    ...Array(6).fill('MANAGE'),
+    ...Array(3).fill('WORK'),
+    ...Array(3).fill('MANAGE'),
   ]);
   expect(frame.nav.filter((n) => n.current).map((n) => n.id)).toEqual(['tab:connections']);
 });
@@ -56,28 +55,40 @@ test('a private tab says it is loading in the pane and never points at a termina
       .join('\n');
   expect(text('pane')).toContain('Loading…');
   expect(text('pane')).not.toMatch(/local terminal/i);
-  expect(text('terminal')).toContain('Inspect recent activity.');
+  expect(text('terminal')).toContain('Loading…');
 });
 
-test('the pane offers only the tabs that show data, and its keys follow that row', () => {
-  const v: ViewState = { ...initialView(140, 30), tabs: paneScreens };
-  expect(screenFrame(v, 'pane').nav.map((tab) => tab.label)).toEqual([
+test('the pane and the terminal offer the same tabs, and the keys follow that row', () => {
+  const v = initialView(140, 30);
+  const labels = (surface: 'pane' | 'terminal') =>
+    screenFrame(v, surface).nav.map((tab) => tab.label);
+  expect(labels('pane')).toEqual([
     '1 Queries',
     '2 Schema',
     '3 Connections',
-    '4 Pins',
+    '4 Activity',
     '5 Audit',
-    '6 Activity',
-    '7 Approvals',
+    '6 Approvals',
   ]);
-  expect(keyAction(v, '4')).toEqual({ type: 'open', screen: 'pins' });
-  expect(keyAction(v, '8')).toBeNull();
+  expect(labels('terminal')).toEqual(labels('pane'));
+  expect(keyAction(v, '4')).toEqual({ type: 'open', screen: 'activity' });
+  expect(keyAction(v, '7')).toBeNull();
   expect(keyAction({ ...v, screen: 'approvals' }, 'right')).toEqual({
     type: 'open',
     screen: 'queries',
   });
-  // A tab the pane does not offer cannot be opened, not even from stale state.
-  expect(reduce(v, { type: 'open', screen: 'editor' }).screen).toBe('connections');
-  // The terminal keeps every tab.
-  expect(screenFrame(initialView(140, 30), 'terminal').nav).toHaveLength(screens.length);
+  expect(screens).toHaveLength(6);
+});
+
+test('a screen differs between pane and terminal only in its key names', () => {
+  let v = reduce(initialView(120, 30), {
+    type: 'refresh',
+    screen: 'queries',
+    items: [{ id: 'q', name: '20:32 yci_acc', summary: 'SELECT users' }],
+  });
+  v = reduce(reduce(v, { type: 'open', screen: 'queries' }), { type: 'move', by: 1 });
+  const { bindings: pane, ...paneFrame } = screenFrame(v, 'pane');
+  const { bindings: terminal, ...terminalFrame } = screenFrame(v, 'terminal');
+  expect(terminalFrame).toEqual(paneFrame);
+  expect(terminal.map((b) => b.action)).toEqual([...pane.map((b) => b.action), 'q']);
 });

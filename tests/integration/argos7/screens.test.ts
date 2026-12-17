@@ -1,5 +1,5 @@
 import { cells, initialView, screenRows, type ViewState } from '../../../src/ui/model.js';
-import { keyAction, pressAction, reduce, screenCommand } from '../../../src/ui/reduce.js';
+import { keyAction, pressAction, reduce } from '../../../src/ui/reduce.js';
 
 function key(view: ViewState, name: string) {
   const action = keyAction(view, name);
@@ -70,9 +70,8 @@ test('escape controls, keep graphemes whole and never authorize from a preview',
   expect(key(view, 'enter').focus).toBe('detail');
   expect(pressAction(view, 'approve')).toBeNull();
 });
-test('approval shortcut restores the unfinished editor and selected record', () => {
-  const draft = reduce(key(before, '3'), { type: 'draft', value: 'select 42' });
-  const waiting = reduce(draft, {
+test('the approval shortcut returns to the tab and record it left', () => {
+  const waiting = reduce(before, {
     type: 'refresh',
     screen: 'approvals',
     items: [],
@@ -80,15 +79,14 @@ test('approval shortcut restores the unfinished editor and selected record', () 
   });
   expect(lines(waiting).join(' ')).toContain('Approvals (1)');
   const back = key(key(waiting, 'a'), 'escape');
-  expect(back.screen).toBe('editor');
-  expect(back.draft).toBe(draft.draft);
-  expect(key(back, '4').selectedId).toBe(before.selectedId);
+  expect(back.screen).toBe('connections');
+  expect(back.selectedId).toBe(before.selectedId);
 });
 
-test('narrow pane buttons reach every screen, anchored commands use the selected id', () => {
+test('narrow pane buttons reach every screen', () => {
   let view = initialView(18, 7);
   const visited = new Set<string>();
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 6; i++) {
     visited.add(view.screen);
     const next = screenRows(view)
       .flatMap((row) => row.segments)
@@ -97,17 +95,7 @@ test('narrow pane buttons reach every screen, anchored commands use the selected
     if (!action) throw Error('Missing next button');
     view = reduce(view, action);
   }
-  expect(visited.size).toBe(12);
-  const queries = key(reduce(before, { type: 'refresh', screen: 'queries', items }), '1');
-  const selected = key(queries, 'down');
-  expect(screenCommand(selected, ']')).toEqual({
-    type: 'page',
-    screen: 'queries',
-    id: '1',
-    direction: 1,
-  });
-  expect(screenCommand(selected, 'p')).toEqual({ type: 'pin', screen: 'queries', id: '1' });
-  expect(screenCommand(key(selected, 'a'), 'p')).toBeNull();
+  expect(visited.size).toBe(6);
 });
 
 test('Approvals stays last and deferred requests do not steal focus on later polls', () => {

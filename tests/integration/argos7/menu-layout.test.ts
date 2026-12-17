@@ -76,7 +76,7 @@ test.each([40, 46, 67, 120, 314])(
         height
       ),
       renderInformation('Connection settings', ['Example'], 0, width, height).text,
-      render(initialView(width, height), false, ''),
+      render(initialView(width, height)),
     ];
     for (const frame of frames) {
       const clean = stripVTControlCharacters(frame);

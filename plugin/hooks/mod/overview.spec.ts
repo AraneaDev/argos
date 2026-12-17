@@ -32,8 +32,7 @@ it('turns the overview into rows for each private tab', () => {
     '14:02 yci_acc · SELECT orders, customers',
     '14:01 ydp · UPDATE · failed',
   ])
-  expect(items.queries?.[0]?.details).toEqual(expect.arrayContaining(['12 rows · 34 ms · ok', 'Client MCP', 'Pinned']))
-  expect(items.pins?.map(i => i.id)).toEqual(['q1'])
+  expect(items.queries?.[0]?.details).toEqual(expect.arrayContaining(['12 rows · 34 ms · ok', 'Client MCP']))
   expect(items.activity?.map(i => i.name + ' · ' + i.summary)).toEqual(['yci_acc · last used 14:02', 'ydp · not used yet'])
   expect(items.activity?.[0]?.details).toEqual(expect.arrayContaining(['7 queries · 1 failed', '14:02 SELECT orders, customers']))
   expect(items.schema?.map(i => i.name + ' · ' + i.summary)).toEqual(['yci_acc · 42 tables · 3 views · stale', 'ydp · no snapshot'])
@@ -42,7 +41,7 @@ it('turns the overview into rows for each private tab', () => {
 
 it('Strict mode leaves the private tabs empty and says why', () => {
   const items = overviewItems({ strict: true }, at)
-  expect(items).toEqual({ queries: [], results: [], pins: [], activity: [], schema: [], audit: [] })
+  expect(items).toEqual({ queries: [], activity: [], schema: [], audit: [] })
 })
 
 it.each([['{"strict":false}'], ['not json'], ['[]']])('refuses a malformed overview %s', async stdout => {
@@ -73,12 +72,12 @@ it('says on the tab why the overview failed, and never points at a terminal', as
   await port.io.ui.open({ id: PANE, title: 'Argos' })
   startPolling(port.io)
   await port.advance()
-  for (const screen of ['queries', 'results', 'editor', 'pins', 'schema', 'activity', 'audit'] as const) {
+  for (const screen of ['queries', 'schema', 'activity', 'audit'] as const) {
     await port.io.state.managed.update(v => ({ ...v, screen }))
     await port.advance(1000)
     const text = JSON.stringify(screenFrame(await port.io.state.managed.read(), 'pane').details)
     expect(text, screen).not.toMatch(/local terminal/i)
-    if (screen !== 'editor') expect(text, screen).toContain('Could not load · the Argos service did not answer')
+    expect(text, screen).toContain('Could not load · the Argos service did not answer')
   }
 })
 
@@ -111,19 +110,6 @@ it('loads the overview only while a private tab is open', async () => {
   expect(overviewRuns(port)).toBe(1)
   for (let i = 0; i < 4; i++) await port.advance(1000)
   expect(overviewRuns(port)).toBe(2)
-})
-
-it('o hands a private tab with rows over to the local terminal', async () => {
-  const port = fixture()
-  await port.io.ui.open({ id: PANE, title: 'Argos' })
-  startPolling(port.io)
-  await port.advance()
-  await port.io.state.managed.update(v => ({ ...v, screen: 'queries' }))
-  await port.advance(1000)
-  const view = await port.io.state.managed.read()
-  managedHandlers(port.io, view).press('hotkey:o')
-  await port.advance()
-  expect(port.runs.find(run => run.argv[3] === 'manage')?.argv.slice(3)).toEqual(['manage', '/private', 'queries'])
 })
 
 it('says the storage is locked on every tab, and recovers once it is unlocked', async () => {

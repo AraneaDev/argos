@@ -2,7 +2,7 @@ import { reduce } from '../shared/reduce'
 import { adapterNames, launchTarget, ordinaryDraft, ordinaryFields, quickActions, sections, setupHelp, setupSections, SETUP_GROUP, type SetupSection } from '../shared/menu'
 import { layoutFrame, type Frame } from '../shared/frame'
 import { paneRows } from '../lib/roles'
-import { approvalAlert, fit, printable, privateTab, selectedItem, type ViewState } from '../shared/model'
+import { approvalAlert, fit, printable, selectedItem, type ViewState } from '../shared/model'
 import type { Row } from '../lib/types'
 import type { Port } from './port'
 import { cliEnv } from './cli'
@@ -128,7 +128,7 @@ async function local(io: Port, target: string, fields: unknown) {
   } catch {
     /* Terminal handoff unavailable. Keep management locked. */
   }
-  await io.ui.toast('Run argos tui --managed-home ' + printable(home) + ' in a local terminal and press ' + (target.startsWith('approval') ? 'a then v' : privateTab(target) ? 'Enter on the ' + target + ' tab' : 'm'))
+  await io.ui.toast('Run argos tui --managed-home ' + printable(home) + ' in a local terminal and press ' + (target.startsWith('approval') ? 'a then v' : 'm'))
 }
 
 export async function launcherPress(io: Port, view: ViewState, id: string) {
@@ -136,7 +136,6 @@ export async function launcherPress(io: Port, view: ViewState, id: string) {
   const launcher = view.launcher
   const set = (next: ViewState['launcher']) => io.state.managed.update(v => ({ ...v, launcher: next }))
   if (launcher && key === 'a' && !launcher.editing) return local(io, 'approvals', {})
-  if (!launcher && (key === 'enter' || key === 'o') && privateTab(view.screen)) return local(io, view.screen, {})
   if (!launcher && key === 'v' && view.screen === 'approvals' && view.selectedId) return local(io, 'approval:' + view.selectedId, {})
   if (!launcher) return void (await set({ at: 0 }))
   const { at, target, editing, fields } = launcher

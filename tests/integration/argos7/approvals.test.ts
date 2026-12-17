@@ -688,13 +688,13 @@ test('a popup disappears after another client decides without switching tabs', a
   try {
     await ui.wait('Demo');
     ui.send('1');
-    await ui.wait('Query history');
+    await ui.wait('[1 Queries]');
     const decision = post();
     await ui.wait('Approval required');
     const [{ id }] = await pending();
     await interactive(b, 'approval-deny', { id }, async () => ({}));
     await expect(decision).resolves.toBe(false);
-    await ui.wait('Query history');
+    await ui.wait('[1 Queries]');
     expect(ui.last()).not.toContain('Approval required');
   } finally {
     await ui.stop();

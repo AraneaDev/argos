@@ -5,8 +5,9 @@
  * teardown under it) must.
  */
 import { alertPress, launcherPress, submitOrdinary } from './management'
-import { approvalAlert, privateTab, type ViewState } from '../shared/model'
-import { pressAction as sharedPress, reduce, screenCommand, unavailable } from '../shared/reduce'
+import { approvalAlert, type ViewState } from '../shared/model'
+import { pressAction as sharedPress, reduce } from '../shared/reduce'
+import { nextSchemaConnection } from '../shared/insight'
 import type { RenderSurface } from 'claude-code'
 
 import type { Port } from './port'
@@ -30,21 +31,14 @@ export function managedHandlers(io: Port, drawn: ViewState): Handlers {
         void alertPress(io, alert.id, target.replace(/^key:/, '')).catch(() => undefined)
         return
       }
-      if (drawn.launcher || target === 'key:m' || (target === 'key:enter' && privateTab(drawn.screen) && !drawn.selectedId) || (target === 'key:o' && privateTab(drawn.screen)) || (target === 'key:v' && drawn.screen === 'approvals' && drawn.selectedId)) {
+      if (drawn.launcher || target === 'key:m' || (target === 'key:v' && drawn.screen === 'approvals' && drawn.selectedId)) {
         void launcherPress(io, drawn, target).catch(() => undefined)
         return
       }
       if (target === 'key:n' && drawn.screen === 'schema') {
         // The next connection's tables replace this one's on the next poll.
-        const ids = (drawn.items.connections ?? []).map(c => c.id)
-        const at = ids.indexOf(drawn.schemaConnection ?? '')
-        const next = ids[(at + 1) % Math.max(1, ids.length)]
+        const next = nextSchemaConnection(drawn)
         if (next) void io.state.managed.update(v => ({ ...v, schemaConnection: next, detail: undefined })).catch(() => undefined)
-        return
-      }
-      const command = target.startsWith('key:') ? screenCommand(drawn, target.slice(4)) : null
-      if (command) {
-        void Promise.resolve(io.ui.toast(unavailable(command))).catch(() => undefined)
         return
       }
       const action = sharedPress(drawn, target)
