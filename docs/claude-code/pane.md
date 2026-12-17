@@ -27,6 +27,8 @@ In `argos tui`, press `4` to see enabled connections. Press `m` to manage disabl
 
 ![Standalone terminal showing enabled connections with the current selection and its revision](../images/terminal/connections.png)
 
+The pane and the terminal draw the same layout. The title and the pending approvals count sit on top. The views sit in a sidebar from 110 columns wide and in a tab row below that. The list fills the middle, with details beside it from 72 columns. The bottom row names the keys for the current screen, in the pane's letters or the terminal's arrows. Management groups its sections the same way. In the query workspace, a 140-column terminal keeps the history beside the page you opened.
+
 The standalone TUI uses the same Knossos colors as Nekyia. Terminals advertising `COLORTERM=truecolor` or `COLORTERM=24bit` show the full palette. Other terminals use ANSI colors. Your terminal controls the background. Run `NO_COLOR=1 argos tui` to turn off colors.
 
 With the pane open, a new request brings up **Approval required** on any tab. Use Ctrl+X Tab to focus the pane if needed. Press `v` to review, `n` to start a denial, or `b` to return to your work and leave the request pending. Both decisions require confirmation in a private local terminal. [Review a request](../permissions.md#review-a-request)

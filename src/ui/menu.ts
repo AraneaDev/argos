@@ -1,4 +1,4 @@
-import { approvalId, queryTab, cells, fit, printable, type ScreenRow } from './model.js';
+import { approvalId, queryTab, cells, printable } from './model.js';
 import type { Binding, Frame } from './frame.js';
 
 export const setupSections = [
@@ -31,41 +31,6 @@ export interface Menu {
   title: string;
   hint?: string;
   items: Choice[];
-}
-
-/** Narrow screens keep the focused control visible and accept the same keys. */
-export function menuRows(
-  menu: Menu,
-  at: number,
-  width: number,
-  height: number,
-  footer: string
-): ScreenRow[] {
-  const size = Math.max(1, height - 3);
-  const start = Math.max(0, at - size + 1);
-  const rows: ScreenRow[] = [];
-  const row = (key: string, text: string, active = false, id?: string) => {
-    const label = fit(printable(text), width);
-    rows.push({
-      key,
-      segments: [
-        {
-          text: label,
-          ...(active ? { bg: 'userMessageBackground', bold: true } : {}),
-          ...(id ? { press: { id, label } } : {}),
-        },
-      ],
-    });
-  };
-  row('title', menu.title, true);
-  row('hint', menu.hint ?? '');
-  menu.items
-    .slice(start, start + size)
-    .forEach(({ key, label }, i) =>
-      row(key, (i + start === at ? '› ' : '  ') + label, i + start === at, 'manage:' + key)
-    );
-  row('keys', footer);
-  return rows.slice(0, height);
 }
 
 /** Wrap the whole decision, including escaped controls. Never elide the tail. */
