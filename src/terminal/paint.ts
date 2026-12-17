@@ -28,13 +28,15 @@ export function paintRows(rows: ScreenRow[]): string[] {
   });
 }
 
-/** A whole screen: clear, then each row inset like every other terminal screen. */
-export function paintScreen(rows: ScreenRow[], columns: number): string {
+/** Each row inset like every other terminal screen, without clearing first. */
+export function paintBody(rows: ScreenRow[], columns: number): string {
   const { inset } = terminalLayout(columns);
-  return (
-    clear +
-    paintRows(rows)
-      .map((line) => inset + line)
-      .join('\r\n')
-  );
+  return paintRows(rows)
+    .map((line) => inset + line)
+    .join('\r\n');
+}
+
+/** A whole screen: clear, then the inset rows. */
+export function paintScreen(rows: ScreenRow[], columns: number): string {
+  return clear + paintBody(rows, columns);
 }

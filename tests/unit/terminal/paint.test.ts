@@ -1,4 +1,4 @@
-import { paintRows, paintScreen } from '../../../src/terminal/paint.js';
+import { paintBody, paintRows, paintScreen } from '../../../src/terminal/paint.js';
 import type { ScreenRow } from '../../../src/ui/model.js';
 
 const rows: ScreenRow[] = [
@@ -47,5 +47,14 @@ describe('paintScreen', () => {
     process.env.NO_COLOR = '1';
     const screen = paintScreen(rows, 40);
     expect(screen.slice('\x1b[H\x1b[2J'.length).startsWith('Connections')).toBe(true);
+  });
+});
+
+describe('paintBody', () => {
+  it('insets the rows without clearing the screen', () => {
+    process.env.NO_COLOR = '1';
+    const body = paintBody(rows, 80);
+    expect(body).not.toContain('\x1b[2J');
+    expect(body.split('\r\n')[0]).toBe('  Connections');
   });
 });

@@ -186,6 +186,126 @@ describe('layoutFrame', () => {
   });
 });
 
+describe('frame options for management', () => {
+  const setup = (overrides: Partial<Frame> = {}) =>
+    frame({
+      nav: ['Connections', 'Groups', 'Security', 'Redaction', 'Files', 'Activity'].map(
+        (name, i) => ({
+          id: 'section:' + name,
+          label: i + 1 + ' ' + name,
+          current: i === 0,
+          group: 'SETUP',
+        })
+      ),
+      sidebarFrom: 56,
+      ...overrides,
+    });
+  it('shows a short sidebar from the width the frame asks for, wide enough for its labels', () => {
+    const rows = layoutFrame(setup(), 56, 11, 'terminal');
+    const joined = rows.map(text).join('\n');
+    for (const name of ['Connections', 'Groups', 'Security', 'Redaction', 'Files', 'Activity'])
+      expect(joined).toContain(name);
+    for (const row of rows) expect(width(row)).toBe(56);
+  });
+  it('folds the sidebar when its entries do not fit the body', () => {
+    expect(layoutFrame(setup(), 56, 7, 'terminal').some((r) => r.key === 'nav')).toBe(true);
+  });
+  it('wraps a long notice onto two rows when there is room', () => {
+    const notice = {
+      text: 'For relative paths, use the folder where the old client ran.',
+      warning: false,
+    };
+    const rows = layoutFrame(frame({ notice }), 40, 16, 'terminal');
+    const lines = rows.filter((r) => r.key.startsWith('notice')).map(text);
+    expect(lines).toHaveLength(2);
+    expect(lines.join(' ').replace(/\s+/g, ' ').trim()).toBe(notice.text);
+  });
+  it('wraps unlabelled detail lines instead of clipping them', () => {
+    const value =
+      'Choose a database type and save offline. You can test it before enabling access.';
+    const rows = layoutFrame(
+      frame({ details: [{ value: 'Help' }, { value }] }),
+      110,
+      24,
+      'terminal'
+    );
+    const joined = rows.map(text).join(' ').replace(/\s+/g, ' ');
+    expect(joined).toContain('before enabling access.');
+  });
+});
+
+describe('small frames', () => {
+  it('keeps the selection visible above a notice', () => {
+    const list = Array.from({ length: 5 }, (_, i) => ({
+      id: 'row:' + i,
+      label: 'item' + i,
+      selected: i === 3,
+    }));
+    const rows = layoutFrame(
+      frame({ nav: [], list, notice: { text: 'Saved offline', warning: true } }),
+      24,
+      6,
+      'terminal'
+    );
+    expect(rows.some((r) => text(r).includes('› item3'))).toBe(true);
+  });
+  it('hides tags below 32 columns so the label keeps its room', () => {
+    const rows = layoutFrame(
+      frame({
+        nav: [],
+        list: [{ id: 'row:0', label: 'Preview import', tag: 'Next →', selected: true }],
+      }),
+      16,
+      5,
+      'terminal'
+    );
+    expect(rows.map(text).join('')).toContain('› Preview im');
+    expect(rows.map(text).join('')).not.toContain('Next');
+  });
+});
+
+describe('tight frames', () => {
+  const sections = ['Connections', 'Groups', 'Security', 'Redaction', 'Files', 'Activity'];
+  const setup = frame({
+    nav: sections.map((name, i) => ({
+      id: 'section:' + name,
+      label: i + 1 + ' ' + name,
+      current: i === 0,
+      group: 'SETUP',
+    })),
+    sidebarFrom: 52,
+    notice: { text: 'Saved offline', warning: true },
+  });
+  it('drops a lone sidebar heading before dropping an entry', () => {
+    const joined = layoutFrame(setup, 52, 11, 'terminal').map(text).join('\n');
+    for (const name of sections) expect(joined).toContain(name);
+    expect(joined).not.toContain('SETUP');
+  });
+  it('gives the title priority over the status', () => {
+    const rows = layoutFrame(
+      frame({ title: 'Management locked', status: '1 of 2', nav: [] }),
+      23,
+      9,
+      'terminal'
+    );
+    expect(text(rows[0])).toContain('Management locked');
+    expect(text(rows[0])).not.toContain('1 of 2');
+  });
+  it('moves bindings that do not fit onto a second footer row when the frame is tall enough', () => {
+    const bindings = ['Move', 'Edit', 'Back', 'Close', 'Lock', 'Save', 'Approvals (1)'].map(
+      (label, i) => ({
+        action: 'abcdefg'[i],
+        label,
+      })
+    );
+    const rows = layoutFrame(frame({ bindings }), 60, 20, 'terminal');
+    const footer = rows.slice(-2).map(text).join(' ');
+    expect(footer).toContain('g Approvals (1)');
+    expect(rows).toHaveLength(20);
+    for (const row of rows) expect(width(row)).toBe(60);
+  });
+});
+
 describe('keyName', () => {
   it('maps reserved keys for the pane and arrows for the terminal', () => {
     expect(keyName('down', 'terminal')).toBe('↓');

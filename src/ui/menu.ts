@@ -1,4 +1,5 @@
 import { approvalId, queryTab, cells, fit, printable, type ScreenRow } from './model.js';
+import type { Binding, Frame } from './frame.js';
 
 export const setupSections = [
   'Connections',
@@ -161,4 +162,133 @@ export function launchTarget(target: string) {
   )
     return { kind, id, revision: Number(revision) };
   throw Error('Invalid location');
+}
+
+/** What each management section is for, shown beside its entries. */
+export const setupHelp: Record<SetupSection, string> = {
+  Connections: 'Add a database or select one to edit, test or enable it.',
+  Groups: 'Organize related connections.',
+  Security: 'Protect local settings and database access.',
+  Redaction: 'Mask private columns before results reach a client.',
+  Files: 'Choose an absolute path. Existing files are never overwritten.',
+  Activity: 'Inspect past requests and choose what Argos records.',
+};
+
+/** What Enter does on a management entry. */
+export function menuVerb(item?: Choice) {
+  if (item?.back) return 'Back';
+  if (item?.confirm) return 'Review';
+  if (item?.field !== undefined) return 'Edit';
+  return item?.verb ?? 'Open';
+}
+
+export interface MenuState {
+  notice: string;
+  authenticated: boolean;
+  pending: number;
+  queue: boolean;
+  /** Storage mode, shown in the setup header. */
+  mode?: string;
+}
+
+/** The management home: its sections in the sidebar, the current section's entries listed. */
+function setupFrame(menu: Menu, at: number, state: MenuState): Frame {
+  const item = menu.items[at];
+  const section = item.section!;
+  const rows = menu.items.flatMap((row, i) => (row.section === section ? [i] : []));
+  const count = menu.items.filter((row) => row.database).length;
+  const help = item.database
+    ? item.database.status + ' · ' + (item.description ?? '')
+    : section === 'Connections' && !count && rows.indexOf(at) === 0
+      ? 'No databases yet. Press Enter to add one or i to import an INI file.'
+      : (item.description ?? setupHelp[section]);
+  const notice = state.notice || menu.hint;
+  return {
+    title: menu.title,
+    status: count + ' saved · ' + (state.mode ?? ''),
+    nav: setupSections.map((name, i) => ({
+      id: 'section:' + name,
+      label: i + 1 + ' ' + name,
+      current: name === section,
+      group: 'SETUP',
+    })),
+    sidebarFrom: 52,
+    listTitle: section,
+    position: rows.indexOf(at) + 1 + ' of ' + rows.length,
+    list: rows.map((i) => {
+      const row = menu.items[i];
+      const info = row.database?.status.split(' · ').slice(0, 2).join(' · ');
+      return {
+        id: 'manage:' + row.key,
+        label: row.database?.name ?? row.label,
+        ...(info ? { tag: info } : {}),
+        selected: i === at,
+      };
+    }),
+    scroll: 0,
+    details: [{ value: item.database?.name ?? section }, { value: help }],
+    detailScroll: 0,
+    focus: 'list',
+    ...(notice ? { notice: { text: notice, warning: !!state.notice } } : {}),
+    bindings: [
+      { action: 'left', label: '' },
+      { action: 'right', label: 'Section' },
+      { action: 'up', label: '' },
+      { action: 'down', label: 'Move' },
+      { action: 'enter', label: 'Open' },
+      { action: 'x', label: 'Lock' },
+      { action: 'q', label: 'Close' },
+      { action: 'i', label: 'Import' },
+      { action: 'p', label: 'Redaction' },
+      { action: 'a', label: 'Approvals' + (state.pending ? ' (' + state.pending + ')' : '') },
+      { action: 'r', label: 'Refresh' },
+    ],
+  };
+}
+
+/** Any management menu as a shared frame. The home with sections gets the setup sidebar. */
+export function menuFrame(menu: Menu, at: number, state: MenuState): Frame {
+  if (menu.step === 'home' && menu.items[at]?.section && state.authenticated)
+    return setupFrame(menu, at, state);
+  const home = menu.step === 'home';
+  const current = menu.items[at];
+  const notice = state.notice || menu.hint;
+  const bindings: Binding[] = [
+    { action: 'up', label: '' },
+    { action: 'down', label: 'Move' },
+    { action: 'enter', label: menuVerb(current) },
+    { action: 'escape', label: menu.items.some((i) => i.back) ? 'Back' : 'Close' },
+    { action: 'q', label: 'Close' },
+  ];
+  if (state.authenticated && !state.queue) bindings.push({ action: 'x', label: 'Lock' });
+  if (menu.items.some((i) => i.label === 'Save offline'))
+    bindings.push({ action: 's', label: 'Save' });
+  if (home) bindings.push({ action: 'p', label: 'Redaction' }, { action: 'r', label: 'Refresh' });
+  if (state.authenticated && !state.queue && (home || state.pending))
+    bindings.push({
+      action: 'a',
+      label: 'Approvals' + (state.pending ? ' (' + state.pending + ')' : ''),
+    });
+  return {
+    title: menu.title,
+    ...(menu.items.length ? { status: at + 1 + ' of ' + menu.items.length } : {}),
+    nav: [],
+    list: menu.items.map((item, i) => {
+      const action = menuVerb(item);
+      const tag =
+        action === 'Open' || action === 'Back' ? '' : action === 'Preview' ? 'Next →' : action;
+      return {
+        id: 'manage:' + item.key,
+        label: item.label,
+        ...(tag ? { tag } : {}),
+        selected: i === at,
+      };
+    }),
+    scroll: 0,
+    details: [],
+    detailScroll: 0,
+    focus: 'list',
+    ...(notice ? { notice: { text: notice, warning: !!state.notice } } : {}),
+    bindings,
+  };
 }

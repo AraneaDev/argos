@@ -64,3 +64,21 @@ test('read-only connection information scrolls through all lines and escapes ter
   expect(stripVTControlCharacters(last.text)).toContain('Last\\u001b[2J');
   expect(stripVTControlCharacters(last.text)).toContain('Esc Back');
 });
+
+test('a wide setup screen lists the sections in a sidebar and the position in its header', () => {
+  const lines = stripVTControlCharacters(renderSetup(page, 8, 120, 30, '', 0, 'Standard')).split(
+    '\r\n'
+  );
+  const sidebar = lines.filter((l) => /│/.test(l)).map((l) => l.split('│')[0]);
+  for (const section of setupSections)
+    expect(sidebar.some((left) => left.includes(section))).toBe(true);
+  expect(lines.join('\n')).toContain('4 of 21');
+});
+
+test('a narrow setup screen puts the sections in one row', () => {
+  const lines = stripVTControlCharacters(renderSetup(page, 8, 50, 24, '', 0, 'Standard')).split(
+    '\r\n'
+  );
+  expect(lines.some((l) => l.includes('[1 Connections]'))).toBe(true);
+  expect(lines.some((l) => l.includes('│'))).toBe(false);
+});

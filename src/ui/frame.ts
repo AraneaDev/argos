@@ -37,6 +37,8 @@ export interface Frame {
   /** Makes the status a button with this press id. */
   statusPress?: string;
   nav: NavEntry[];
+  /** The narrowest width that shows the sidebar; 110 unless set. */
+  sidebarFrom?: number;
   listTitle?: string;
   detailsTitle?: string;
   position?: string;
@@ -75,21 +77,59 @@ export function keyName(action: string, surface: Surface) {
 
 const SIDEBAR_WIDTH = 110;
 const SPLIT_WIDTH = 72;
-const SIDEBAR_ROWS = 14;
 const GAP = ' │ ';
 const ruled = (height: number) => height >= 9;
 const bodyRows = (height: number) => Math.max(0, height - 2 - (ruled(height) ? 2 : 0));
 
+/** What the sidebar needs: rows for its entries, headings and gaps, and the widest line. */
+export interface SidebarNeed {
+  from: number;
+  rows: number;
+  width: number;
+}
+/** The main frame's sidebar: twelve views under two headings. */
+const MAIN_SIDEBAR: SidebarNeed = { from: SIDEBAR_WIDTH, rows: 15, width: 17 };
+function sidebarNeed(frame: Frame): SidebarNeed {
+  const groups = new Set(frame.nav.map((e) => e.group).filter((g) => g !== undefined)).size;
+  const labels = frame.nav.map((e) => cells(printable(e.label)) + 2);
+  return {
+    from: frame.sidebarFrom ?? SIDEBAR_WIDTH,
+    // A single group may drop its heading; several need theirs and a gap between.
+    rows: groups <= 1 ? frame.nav.length : frame.nav.length + groups * 2 - 1,
+    width: Math.max(0, ...labels),
+  };
+}
+
 /** Content widths of each column, 0 when hidden. Dividers come on top. */
-export function frameColumns(width: number, height: number, hasDetails: boolean) {
+export function frameColumns(
+  width: number,
+  height: number,
+  hasDetails: boolean,
+  need: SidebarNeed = MAIN_SIDEBAR
+) {
   const sidebar =
-    width >= SIDEBAR_WIDTH && bodyRows(height) >= SIDEBAR_ROWS
-      ? Math.min(24, Math.floor(width * 0.18))
+    need.rows > 0 && width >= need.from && bodyRows(height) >= need.rows
+      ? Math.min(24, Math.floor(width * 0.3), need.width)
       : 0;
   const rest = sidebar ? width - sidebar - GAP.length : width;
   const details = hasDetails && width >= SPLIT_WIDTH ? Math.floor(rest * 0.45) : 0;
   const list = details ? rest - details - GAP.length : rest;
   return { sidebar, list, details };
+}
+
+/** Break text at spaces into lines no wider than `width`, at most `limit` of them. */
+export function wrapText(text: string, width: number, limit = Infinity): string[] {
+  const lines: string[] = [];
+  let rest = text;
+  while (cells(rest) > width && lines.length + 1 < limit) {
+    const clipped = fit(rest, width + 1).replace(/…$/u, '');
+    const space = clipped.lastIndexOf(' ');
+    const part = space > width / 2 ? clipped.slice(0, space) : fit(rest, width).replace(/…$/u, '');
+    if (!part) break;
+    lines.push(part);
+    rest = rest.slice(part.length).trimStart();
+  }
+  return [...lines, rest];
 }
 
 const seg = (text: string, role: Role, press?: string): ScreenSegment => ({
@@ -104,7 +144,7 @@ function cell(text: string, width: number) {
 }
 /** A label on the left and a tag flush right, inside `width`. */
 function spread(left: string, right: string, width: number) {
-  const tag = right && cells(right) + 2 <= width / 2 ? right : '';
+  const tag = right && width >= 32 && cells(right) + 2 <= width / 2 ? right : '';
   const room = width - (tag ? cells(tag) + 1 : 0);
   return cell(left, room) + (tag ? ' ' + tag : '');
 }
@@ -115,7 +155,8 @@ function titleRow(frame: Frame, width: number): ScreenSegment[] {
   const title = printable(frame.title) + (frame.count ? '  ·  ' + frame.count : '');
   const status = frame.status ? printable(frame.status) : '';
   const room = width - cells(logo);
-  const badge = status && cells(status) + 2 <= room / 2 ? status : '';
+  // The title has priority: the status shows only beside the whole title.
+  const badge = status && cells(title) + 1 + cells(status) <= room ? status : '';
   const label = cell(title, room - (badge ? cells(badge) + 1 : 0));
   return [
     ...(logo ? [seg('◈ argos', 'heading'), seg(' · ', 'muted')] : []),
@@ -151,11 +192,13 @@ function navRow(entries: NavEntry[], width: number, surface: Surface): ScreenSeg
   return out;
 }
 
-function sidebarLines(entries: NavEntry[], width: number): ScreenSegment[] {
+function sidebarLines(entries: NavEntry[], width: number, rows: number): ScreenSegment[] {
   const lines: ScreenSegment[] = [];
+  const groups = new Set(entries.map((e) => e.group).filter((g) => g !== undefined)).size;
+  const headed = groups > 1 || entries.length + groups <= rows;
   let group: string | undefined;
   for (const e of entries) {
-    if (e.group !== undefined && e.group !== group) {
+    if (headed && e.group !== undefined && e.group !== group) {
       if (group !== undefined) lines.push(seg(cell('', width), 'plain'));
       lines.push(seg(cell(printable(e.group), width), 'secondary'));
       group = e.group;
@@ -196,19 +239,31 @@ function detailLines(frame: Frame, width: number, rows: number): ScreenSegment[]
     14,
     Math.max(0, ...frame.details.map((d) => (d.label ? cells(d.label) + 2 : 0)))
   );
-  const lines = frame.details.slice(frame.detailScroll).map((d, i) => {
+  const lines = frame.details.slice(frame.detailScroll).flatMap((d, i) => {
     const first = i + frame.detailScroll === 0 && !d.label;
     const label = d.label ? cell(printable(d.label), labelWidth) : '';
     const value = cell(printable(d.value), width - cells(label));
-    if (d.press) return [seg(cell(label + value, width), 'accent', d.press)];
-    if (!label) return [seg(value, first ? 'heading' : 'plain')];
-    return [seg(label, 'muted'), seg(value, 'plain')];
+    if (d.press) return [[seg(cell(label + value, width), 'accent', d.press)]];
+    if (!label)
+      return wrapText(printable(d.value), width).map((part) => [
+        seg(cell(part, width), first ? 'heading' : 'plain'),
+      ]);
+    return [[seg(label, 'muted'), seg(value, 'plain')]];
   });
   return [...title, ...lines];
 }
 
 /** Bindings without a label join the next one: `←` and `→ Tabs` read as `←→ Tabs`. */
-function footer(bindings: Binding[], width: number, surface: Surface): ScreenSegment[] {
+/**
+ * The footer as up to `limit` rows. Bindings without a label join the next
+ * one, so `←` and `→ Tabs` read as `←→ Tabs`; what fits on no row is left out.
+ */
+function footer(
+  bindings: Binding[],
+  width: number,
+  surface: Surface,
+  limit: number
+): ScreenSegment[][] {
   const groups: { actions: string[]; label: string }[] = [];
   let pending: string[] = [];
   for (const b of bindings) {
@@ -227,31 +282,42 @@ function footer(bindings: Binding[], width: number, surface: Surface): ScreenSeg
   const named = (g: (typeof groups)[number]) => !!g.label && (!compact || g === groups[0]);
   const size = (g: (typeof groups)[number]) =>
     cells(keys(g).join('')) + (named(g) ? 1 + cells(g.label) : 0);
-  let count = groups.length;
-  const total = (n: number) =>
-    groups.slice(0, n).reduce((sum, g) => sum + size(g), 0) + gap.length * (n - 1);
-  while (count > 1 && total(count) > width) count--;
-  const out: ScreenSegment[] = [];
+  const lines: (typeof groups)[] = [[]];
   let used = 0;
-  const add = (text: string, role: Role, press?: string) => {
-    const clipped = fit(text, width - used);
-    if (!clipped) return;
-    out.push(seg(clipped, role, press));
-    used += cells(clipped);
-  };
-  for (const [i, g] of groups.slice(0, count).entries()) {
-    if (i) add(gap, 'plain');
-    const label = named(g) ? ' ' + g.label : '';
-    g.actions.forEach((action, k) => {
-      const last = k === g.actions.length - 1;
-      // A pane button reads as one control, its label included.
-      if (surface === 'pane' && last) add(keys(g)[k] + label, 'accent', 'key:' + action);
-      else add(keys(g)[k], 'accent', 'key:' + action);
-    });
-    if (surface === 'terminal' && label) add(label, 'muted');
+  for (const g of groups) {
+    const line = lines[lines.length - 1];
+    const need = size(g) + (line.length ? gap.length : 0);
+    if (used + need <= width || !line.length) {
+      line.push(g);
+      used += need;
+    } else if (lines.length < limit) {
+      lines.push([g]);
+      used = size(g);
+    } else break;
   }
-  if (used < width) out.push(seg(' '.repeat(width - used), 'plain'));
-  return out;
+  return lines.map((line) => {
+    const out: ScreenSegment[] = [];
+    let taken = 0;
+    const add = (text: string, role: Role, press?: string) => {
+      const clipped = fit(text, width - taken);
+      if (!clipped) return;
+      out.push(seg(clipped, role, press));
+      taken += cells(clipped);
+    };
+    for (const [i, g] of line.entries()) {
+      if (i) add(gap, 'plain');
+      const label = named(g) ? ' ' + g.label : '';
+      g.actions.forEach((action, k) => {
+        const last = k === g.actions.length - 1;
+        // A pane button reads as one control, its label included.
+        if (surface === 'pane' && last) add(keys(g)[k] + label, 'accent', 'key:' + action);
+        else add(keys(g)[k], 'accent', 'key:' + action);
+      });
+      if (surface === 'terminal' && label) add(label, 'muted');
+    }
+    if (taken < width) out.push(seg(' '.repeat(width - taken), 'plain'));
+    return out;
+  });
 }
 
 /** Lay a frame out for both surfaces. Every row is exactly `width` cells. */
@@ -262,24 +328,35 @@ export function layoutFrame(
   surface: Surface
 ): ScreenRow[] {
   if (width <= 0 || height <= 0) return [];
-  const columns = frameColumns(width, height, frame.details.length > 0 && frame.list.length > 0);
+  const columns = frameColumns(
+    width,
+    height,
+    frame.details.length > 0 && frame.list.length > 0,
+    sidebarNeed(frame)
+  );
   const rows: ScreenRow[] = [{ key: 'title', segments: titleRow(frame, width) }];
   if (!columns.sidebar && frame.nav.length)
     rows.push({ key: 'nav', segments: navRow(frame.nav, width, surface) });
   const rule = ruled(height);
   if (rule) rows.push({ key: 'rule-top', segments: [seg('─'.repeat(width), 'divider')] });
-  const body = Math.max(0, height - rows.length - 1 - (rule ? 1 : 0));
-  const sidebar = columns.sidebar ? sidebarLines(frame.nav, columns.sidebar) : [];
+  const keys = footer(frame.bindings, width, surface, height >= 12 ? 2 : 1);
+  const body = Math.max(0, height - rows.length - keys.length - (rule ? 1 : 0));
+  const notice = frame.notice
+    ? wrapText(printable(frame.notice.text), width, body >= 8 ? 2 : 1).map((line) =>
+        seg(cell(line, width), frame.notice!.warning ? 'warning' : 'muted')
+      )
+    : [];
+  const room = body - Math.min(body, notice.length);
+  // A sidebar that no longer fits beside the notice folds into the nav row.
+  if (columns.sidebar && sidebarNeed(frame).rows > room)
+    return layoutFrame({ ...frame, sidebarFrom: Infinity }, width, height, surface);
+  const sidebar = columns.sidebar ? sidebarLines(frame.nav, columns.sidebar, room) : [];
   const showDetails = columns.details > 0 || frame.focus === 'detail' || !frame.list.length;
   const main =
     columns.details || !showDetails
-      ? listLines(frame, columns.list, body)
-      : detailLines(frame, columns.list, body);
-  const side = columns.details ? detailLines(frame, columns.details, body) : [];
-  const notice = frame.notice
-    ? seg(cell(printable(frame.notice.text), width), frame.notice.warning ? 'warning' : 'muted')
-    : undefined;
-  const room = body - (notice ? 1 : 0);
+      ? listLines(frame, columns.list, room)
+      : detailLines(frame, columns.list, room);
+  const side = columns.details ? detailLines(frame, columns.details, room) : [];
   for (let i = 0; i < room; i++) {
     const segments: ScreenSegment[] = [];
     if (columns.sidebar) {
@@ -293,8 +370,10 @@ export function layoutFrame(
     }
     rows.push({ key: 'body:' + i, segments });
   }
-  if (notice && body > 0) rows.push({ key: 'notice', segments: [notice] });
+  notice
+    .slice(0, body)
+    .forEach((line, i) => rows.push({ key: i ? 'notice-' + i : 'notice', segments: [line] }));
   if (rule) rows.push({ key: 'rule-bottom', segments: [seg('─'.repeat(width), 'divider')] });
-  rows.push({ key: 'keys', segments: footer(frame.bindings, width, surface) });
+  keys.forEach((segments, i) => rows.push({ key: i ? 'keys-' + i : 'keys', segments }));
   return rows.slice(Math.max(0, rows.length - height));
 }

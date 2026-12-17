@@ -116,3 +116,19 @@ test('Knossos colors preserve the same controls and focus in every terminal mode
     }
   }
 });
+
+test('a connection field names its own action and the way back in the footer', () => {
+  const connection: Menu = {
+    title: 'Edit · sqlite',
+    step: 'connection',
+    items: [
+      { key: 'name', label: 'Name · scratch', field: '' },
+      { key: 'save', label: 'Save offline', confirm: true },
+      { key: 'back', label: 'Back', back: true },
+    ],
+  };
+  const text = stripVTControlCharacters(renderMenu(connection, 0, 100, 20, '', true, 0, false));
+  expect(text).toContain('Enter Edit');
+  expect(text).toContain('Esc Back');
+  expect(text).toContain('s Save');
+});
