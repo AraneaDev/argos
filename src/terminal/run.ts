@@ -66,11 +66,19 @@ export async function runTerminal(
   const quit = () => stop.abort();
   const management = terminalManagement(client, paint, stop.signal);
   let visibleAlert: string | undefined;
+  // The last frame written. Polls repaint every second: writing an unchanged frame,
+  // which starts by clearing the screen, makes the terminal blink.
+  let shown = '';
+  function show(frame: string) {
+    if (frame === shown) return;
+    shown = frame;
+    output.write(frame);
+  }
   function paint() {
     visibleAlert = undefined;
     if (stop.signal.aborted) return;
     if (disconnected) {
-      output.write('\x1b[H\x1b[2JLocal service disconnected. Press Enter to exit.');
+      show('\x1b[H\x1b[2JLocal service disconnected. Press Enter to exit.');
       return;
     }
     if ((location || opening) && !management.active()) {
@@ -80,10 +88,10 @@ export async function runTerminal(
     const alert = management.canAlert() ? approvalAlert(view) : undefined;
     if (alert) {
       visibleAlert = alert.id;
-      output.write('\x1b[H\x1b[2J' + renderAlert(view, alert));
+      show('\x1b[H\x1b[2J' + renderAlert(view, alert));
       return;
     }
-    output.write(
+    show(
       management.active()
         ? '\x1b[H\x1b[2J' + management.render(view.width, view.height)
         : render(view)
@@ -92,6 +100,7 @@ export async function runTerminal(
   function resize() {
     management.resetReview();
     view = reduce(view, { type: 'resize', width: output.columns, height: output.rows });
+    shown = '';
     paint();
   }
   function keypress(text: string | undefined, key: Key) {

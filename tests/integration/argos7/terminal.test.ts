@@ -191,3 +191,37 @@ test('the terminal shows the same statement and newest result as the pane', asyn
     expect.arrayContaining(['pane.overview', 'pane.detail'])
   );
 });
+
+test('an idle terminal writes nothing between polls, so the screen does not blink', async () => {
+  const input = Object.assign(new PassThrough(), {
+    isTTY: true,
+    isRaw: false,
+    setRawMode: jest.fn(),
+  });
+  const output = Object.assign(new PassThrough(), { columns: 100, rows: 30, isTTY: true });
+  const replies: Record<string, unknown> = {
+    changes: {
+      serviceId: 'x',
+      sequence: 1,
+      kind: 'snapshot',
+      pendingCount: 0,
+      connections: [{ id: 'c1', name: 'yci_acc', revision: 1 }],
+      approvals: [],
+    },
+    'pane.overview': { strict: false, queries: [], connections: [], audit: [] },
+  };
+  const client = {
+    serviceId: 'x',
+    request: jest.fn(async (op: string) => replies[op] ?? null),
+    close: jest.fn(),
+  };
+  const running = runTerminal(client, { input, output });
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  transcript(output);
+  const polls = client.request.mock.calls.length;
+  await new Promise((resolve) => setTimeout(resolve, 2300));
+  expect(client.request.mock.calls.length).toBeGreaterThan(polls);
+  expect(transcript(output)).toBe('');
+  input.write('q');
+  await running;
+}, 10000);
