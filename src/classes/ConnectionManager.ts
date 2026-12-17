@@ -524,7 +524,11 @@ export class ConnectionManager extends EventEmitter {
     }
     const existing = this.connections.get(dbName);
     if (existing) {
-      return existing;
+      if (!this.adapters.has(dbName)) throw Error('No adapter found for database ' + dbName);
+      if (this.isConnected(dbName)) return existing;
+      // Only a new acquisition may replace a lost handle. Never replay a query.
+      await this.closeConnection(dbName);
+      this.assertCurrent(dbName);
     }
 
     // Check if database is registered

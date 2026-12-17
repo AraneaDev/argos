@@ -3,6 +3,7 @@
  * Tests the MSSQL-specific database adapter implementation
  */
 
+import { EventEmitter } from 'node:events';
 import { MSSQLAdapter } from '../../../src/database/adapters/mssql.js';
 import type {
   DatabaseConnection,
@@ -20,12 +21,12 @@ const mockRequest = jest.fn(() => ({
 const mockConnect = jest.fn();
 const mockClose = jest.fn();
 
-const mockConnectionPool = {
+const mockConnectionPool = Object.assign(new EventEmitter(), {
   connect: mockConnect,
   close: mockClose,
   connected: true,
   request: mockRequest,
-};
+});
 
 // Mock the 'mssql' module
 jest.mock('mssql', () => ({
@@ -86,6 +87,7 @@ describe('MSSQLAdapter', () => {
       recordset: [{ id: 1, name: 'test' }],
       recordsets: [[{ id: 1, name: 'test' }]],
     });
+    mockConnectionPool.removeAllListeners();
     mockConnectionPool.connected = true;
   });
 
@@ -112,6 +114,12 @@ describe('MSSQLAdapter', () => {
   // ============================================================================
 
   describe('connect', () => {
+    it('marks a pool unusable after a driver error, even if it still reports connected', async () => {
+      const connection = await adapter.connect();
+      expect(adapter.isConnected(connection)).toBe(true);
+      expect(() => mockConnectionPool.emit('error', Error('socket lost'))).not.toThrow();
+      expect(adapter.isConnected(connection)).toBe(false);
+    });
     it('should connect to SQL Server database successfully', async () => {
       const connection = await adapter.connect();
 
@@ -378,6 +386,7 @@ describe('MSSQLAdapter', () => {
   describe('isConnected', () => {
     it('should return true for connected pool', async () => {
       const connection = await adapter.connect();
+      mockConnectionPool.removeAllListeners();
       mockConnectionPool.connected = true;
 
       expect(adapter.isConnected(connection)).toBe(true);

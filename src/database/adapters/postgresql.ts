@@ -42,6 +42,7 @@ function isCredentialFailure(error: unknown): boolean {
  *
  */
 export class PostgreSQLAdapter extends DatabaseAdapter {
+  private readonly failed = new WeakSet<PgClient>();
   private _pool?: pg.Pool;
   private credential?: Promise<EntraCredential>;
 
@@ -123,6 +124,15 @@ export class PostgreSQLAdapter extends DatabaseAdapter {
       }
 
       this._pool = new pg.Pool(poolConfig);
+      // pg-pool removes its idle error listener at checkout. Subscribe once per
+      // physical client, before handoff, and keep it through release and drain.
+      this._pool.on('connect', (client) => {
+        client.on('error', () => this.failed.add(client));
+      });
+      // Idle errors are also forwarded by the pool after it removes the client.
+      this._pool.on('error', (_error, client) => {
+        if (client) this.failed.add(client);
+      });
     }
     return this._pool;
   }
@@ -161,7 +171,7 @@ export class PostgreSQLAdapter extends DatabaseAdapter {
           // "cannot execute ... in a read-only transaction".
           await client.query('SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY');
         } catch (error) {
-          client.release();
+          client.release(true);
           throw error;
         }
       }
@@ -183,7 +193,7 @@ export class PostgreSQLAdapter extends DatabaseAdapter {
   async disconnect(connection: DatabaseConnection): Promise<void> {
     try {
       const poolClient = connection as PoolClient;
-      poolClient.release();
+      poolClient.release(this.failed.has(poolClient));
     } catch (error) {
       throw this.createError('Failed to release PostgreSQL connection to pool', error as Error);
     }
@@ -207,7 +217,7 @@ export class PostgreSQLAdapter extends DatabaseAdapter {
       const pgClient = connection as PgClient & {
         connection?: { stream?: { destroyed?: boolean } };
       };
-      if (!pgClient?.connection?.stream) return false;
+      if (this.failed.has(pgClient) || !pgClient?.connection?.stream) return false;
       return pgClient.connection.stream.destroyed !== true;
     } catch {
       return false;

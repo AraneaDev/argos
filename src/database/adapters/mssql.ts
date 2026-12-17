@@ -44,6 +44,7 @@ function isCredentialFailure(error: unknown): boolean {
  *
  */
 export class MSSQLAdapter extends DatabaseAdapter {
+  private readonly failed = new WeakSet<MSSQLConnectionPool>();
   // ============================================================================
   // Connection Management
   // ============================================================================
@@ -104,6 +105,7 @@ export class MSSQLAdapter extends DatabaseAdapter {
 
     try {
       const pool = new sql.ConnectionPool(connectionConfig);
+      pool.on('error', () => this.failed.add(pool));
       await pool.connect();
       return pool as DatabaseConnection;
     } catch (error) {
@@ -135,7 +137,7 @@ export class MSSQLAdapter extends DatabaseAdapter {
   isConnected(connection: DatabaseConnection): boolean {
     try {
       const mssqlPool = connection as MSSQLConnectionPool;
-      return !!(mssqlPool && mssqlPool.connected);
+      return !!(mssqlPool && mssqlPool.connected && !this.failed.has(mssqlPool));
     } catch {
       return false;
     }
