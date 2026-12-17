@@ -55,9 +55,12 @@ it('visible managed command buttons provide the same disabled feedback', async (
   const toast = vi.spyOn(port.io.ui, 'toast')
   const ui = { Box: 'Box', Button: 'Button', Text: 'Text' } as never
   const view = shared.reduce(initialView(), { type: 'refresh', screen: 'queries', items: [{ id: 'one', name: 'Demo' }] })
-  for (const [screen, label, key] of [
-    ['queries', 'p Pin', 'p'], ['queries', '[ Prev', '['], ['queries', '] Next', ']'], ['editor', 'r Run', 'r'],
-  ] as const) {
+  // The pane's query rows are metadata only, so it offers no Pin, Prev or Next at all.
+  const queries = shared.reduce({ ...view, draft: 'SELECT 1' }, { type: 'open', screen: 'queries' })
+  await port.io.state.managed.update(() => queries)
+  const listed = await drawManaged(port.io, ui, 'terminal', { bodyColumns: 120 })
+  for (const label of ['p Pin', '[ Prev', '] Next']) expect(press(listed, label), label).toBe(false)
+  for (const [screen, label, key] of [['editor', 'r Run', 'r']] as const) {
     const current = shared.reduce({ ...view, draft: 'SELECT 1' }, { type: 'open', screen })
     await port.io.state.managed.update(() => current)
     const tree = await drawManaged(port.io, ui, 'terminal', { bodyColumns: 120 })
@@ -66,7 +69,7 @@ it('visible managed command buttons provide the same disabled feedback', async (
     expect(toast).toHaveBeenLastCalledWith(terminalKey(current, key).notice)
     expect(await port.io.state.managed.read()).toEqual(current)
   }
-  expect(toast).toHaveBeenCalledTimes(4)
+  expect(toast).toHaveBeenCalledTimes(1)
   expect(port.runs).toEqual([])
 })
 

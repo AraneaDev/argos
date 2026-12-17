@@ -137,7 +137,7 @@ export async function launcherPress(io: Port, view: ViewState, id: string) {
   const launcher = view.launcher
   const set = (next: ViewState['launcher']) => io.state.managed.update(v => ({ ...v, launcher: next }))
   if (launcher && key === 'a' && !launcher.editing) return local(io, 'approvals', {})
-  if (!launcher && key === 'enter' && privateTab(view.screen)) return local(io, view.screen, {})
+  if (!launcher && (key === 'enter' || key === 'o') && privateTab(view.screen)) return local(io, view.screen, {})
   if (!launcher && key === 'v' && view.screen === 'approvals' && view.selectedId) return local(io, 'approval:' + view.selectedId, {})
   if (!launcher) return void (await set({ at: 0 }))
   const { at, target, editing, fields } = launcher

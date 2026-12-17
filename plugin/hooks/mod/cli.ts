@@ -1,6 +1,7 @@
 import type { Port } from './port'
 import { approvalItem } from '../shared/model'
 import { mod } from './state'
+import type { Overview } from './overview'
 
 /** What a run gave: the value printed, parsed, or why there is none, as the pane says it. */
 export type CliAnswer<T> = { ok: true; value: T } | { ok: false; reason: string }
@@ -56,4 +57,40 @@ export async function readChanges(io: Port, owner: string | null, since: number)
     return { id, name, revision: Number(revision) }
   })
   return { serviceId, sequence, pendingCount, pending, items }
+}
+
+const isString = (v: unknown): v is string => typeof v === 'string'
+const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
+const isFlag = (v: unknown): v is boolean => typeof v === 'boolean'
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+
+/** The private tabs' metadata. Every field is checked and copied by name; anything else fails closed. */
+export async function readOverview(io: Port): Promise<Overview> {
+  const env = await cliEnv(io)
+  if (!env.ok || !env.value.home) throw Error(NOT_INSTALLED)
+  const { node, cli, home } = env.value
+  const result = await io.process.run([node, cli, 'pane-helper', 'overview', home], { timeoutMs: 10000 })
+  if (result.exitCode !== 0 || result.isStdoutTruncated) throw Error('Unavailable')
+  const raw: unknown = JSON.parse(result.stdout)
+  if (!isRecord(raw)) throw Error('Invalid overview')
+  if (raw.strict === true) return { strict: true }
+  const { queries, connections, audit } = raw
+  if (raw.strict !== false || !Array.isArray(queries) || !Array.isArray(connections) || !Array.isArray(audit)) throw Error('Invalid overview')
+  return {
+    strict: false,
+    queries: queries.map(q => {
+      if (!isRecord(q) || !isString(q.key) || !isCount(q.at) || !isString(q.connection) || !isString(q.client) || !isString(q.operation) || !Array.isArray(q.tables) || !q.tables.every(isString) || (q.status !== 'ok' && q.status !== 'failed') || !isCount(q.rowCount) || !isCount(q.elapsedMs) || !isFlag(q.cached) || !isFlag(q.truncated) || !isFlag(q.pinned)) throw Error('Invalid query')
+      return { key: q.key, at: q.at, connection: q.connection, client: q.client, operation: q.operation, tables: [...q.tables], status: q.status, rowCount: q.rowCount, elapsedMs: q.elapsedMs, cached: q.cached, truncated: q.truncated, pinned: q.pinned }
+    }),
+    connections: connections.map(c => {
+      if (!isRecord(c) || !isString(c.id) || !isString(c.name) || !(c.lastAt === null || isCount(c.lastAt)) || !isCount(c.total) || !isCount(c.errors)) throw Error('Invalid connection')
+      const s = c.schema
+      if (s !== null && (!isRecord(s) || !isCount(s.tables) || !isCount(s.views) || !isCount(s.refreshedAt) || !isFlag(s.stale))) throw Error('Invalid schema')
+      return { id: c.id, name: c.name, lastAt: c.lastAt, total: c.total, errors: c.errors, schema: s && { tables: s.tables as number, views: s.views as number, refreshedAt: s.refreshedAt as number, stale: s.stale as boolean } }
+    }),
+    audit: audit.map(e => {
+      if (!isRecord(e) || !isString(e.key) || !isString(e.at) || !Number.isFinite(Date.parse(e.at)) || !isString(e.action) || !isString(e.decision) || !(e.connection === undefined || isString(e.connection))) throw Error('Invalid event')
+      return { key: e.key, at: e.at, action: e.action, decision: e.decision, ...(e.connection ? { connection: e.connection } : {}) }
+    }),
+  }
 }

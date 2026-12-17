@@ -98,8 +98,8 @@ it.each(['queries', 'editor', 'pins', 'results', 'schema', 'activity', 'audit'] 
   await port.io.state.managed.update(() => view)
   const ui = { Box: 'Box', Button: 'Button', Text: 'Text' } as never
   const tree = JSON.stringify(await drawManaged(port.io, ui, 'terminal', { bodyColumns: 26, scroll: { bodyRows: 7 } }))
-  expect(tree).toContain('d Open')
-  managedHandlers(port.io, view).press('hotkey:enter')
+  expect(tree).toContain('o Open')
+  managedHandlers(port.io, view).press('hotkey:o')
   await port.advance()
   expect(run).toHaveBeenCalledWith(['/node', '/cli', 'pane-helper', 'manage', '/private', screen], { terminal: true, env: { ARGOS_PUBLIC_DRAFT: '{}' } })
   expect(JSON.stringify([...port.values])).not.toContain('private-value')

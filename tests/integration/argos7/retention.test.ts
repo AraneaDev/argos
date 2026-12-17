@@ -199,7 +199,11 @@ test('activity metrics filter by session, client and connection, cursor survives
   expect(rest.entries).toHaveLength(3);
   expect(rest.next).toBeNull();
   expect(new Set([...page.entries, ...rest.entries].map((row) => row.key)).size).toBe(53);
-  expect(JSON.stringify([page, rest])).not.toMatch(/SELECT|secret_column|private_title/);
+  // The statement keyword and table names are shown on purpose; SQL text, columns and values never.
+  expect(JSON.stringify([page, rest])).not.toMatch(/SELECT |secret_column|private_title/);
+  expect(new Set([...page.entries, ...rest.entries].map((row) => row.operation))).toEqual(
+    new Set(['SELECT'])
+  );
 });
 
 test('Off still audits and refuses execution if audit fails, while optional history errors keep successful delivery', async () => {

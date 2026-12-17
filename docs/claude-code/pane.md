@@ -39,16 +39,18 @@ On an empty installation you may see **Manage Argos** first. Choose **Manage all
 | --- | --- | --- |
 | Change tab | `h` / `l` | Left / Right or Tab |
 | Select an item | `k` / `j` | Up / Down |
-| Open a private screen | `d` | Enter |
+| Open a private screen | `o` | Enter |
 | Go back | `b` | Esc |
 | Manage connections | `m` | `m` |
 | Review an approval | `a` then select and press `v` | `a` then select and press `v` |
 
 The pane uses letters because Claude reserves some navigation keys. It accepts public form suggestions such as a connection name. Choose **Continue in local terminal** to finish. Keep secrets, URIs and SQL out of pane fields and chat. Private inspection, passwords, confirmation and exact approval review use a local terminal session. If the handoff cannot open, run `argos tui` with the same managed home and follow the standalone keys. If a call is waiting, review it there before the deadline. [Approval procedure](../permissions.md#review-a-request)
 
+In Standard mode the private tabs list metadata in the pane itself. **Queries** and **Pins** show the time, connection, statement keyword and table names, with the outcome, row count, duration and client in the details. **Activity** shows when each connection was last used and how many queries failed. **Schema** shows table and view counts and when the snapshot was refreshed, without object names. **Audit** shows recent security events with their decision. Claude can read everything the pane shows, so SQL text, values, results, column names and session identifiers stay in the local terminal. Connections with recording Off or Ephemeral appear without queries. Strict mode keeps all of it local, as its sign-in requires. Press `d` for a row's details and `o` to open the full private screen in a local terminal.
+
 ## Inspect a query
 
-1. Ask for a count on an enabled test connection. Open **Queries** (`1`), then `d` in Claude or Enter in the terminal. Sign in if prompted and select the target with Enter.
+1. Ask for a count on an enabled test connection. Open **Queries** (`1`), then `o` in Claude or Enter in the terminal. Sign in if prompted and select the target with Enter.
 2. Select a query and press Enter. Check the client, outcome, elapsed time and number of rows. A count query may return one row containing a much larger count. **Metadata only** keeps the row count but omits the value. Review [recording settings](../permissions.md#recording-and-retention) before running a query whose results you need to inspect.
 3. Scroll wrapped details with the arrows or Page Up and Page Down. Use `[` and `]` to page through lists and rows. Press `b` to return, `?` for keys and `q` to close the private screen.
 

@@ -1,7 +1,8 @@
 import type { Port } from './port'
 import { PANE } from './state'
 import { reduce } from '../shared/reduce'
-import { readChanges } from './cli'
+import { readChanges, readOverview } from './cli'
+import { overviewItems, overviewScreen } from './overview'
 import type { Timer } from 'claude-code'
 
 // A generation covers exactly one open pane. A slow helper from a previous
@@ -9,12 +10,34 @@ import type { Timer } from 'claude-code'
 let generation = 0
 let pollTimer: Timer | null = null
 let cursor: { serviceId: string; sequence: number } | null = null
+// The overview is fetched only while a private tab is open: at once on arrival, then every few polls.
+const OVERVIEW_EVERY = 5
+let overview: { screen: string; polls: number } | null = null
 
 export function stopPolling() {
   generation++
   pollTimer?.cancel()
   pollTimer = null
   cursor = null
+  overview = null
+}
+
+export async function refreshOverview(io: Port): Promise<void> {
+  const gen = generation
+  const { screen } = await io.state.managed.read()
+  if (generation !== gen) return
+  if (!overviewScreen(screen)) return void (overview = null)
+  if (overview?.screen === screen && ++overview.polls < OVERVIEW_EVERY) return
+  overview = { screen, polls: 0 }
+  const reply = await readOverview(io)
+  if (generation !== gen) return
+  const items = overviewItems(reply, Date.now())
+  await io.state.managed.update(v => {
+    if (generation !== gen) return v
+    let next: typeof v = { ...v, strict: reply.strict }
+    for (const [name, rows] of Object.entries(items)) next = reduce(next, { type: 'refresh', screen: name as keyof typeof items, items: rows })
+    return next
+  })
 }
 
 async function stillOpen(io: Port, gen: number) {
@@ -59,6 +82,8 @@ export function startPolling(io: Port) {
     try {
       await refreshView(io, cursor?.sequence ?? 0)
       unavailable = false
+      // An older service has no overview. The private tabs then keep their handoff text.
+      await refreshOverview(io).catch(() => undefined)
     } catch {
       if (gen !== generation) return
       cursor = null

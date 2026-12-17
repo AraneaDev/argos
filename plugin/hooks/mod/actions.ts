@@ -30,7 +30,7 @@ export function managedHandlers(io: Port, drawn: ViewState): Handlers {
         void alertPress(io, alert.id, target.replace(/^key:/, '')).catch(() => undefined)
         return
       }
-      if (drawn.launcher || target === 'key:m' || (target === 'key:enter' && privateTab(drawn.screen) && !drawn.selectedId) || (target === 'key:v' && drawn.screen === 'approvals' && drawn.selectedId)) {
+      if (drawn.launcher || target === 'key:m' || (target === 'key:enter' && privateTab(drawn.screen) && !drawn.selectedId) || (target === 'key:o' && privateTab(drawn.screen)) || (target === 'key:v' && drawn.screen === 'approvals' && drawn.selectedId)) {
         void launcherPress(io, drawn, target).catch(() => undefined)
         return
       }

@@ -69,6 +69,8 @@ export interface ViewState extends Position {
   returnTo: Screen | null;
   pendingCount: number;
   draft: string;
+  /** Set by the pane's overview: Strict mode keeps the private tabs' rows local. */
+  strict?: boolean;
 }
 export type Action =
   | { type: 'dismiss'; id: string }
@@ -210,7 +212,9 @@ function bindings(v: ViewState, surface: Surface, workspace: boolean): Binding[]
   const add = (action: string, label: string) => out.push({ action, label });
   if (v.screen === 'approvals' && v.selectedId) add('v', 'Review');
   if (v.focus === 'detail' || v.returnTo) add('escape', 'Back');
-  if (workspace) add('enter', 'Open');
+  // The pane hands every private tab to the local terminal with o, rows or not.
+  if (workspace && surface === 'terminal') add('enter', 'Open');
+  if (surface === 'pane' && privateTab(v.screen)) add('o', workspace ? 'Open' : 'Open locally');
   add('m', 'Manage');
   if (!workspace && v.selectedId && v.focus === 'list') add('enter', 'Details');
   add('left', '');
@@ -219,8 +223,10 @@ function bindings(v: ViewState, surface: Surface, workspace: boolean): Binding[]
     add('up', '');
     add('down', v.focus === 'detail' ? 'Scroll' : 'Move');
   }
-  if (v.selectedId && (v.screen === 'queries' || v.screen === 'pins')) add('p', 'Pin');
-  if (v.selectedId && (v.screen === 'queries' || v.screen === 'results')) {
+  // The pane's rows are metadata only: pinning and paging happen in the local terminal.
+  const local = surface === 'terminal';
+  if (local && v.selectedId && (v.screen === 'queries' || v.screen === 'pins')) add('p', 'Pin');
+  if (local && v.selectedId && (v.screen === 'queries' || v.screen === 'results')) {
     add('[', 'Prev');
     add(']', 'Next');
   }
@@ -235,16 +241,33 @@ const listTitles: Partial<Record<Screen, string>> = {
   approvals: 'Pending approvals',
 };
 
+/** What the pane says on a private tab whose overview has no rows. */
+const nothing: Partial<Record<Screen, string>> = {
+  queries: 'No recorded queries yet',
+  pins: 'No pinned queries',
+  activity: 'No enabled connections',
+  schema: 'No enabled connections',
+  audit: 'No recent security events',
+};
+
 /** One tab screen as a shared frame. */
 export function screenFrame(v: ViewState, surface: Surface): Frame {
-  const workspace = privateTab(v.screen) && !v.selectedId && !v.draft;
   const records = visibleItems(v);
+  // The pane lists a private tab's metadata once the overview arrives; without it, it hands off.
+  const listed = surface === 'pane' && records.length > 0;
+  const workspace = privateTab(v.screen) && !v.selectedId && !v.draft && !listed;
   const empty = !records.length && !v.draft;
+  const loaded = v.items[v.screen] !== undefined && Object.hasOwn(nothing, v.screen);
   const lines =
     workspace && surface === 'pane'
-      ? queryTab(v.screen)
-        ? [queryTabs[v.screen], 'Choose a connection in the local terminal']
-        : [tabs[v.screen], 'Open in the local terminal']
+      ? loaded
+        ? [
+            tabs[v.screen],
+            v.strict ? 'Strict mode keeps this in the local terminal' : nothing[v.screen]!,
+          ]
+        : queryTab(v.screen)
+          ? [queryTabs[v.screen], 'Choose a connection in the local terminal']
+          : [tabs[v.screen], 'Open in the local terminal']
       : empty || workspace
         ? guide(v)
         : details(v);
