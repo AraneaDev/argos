@@ -10,6 +10,8 @@ export interface PaneQueryDetail {
   columns: string[];
   rows: string[][];
   rowCount: number;
+  /** Whether this is Claude's newest query: only that one carries rows. */
+  latest: boolean;
   /** Values the redaction rules changed, by column label. */
   transformed: string[];
 }
@@ -107,9 +109,12 @@ export function paneDetail(
         columns: [],
         rows: [],
         rowCount: page.rowCount,
+        latest: false,
         transformed: [],
       };
-    const records = (page.rows ?? []).slice(0, MAX_ROWS);
+    // Rows only for Claude's newest query, held in memory; every other query shows its statement.
+    const latest = recording.latestResult(target, request.key);
+    const records = (latest?.rows ?? []).slice(0, MAX_ROWS);
     const columns: string[] = [];
     for (const r of records)
       for (const k of Object.keys(r))
@@ -120,7 +125,8 @@ export function paneDetail(
       columns,
       rows: records.map((r) => columns.map((c) => text(r[c]))),
       rowCount: page.rowCount,
-      transformed: (page.transformed ?? []).map((t) => t.label),
+      latest: latest !== null,
+      transformed: (latest?.transformed ?? []).map((t) => t.label),
     };
   }
   let snapshot: ReturnType<typeof schemas.detail>;

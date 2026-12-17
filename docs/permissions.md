@@ -82,8 +82,8 @@ Open **Manage connections** → **Recording**. Choose **Global default** or one 
 | Level | Available to inspection |
 | --- | --- |
 | Off | No live query inspection or query history. |
-| Metadata only (default) | Target, client, session, timing, outcome and counts. |
-| SQL only | Metadata plus sanitized SQL. No result rows. |
+| Metadata only | Target, client, session, timing, outcome and counts. |
+| SQL only (default) | Metadata plus sanitized SQL. No stored result rows. The Claude Code pane shows the rows of Claude's newest query from memory. |
 | Full | Metadata, sanitized SQL and bounded redacted results. Eligible reads can use the in-memory result cache. |
 | Ephemeral | Live inspection only for up to 60 seconds while the originating session lasts. No history, pins, drafts or query cache. |
 

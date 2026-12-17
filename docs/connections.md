@@ -9,7 +9,7 @@ Use `1` through `6` to switch sections in setup. In **Connections**, use the arr
 ## Connect a test database
 
 1. Choose **New connection** → **sqlite**. Enter a unique **Name**, such as `scratch`, and an absolute **File** path to an existing test database. Use Enter to edit and accept a field, Ctrl+U to clear it and Esc to cancel.
-2. Keep **Enabled** set to **No**, **SELECT only** set to **Yes**, **Permission profile** set to **Read-only**, **Redaction profile** set to **Secrets** and **Allow temporary reveal** set to **No**. Check **Recording** before running queries. [Metadata only](./permissions.md#recording-and-retention) is the default.
+2. Keep **Enabled** set to **No**, **SELECT only** set to **Yes**, **Permission profile** set to **Read-only**, **Redaction profile** set to **Secrets** and **Allow temporary reveal** set to **No**. Check **Recording** before running queries. [SQL only](./permissions.md#recording-and-retention) is the default.
 3. Choose **Save offline** or press `s`. Page through the review with `j` and confirm with `y`. This validates the settings without reaching the database.
 4. Open **scratch** and choose **Test**. Confirm the request. Management can test a disabled connection. Inspect the observed time and applicable checks for DNS, SSH, network, TLS, authentication, database access and privileges. A saved status describes the last test. Argos never polls the database for connectivity.
 5. Choose **Enable** and review the policy and shared access. Every client using this managed home can now request permitted operations. Check `argos connections` and `argos schema scratch`. To stop access choose **Disable**. Disabled entries disappear from MCP discovery and cannot be called by ID.

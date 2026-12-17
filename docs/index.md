@@ -23,6 +23,6 @@ hero:
 
 ## Check a count
 
-A count of matching orders can be 20 even when the query returned just one row. The default **Metadata only** history shows that one row. To inspect the SQL and projected values later, review [recording and redaction](./permissions.md#recording-and-retention) before running the query.
+A count of matching orders can be 20 even when the query returned just one row. The default **SQL only** history shows the statement and that one row count, without the values. To inspect projected values later, review [recording and redaction](./permissions.md#recording-and-retention) before running the query.
 
 [Browse all Argos guides](./README.md)

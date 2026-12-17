@@ -140,7 +140,7 @@ export function createRecording(
     return value;
   }
   function level(id: string | null = null): RecordingLevel {
-    return saved(id) ?? saved(null) ?? 'metadata';
+    return saved(id) ?? saved(null) ?? 'sql';
   }
   function current({ id, revision }: RecordingTarget) {
     const row = connections.execution(id);
@@ -192,6 +192,14 @@ export function createRecording(
   }
   reconcile();
   const retention = createRetention(stores, connections, invalidate);
+  // The newest result Claude received, for the pane. Memory only: never written to a store.
+  let latest: {
+    id: string;
+    key: string;
+    guard: string;
+    rows: PublicResult['rows'];
+    transformed: PublicResult['transformed'];
+  } | null = null;
   function forget(key: string) {
     const item = live.get(key);
     if (!item) return;
@@ -200,6 +208,7 @@ export function createRecording(
     live.delete(key);
   }
   function clear(ids?: string[]) {
+    if (latest && (!ids || ids.includes(latest.id))) latest = null;
     if (!closed && ids) retention.invalidated(ids);
     if (ids) for (const id of ids) pending.delete(id);
     else pending.clear();
@@ -314,7 +323,29 @@ export function createRecording(
           : entry;
       retention.write(entryKey(id, key), retained);
     }
+    if (q.client === 'MCP') {
+      const shown =
+        result.rows && result.transformed && status === 'ok'
+          ? { rows: result.rows.slice(0, 50), transformed: result.transformed }
+          : null;
+      latest =
+        shown && !echoesInput(q, index, shown)
+          ? { id, key, guard, ...structuredClone(shown) }
+          : { id, key, guard, rows: [], transformed: [] };
+    }
     publish(entry, origin, reveal);
+  }
+  /** The rows of Claude's newest query, while it is still the newest and its policy is unchanged. */
+  function latestResult(target: RecordingTarget, key: string) {
+    if (!latest || latest.key !== key || latest.id !== target.id) return null;
+    let guard: string;
+    try {
+      ({ guard } = current(target));
+    } catch {
+      return null;
+    }
+    if (guard !== latest.guard) return null;
+    return structuredClone({ rows: latest.rows, transformed: latest.transformed });
   }
   function overview(
     filter: Partial<Pick<Summary, 'id' | 'session' | 'client' | 'status'>>,
@@ -521,6 +552,7 @@ export function createRecording(
     saveDraft,
     prepareReveal,
     clear,
+    latestResult,
     close() {
       closed = true;
       retention.close();

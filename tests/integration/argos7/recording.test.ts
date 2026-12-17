@@ -99,7 +99,7 @@ test.each([
   '%s limits live inspection, pins, cache, drafts, spool and restart without limiting delivery',
   async (level, live, persist, text, rows, cache) => {
     const rec = service.recording;
-    expect(rec.level(id)).toBe('metadata');
+    expect(rec.level(id)).toBe('sql');
     await rec.applyRecording(id, level);
     expect((await query()).rows[0].marker_alias).toBe(pinnedCanary);
     expect(!!(await query()).cached).toBe(cache);

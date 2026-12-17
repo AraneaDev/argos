@@ -157,6 +157,7 @@ test('the detail projection copies named fields only', () => {
     columns: ['a'],
     rows: [['1']],
     rowCount: 1,
+    latest: true,
     transformed: [],
     session: 'secret',
   } as never);
@@ -166,6 +167,7 @@ test('the detail projection copies named fields only', () => {
     columns: ['a'],
     rows: [['1']],
     rowCount: 1,
+    latest: true,
     transformed: [],
   });
   const schema = projectDetail({

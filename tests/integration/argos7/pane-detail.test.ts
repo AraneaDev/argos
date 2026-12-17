@@ -24,7 +24,7 @@ async function query(text = sql) {
   const result = await service.tool(session(), 'sql_query', {
     database: id,
     query: text,
-    params: ['private_bind'],
+    params: text.includes('?') ? ['private_bind'] : [],
   });
   expect(result.isError).toBeFalsy();
 }
@@ -72,27 +72,44 @@ const lastKey = async () => {
   return o.queries[0].key;
 };
 
-test('a query Claude ran shows its statement and stored rows when recording is Full', async () => {
-  await service.recording.applyRecording(id, 'full');
+test('every query shows its statement, and only the newest carries its rows', async () => {
   await query();
-  const o = await overview();
-  if (o.strict) throw Error('Expected Standard');
-  expect(o.queries[0].connectionId).toBe(id);
-  expect(await detail({ kind: 'query', connection: id, key: o.queries[0].key })).toEqual({
+  const first = await lastKey();
+  await query('SELECT title FROM sample');
+  const newest = await lastKey();
+  expect(await detail({ kind: 'query', connection: id, key: newest })).toEqual({
     kind: 'query',
-    // The recorder keeps the statement with its literals replaced.
-    sql: 'SELECT title AS marker_alias FROM sample WHERE ? != ?',
-    columns: ['marker_alias'],
+    sql: 'SELECT title FROM sample',
+    columns: ['title'],
     rows: [['pinned_visible_text']],
     rowCount: 1,
+    latest: true,
+    transformed: [],
+  });
+  // The recorder keeps the statement with its literals replaced; older rows are not kept for the pane.
+  expect(await detail({ kind: 'query', connection: id, key: first })).toEqual({
+    kind: 'query',
+    sql: 'SELECT title AS marker_alias FROM sample WHERE ? != ?',
+    columns: [],
+    rows: [],
+    rowCount: 1,
+    latest: false,
     transformed: [],
   });
 });
 
-test('metadata recording keeps the statement and rows out of the pane', async () => {
+test('metadata recording keeps the statement out of the pane', async () => {
+  await service.recording.applyRecording(id, 'metadata');
   await query();
   const reply = await detail({ kind: 'query', connection: id, key: await lastKey() });
-  expect(reply).toMatchObject({ kind: 'query', sql: null, rows: [] });
+  expect(reply).toMatchObject({ kind: 'query', sql: null });
+});
+
+test('a changed policy or recording off drops the newest rows from memory', async () => {
+  await query('SELECT title FROM sample');
+  const key = await lastKey();
+  await service.recording.applyRecording(id, 'off');
+  expect(await detail({ kind: 'query', connection: id, key })).toBeNull();
 });
 
 test('a query run in the local Editor never reaches the pane', async () => {

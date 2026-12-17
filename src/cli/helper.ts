@@ -59,6 +59,7 @@ export function projectDetail(reply: PaneDetail): PaneDetail {
       columns: reply.columns.map(String),
       rows: reply.rows.map((r) => r.map(String)),
       rowCount: reply.rowCount,
+      latest: reply.latest === true,
       transformed: reply.transformed.map(String),
     };
   return {
