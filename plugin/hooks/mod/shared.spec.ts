@@ -19,9 +19,9 @@ it('ships the portable layout and reducer inside a detached plugin', async () =>
   const root = mkdtempSync(join(tmpdir(), 'argos-plugin-'))
   try {
     cpSync('plugin', root, { recursive: true })
-    for (const name of ['model', 'reduce']) {
+    for (const name of ['model', 'reduce', 'frame']) {
       const file = join(root, 'hooks/shared', name + '.ts')
-      expect(readFileSync(file, 'utf8')).toBe(readFileSync('src/ui/' + name + '.ts', 'utf8').replaceAll("'./model.js'", "'./model'"))
+      expect(readFileSync(file, 'utf8')).toBe(readFileSync('src/ui/' + name + '.ts', 'utf8').replace(/from '\.\/([\w-]+)\.js'/g, "from './$1'"))
     }
   } finally {
     rmSync(root, { force: true, recursive: true })
