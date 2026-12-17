@@ -4,7 +4,7 @@ import {
   defaultPosition,
   dimension,
   screenFrame,
-  screens,
+  tabsOf,
   visibleItems,
   type Action,
   type Screen,
@@ -41,7 +41,7 @@ function reconcile(v: ViewState): ViewState {
 }
 
 function open(v: ViewState, screen: Screen): ViewState {
-  if (screen === v.screen) return v;
+  if (screen === v.screen || !tabsOf(v).includes(screen)) return v;
   const { selectedId, focus, scroll, detailScroll } = v;
   return reconcile({
     ...v,
@@ -110,7 +110,7 @@ export function reduce(state: ViewState, action: Action): ViewState {
 
 /** Translate a pane press using the view that produced the button. */
 export function pressAction(v: ViewState, id: string): Action | null {
-  const screen = screens.find((s) => 'tab:' + s === id);
+  const screen = tabsOf(v).find((s) => 'tab:' + s === id);
   if (screen) return { type: 'open', screen };
   if (/^row:\d+$/.test(id)) {
     const item = visibleItems(v)[Number(id.slice(4))];
@@ -121,6 +121,7 @@ export function pressAction(v: ViewState, id: string): Action | null {
 
 /** Normalized navigation keys. Adapters keep ordinary text input in focused fields. */
 export function keyAction(v: ViewState, key: string): Action | null {
+  const screens = tabsOf(v);
   const at = screens.indexOf(v.screen);
   switch (key) {
     case 'a':
@@ -151,7 +152,9 @@ export function keyAction(v: ViewState, key: string): Action | null {
     case 'escape':
       return { type: 'back' };
     default:
-      return /^[1-9]$/.test(key) ? { type: 'open', screen: screens[Number(key) - 1]! } : null;
+      return /^[1-9]$/.test(key) && Number(key) <= screens.length
+        ? { type: 'open', screen: screens[Number(key) - 1]! }
+        : null;
   }
 }
 

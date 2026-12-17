@@ -39,6 +39,29 @@ export function privateTab(screen: string) {
 }
 export type Screen = keyof typeof tabs;
 export const screens = Object.keys(tabs) as Screen[];
+/**
+ * The pane shows data, it does not edit or run anything: the Editor, Results and the
+ * Manage shortcuts (Settings, Security, Credentials) only work in a terminal.
+ */
+export const paneScreens: readonly Screen[] = [
+  'queries',
+  'schema',
+  'connections',
+  'pins',
+  'audit',
+  'activity',
+  'approvals',
+];
+const manageTabs = new Set<Screen>([
+  'settings',
+  'security',
+  'credentials',
+  'audit',
+  'activity',
+  'approvals',
+]);
+/** The tabs this view offers, in order. */
+export const tabsOf = (v: { tabs?: readonly Screen[] }) => v.tabs ?? screens;
 export interface ScreenItem {
   id: string;
   name: string;
@@ -66,6 +89,8 @@ interface Position {
   detailScroll: number;
 }
 export interface ViewState extends Position {
+  /** The tabs this surface offers; every tab when absent. */
+  tabs?: readonly Screen[];
   alerts?: string[];
   launcher?: { at: number; target?: string; editing?: string; fields?: Record<string, string> };
   width: number;
@@ -332,11 +357,11 @@ export function screenFrame(v: ViewState, surface: Surface): Frame {
     ...(records.length ? { count: records.length } : {}),
     status: 'Approvals (' + v.pendingCount + ')',
     statusPress: 'tab:approvals',
-    nav: screens.map((screen, i) => ({
+    nav: tabsOf(v).map((screen, i) => ({
       id: 'tab:' + screen,
       label: (i < 9 ? i + 1 + ' ' : '') + tabs[screen],
       current: screen === v.screen,
-      group: i < 6 ? 'WORK' : 'MANAGE',
+      group: manageTabs.has(screen) ? 'MANAGE' : 'WORK',
     })),
     ...(listTitles[v.screen]
       ? { listTitle: listTitles[v.screen]![0], listIcon: listTitles[v.screen]![1] }

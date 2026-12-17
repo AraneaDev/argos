@@ -2,10 +2,11 @@ import {
   initialView,
   screenFrame,
   screenRows,
+  paneScreens,
   screens,
   type ViewState,
 } from '../../../src/ui/model.js';
-import { reduce } from '../../../src/ui/reduce.js';
+import { keyAction, reduce } from '../../../src/ui/reduce.js';
 
 const connections = (v: ViewState) =>
   reduce(reduce(v, { type: 'open', screen: 'connections' }), {
@@ -56,4 +57,27 @@ test('a private tab says it is loading in the pane and never points at a termina
   expect(text('pane')).toContain('Loading…');
   expect(text('pane')).not.toMatch(/local terminal/i);
   expect(text('terminal')).toContain('Inspect recent activity.');
+});
+
+test('the pane offers only the tabs that show data, and its keys follow that row', () => {
+  const v: ViewState = { ...initialView(140, 30), tabs: paneScreens };
+  expect(screenFrame(v, 'pane').nav.map((tab) => tab.label)).toEqual([
+    '1 Queries',
+    '2 Schema',
+    '3 Connections',
+    '4 Pins',
+    '5 Audit',
+    '6 Activity',
+    '7 Approvals',
+  ]);
+  expect(keyAction(v, '4')).toEqual({ type: 'open', screen: 'pins' });
+  expect(keyAction(v, '8')).toBeNull();
+  expect(keyAction({ ...v, screen: 'approvals' }, 'right')).toEqual({
+    type: 'open',
+    screen: 'queries',
+  });
+  // A tab the pane does not offer cannot be opened, not even from stale state.
+  expect(reduce(v, { type: 'open', screen: 'editor' }).screen).toBe('connections');
+  // The terminal keeps every tab.
+  expect(screenFrame(initialView(140, 30), 'terminal').nav).toHaveLength(screens.length);
 });

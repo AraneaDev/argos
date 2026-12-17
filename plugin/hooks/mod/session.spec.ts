@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 
 import { endTurn, registerCommand, retryRegister, runCommand } from './session'
 import { mod, reset } from './state'
+import { screenFrame } from '../shared/model'
 import { fakePort } from './__tests__/fake-port'
 
 beforeEach(() => reset({}))
@@ -48,6 +49,9 @@ describe('the /argos command', () => {
     expect(port.openedWith[0]).toMatchObject({ id: 'argos', backgroundColor: 'transparent' })
     await port.advance()
     expect(port.runs.map(r => r.argv[2]).sort()).toEqual(['pane-helper'])
+    // Only tabs with data: no Editor, Results or Manage shortcuts.
+    const tabs = screenFrame(await port.io.state.managed.read(), 'pane').nav.map(t => t.id)
+    expect(tabs).toEqual(['queries', 'schema', 'connections', 'pins', 'audit', 'activity', 'approvals'].map(s => 'tab:' + s))
     expect(await runCommand(port.io, '  ')).toBe('Argos pane closed.')
     expect(port.closed).toEqual(['argos'])
   })
