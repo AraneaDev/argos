@@ -16,9 +16,18 @@ export interface Session {
 }
 
 /** Only explicitly safe error codes cross the IPC boundary. */
+/**
+ * The only failures a reply names. Everything else crosses as `failed`, so no
+ * error text can carry a value out of the service. A confirmation that ran out
+ * of time, a refused password and a busy key derivation are named because the
+ * person needs to know which one to fix.
+ */
+export type RequestCode = 'stale' | 'audit' | 'locked' | 'expired' | 'denied' | 'busy';
+
+/** A failure the service reports by its code instead of `failed`. */
 export class RequestError extends Error {
-  readonly code: 'stale' | 'audit' | 'locked';
-  constructor(code: 'stale' | 'audit' | 'locked') {
+  readonly code: RequestCode;
+  constructor(code: RequestCode) {
     super(code);
     this.code = code;
   }
@@ -143,7 +152,16 @@ export function handshake(socket: Socket): Promise<LocalClient> {
         Object.keys(message).length !== 3 ||
         (!Object.hasOwn(message, 'result') &&
           (typeof message.error !== 'string' ||
-            !['stale', 'audit', 'locked', 'cancelled', 'failed'].includes(message.error)))
+            ![
+              'stale',
+              'audit',
+              'locked',
+              'expired',
+              'denied',
+              'busy',
+              'cancelled',
+              'failed',
+            ].includes(message.error)))
       )
         return void socket.destroy();
       const call = calls.get(id)!;
@@ -160,7 +178,13 @@ export function handshake(socket: Socket): Promise<LocalClient> {
                   ? 'Stale revision. Refresh the snapshot.'
                   : message.error === 'cancelled'
                     ? 'Request cancelled. Outcome unknown.'
-                    : 'Service operation failed'
+                    : message.error === 'expired'
+                      ? 'Review expired. Start it again.'
+                      : message.error === 'denied'
+                        ? 'Password not accepted.'
+                        : message.error === 'busy'
+                          ? 'Authentication busy. Try again.'
+                          : 'Service operation failed'
           )
         );
       else call.resolve(message.result);

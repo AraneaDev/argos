@@ -12,6 +12,7 @@ import {
   type Mode,
 } from '../ui/security.js';
 import { renderMenu, renderInformation } from './menu.js';
+import { failureNotice } from './notice.js';
 import { renderPrompt, renderReview } from './dialog.js';
 import { moveSetup, renderSetup } from './setup.js';
 import type { Choice, Menu, OrdinaryDraft, SetupSection } from '../ui/menu.js';
@@ -522,17 +523,7 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
             location = { target: 'home' };
             await start(stop);
           }
-          notice =
-            notice ||
-            (error.message === 'Cancelled'
-              ? 'Cancelled'
-              : error.message.includes('Stale')
-                ? 'Changed elsewhere · review again'
-                : error.message.includes('audit')
-                  ? 'Audit unavailable · check storage'
-                  : status?.authenticated
-                    ? 'Rejected · check fields, vault and access'
-                    : 'Sign-in failed · try again');
+          notice = notice || failureNotice(error, !!status?.authenticated);
         } catch {
           if (!stop.aborted) clear();
         }

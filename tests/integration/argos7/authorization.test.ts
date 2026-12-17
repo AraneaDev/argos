@@ -150,7 +150,9 @@ test('Strict fresh authorization and mandatory metadata audit', async () => {
   await setup('strict');
   await expect(perform('decide')).rejects.toThrow();
   await perform('decide', 'select synthetic', { password });
-  await expect(perform('show', null, { password: 'wrong' })).rejects.toThrow();
+  await expect(perform('show', null, { password: 'wrong' })).rejects.toThrow(
+    'Password not accepted'
+  );
   const log = JSON.stringify(runtime.stores.config.entries('audit:'));
   expect(log).toContain('denied');
   expect(log).not.toContain('synthetic');
@@ -198,7 +200,7 @@ test('expired challenges cannot run and upgrades require a new login', async () 
       for (let i = 0; i < 4; i++) advance();
       return {};
     })
-  ).rejects.toThrow();
+  ).rejects.toThrow('Review expired');
   expect(count()).toBe(0);
   await perform('security', { mode: 'strict', idleMs: 60000 }, { newPassword: password });
   await expect(perform('decide', null, { password })).rejects.toThrow();

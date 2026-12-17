@@ -213,7 +213,7 @@ export function createManagement(
       (action === 'vault-create' ? randomBytes(16).toString('hex') : undefined);
     const check = () => {
       assertLive(state, session);
-      if (now() >= pending.expires) throw Error('Expired review');
+      if (now() >= pending.expires) throw new RequestError('expired');
     };
     try {
       exact(input, 'id', 'confirmed', ...challenge.fields);
@@ -225,10 +225,13 @@ export function createManagement(
           throw Error('Missing secret');
       }
       if (challenge.fields.some((field) => field !== 'secret' && field !== 'passphrase')) {
-        if (deriving) throw Error('Authentication busy');
+        if (deriving) throw new RequestError('busy');
         deriving = true;
         try {
-          if (challenge.fields.includes('password')) await verify(input.password, verifier!);
+          if (challenge.fields.includes('password'))
+            await verify(input.password, verifier!).catch(() => {
+              throw new RequestError('denied');
+            });
           if (challenge.fields.includes('newPassword')) verifier = await enroll(input.newPassword);
           if (challenge.fields.includes('vaultPassword')) {
             if (!salt) throw Error('Missing vault');
