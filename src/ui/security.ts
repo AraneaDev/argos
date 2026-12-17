@@ -18,6 +18,7 @@ export type SensitiveAction =
   | 'inspect'
   | 'approve'
   | 'deny'
+  // Retired, but audit events from earlier versions still carry it.
   | 'reveal'
   | 'import'
   | 'export'

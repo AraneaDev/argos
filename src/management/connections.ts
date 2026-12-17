@@ -23,7 +23,6 @@ export interface ConnectionDraft extends Pick<FullyParsedConfig, 'extension' | '
   groupId?: string;
   policyId: string;
   redactionId?: string;
-  allowReveal?: boolean;
   sshProfileId?: string;
   credentials: { database?: SecretRef; ssh?: SecretRef };
   config: Omit<
@@ -66,7 +65,6 @@ export function newConnection(type: DatabaseTypeString): ConnectionDraft {
     enabled: false,
     policyId: 'read-only',
     redactionId: 'secrets',
-    allowReveal: false,
     credentials: {},
     security: { ...defaults.security },
     extension: { ...defaults.extension },
@@ -285,13 +283,14 @@ export function createConnections(runtime: Runtime, hooks: Hooks) {
     if (revision() !== expected) throw Error('Configuration revision changed. Review again.');
   }
   function get(key: string): ConnectionRecord {
-    const row = store.get<ConnectionRecord>('connection:' + id(key));
-    if (!row) throw Error('Unknown connection');
+    const stored = store.get<ConnectionRecord & { allowReveal?: unknown }>('connection:' + id(key));
+    if (!stored) throw Error('Unknown connection');
+    // Rows saved by an earlier version can still carry the retired reveal setting.
+    const { allowReveal: _retired, ...row } = stored;
     return {
       ...row,
       id: key,
       redactionId: row.redactionId ?? 'secrets',
-      allowReveal: row.allowReveal === true,
       policyId: row.policyId ?? (row.config.select_only === false ? 'legacy' : 'read-only'),
     };
   }
@@ -339,8 +338,6 @@ export function createConnections(runtime: Runtime, hooks: Hooks) {
     if (row.groupId !== undefined && !knownGroups.some((g) => g.id === row.groupId))
       throw Error('Missing group reference');
     loadRedaction(store, row.redactionId);
-    if (row.allowReveal !== undefined && typeof row.allowReveal !== 'boolean')
-      throw Error('Invalid reveal setting');
     if (row.policyId === 'legacy') {
       if (row.enabled) throw Error('Choose a permission profile before enabling');
     } else loadProfile(store, id(row.policyId));
@@ -389,7 +386,6 @@ export function createConnections(runtime: Runtime, hooks: Hooks) {
       groupId: row.groupId,
       policyId: row.policyId,
       redactionId: row.redactionId ?? 'secrets',
-      allowReveal: row.allowReveal === true,
       sshProfileId: row.sshProfileId,
       credentials: row.credentials,
       ...settings,
@@ -450,7 +446,6 @@ export function createConnections(runtime: Runtime, hooks: Hooks) {
       id: randomUUID(),
       name: row.name + ' copy',
       enabled: false,
-      allowReveal: false,
       credentials: {},
       sshProfileId: undefined,
     };
@@ -463,12 +458,11 @@ export function createConnections(runtime: Runtime, hooks: Hooks) {
       action,
       ids: rows.map((r) => r.id),
       revision: revision(),
-      members: rows.map(({ id, name, policyId, redactionId, allowReveal, enabled }) => ({
+      members: rows.map(({ id, name, policyId, redactionId, enabled }) => ({
         id,
         name,
         policyId,
         redactionId,
-        allowReveal,
         enabled,
       })),
     };
@@ -569,7 +563,7 @@ export function createConnections(runtime: Runtime, hooks: Hooks) {
     bulk,
     restore: (rows: ConnectionDraft[], added: Group[], expected: number) =>
       publish(
-        rows.map((r) => ({ ...r, enabled: false, allowReveal: false })),
+        rows.map((r) => ({ ...r, enabled: false })),
         expected,
         added,
         'restore'

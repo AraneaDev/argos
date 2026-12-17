@@ -76,7 +76,6 @@ beforeEach(async () => {
       ...parseFields({ type: 'sqlite', file }, {}),
       name: 'Demo',
       enabled: true,
-      allowReveal: true,
     },
     0
   );

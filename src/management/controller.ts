@@ -255,10 +255,7 @@ export function managementController(
             'Revision ' + row.revision,
             ...describe({ id, policy: row.policyId, settings: row.config, limits: row.extension }),
             ...(kind === 'enable'
-              ? [
-                  ...policies.review(row.policyId),
-                  ...redactions.review(row.redactionId, row.allowReveal),
-                ]
+              ? [...policies.review(row.policyId), ...redactions.review(row.redactionId)]
               : []),
             ...(kind === 'enable'
               ? ['All clients can access this connection under its policy.']
@@ -289,7 +286,7 @@ export function managementController(
           ? [inspect('Test results', () => checks.map((c) => c.stage + ' · ' + c.status))]
           : []),
         link('Recording · ' + recordings.label(id), () => recordings.choices(id)),
-        inspect('Redaction rules', () => redactions.review(row.redactionId, row.allowReveal)),
+        inspect('Redaction rules', () => redactions.review(row.redactionId)),
         inspect('Permissions', () => policies.review(row.policyId)),
         inspect('Connection settings', () =>
           describe({
@@ -323,7 +320,6 @@ export function managementController(
       sshProfileId: 'SSH profile',
       policyId: 'Permission profile',
       redactionId: 'Redaction profile',
-      allowReveal: 'Allow temporary reveal',
       select_only: 'SELECT only',
       require_readonly_role: 'Require read-only role',
       ssl: 'Use TLS',
@@ -383,12 +379,12 @@ export function managementController(
           { id: 'sql', name: 'Password' },
           { id: 'azure-cli', name: 'Azure CLI' },
         ];
-      } else if (kind === 'boolean' || key === 'allowReveal') {
+      } else if (kind === 'boolean') {
         choices = [
           { id: 'false', name: 'No' },
           { id: 'true', name: 'Yes' },
         ];
-        if (key !== 'enabled' && key !== 'allowReveal') choices.push({ id: '', name: 'Default' });
+        if (key !== 'enabled') choices.push({ id: '', name: 'Default' });
       }
       if (!choices) return field(title, value, set);
       const current = choices.find((o) => o.id === value)?.name ?? value;
@@ -451,10 +447,7 @@ export function managementController(
               ),
             ...slots.map((slot) => slot + ' credential · ' + named(draft.credentials[slot]?.id)),
             ...describe(draft.credentials),
-            ...redactions.review(
-              draft.fields.find((f) => f.key === 'redactionId')!.value,
-              draft.fields.find((f) => f.key === 'allowReveal')!.value === 'true'
-            ),
+            ...redactions.review(draft.fields.find((f) => f.key === 'redactionId')!.value),
             ...policies.review(draft.fields.find((f) => f.key === 'policyId')!.value),
             ...(draft.fields.some((f) => f.key === 'enabled' && f.value === 'true')
               ? ['All clients can access this connection under its policy.']

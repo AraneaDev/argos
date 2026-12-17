@@ -12,7 +12,7 @@ type Outcome = 'approved' | 'denied' | 'expired' | 'cancelled' | 'invalidated';
 interface Entry extends PendingApproval {
   request: QueryRequest;
   unchanged: () => boolean;
-  disclosure: 'ordinary' | 'reveal';
+  disclosure: 'ordinary';
   live: AbortSignal;
   expired: () => boolean;
   finish: (outcome: Outcome) => void;
@@ -190,8 +190,8 @@ export function createApprovals(
           height < 5
         )
           throw Error('Enlarge terminal');
-        const { disclosure: mode } = lookup(id),
-          version = generation;
+        lookup(id);
+        const version = generation;
         const size = Math.min(height, 128) - 2,
           columns = Math.min(width, 256) - 1;
         function inspect(signal: AbortSignal) {
@@ -199,10 +199,7 @@ export function createApprovals(
           lifetime.throwIfAborted();
           const live = lookup(id);
           if (version !== generation) throw Error('Review revoked');
-          const expires =
-            live.disclosure === 'reveal'
-              ? Math.min(live.deadline, Date.now() + 30000)
-              : live.deadline;
+          const expires = live.deadline;
           inspection = {
             id,
             token: '',
@@ -216,13 +213,11 @@ export function createApprovals(
           detach = () => live.live.removeEventListener('abort', clear);
           return page(inspection);
         }
-        return mode === 'reveal'
-          ? disclosure.prepareInput(() => lookup(id).request, inspect)
-          : {
-              action: 'inspect',
-              review: ['Inspect exact input once', id, 'Approval is a separate decision.'],
-              run: inspect,
-            };
+        return {
+          action: 'inspect',
+          review: ['Inspect exact input once', id, 'Approval is a separate decision.'],
+          run: inspect,
+        };
       }
       const approve = operation === 'approval-approve';
       if (!approve && operation !== 'approval-deny') throw Error('Unknown decision');

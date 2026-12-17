@@ -5,7 +5,6 @@ import type { Store } from '../storage/stores.js';
 import type { FieldRedactionRule } from '../types/index.js';
 import type { QueryRequest } from './evaluate.js';
 import { glob, tokenize, type Adapter } from './objects.js';
-import { hasRevealChallenge, type Controller } from './session.js';
 
 export type Rule = { pattern: string } & (
   | { action: 'remove' | 'mask' | 'partial' | 'pseudonym' }
@@ -345,7 +344,8 @@ export function createDisclosure(store: Store, connections: Connections) {
       legacy: legacyManager(row),
     });
   }
-  function approval(request: QueryRequest): 'ordinary' | 'reveal' | 'deny' {
+  /** Input that touches a masked column is never shown, so such a request cannot be approved. */
+  function approval(request: QueryRequest): 'ordinary' | 'deny' {
     const row = current(request.target.id, request.target.revision);
     const profile = loadRedaction(store, row.redactionId);
     const legacy = legacyManager(row);
@@ -361,30 +361,7 @@ export function createDisclosure(store: Store, connections: Connections) {
           return true;
         }
       });
-    if (!masked) return 'ordinary';
-    return row.allowReveal && hasRevealChallenge(store) ? 'reveal' : 'deny';
-  }
-  // The pending queue passes a lookup so abandoned challenges keep no SQL after cancellation.
-  function prepareInput(
-    source: QueryRequest | (() => QueryRequest),
-    reviewInput: (signal: AbortSignal) => unknown
-  ): ReturnType<Controller['prepare']> {
-    const currentInput = () => (typeof source === 'function' ? source() : source);
-    const request = currentInput();
-    if (approval(request) !== 'reveal') throw Error('Input reveal unavailable');
-    return {
-      action: 'reveal',
-      review: [
-        'Inspect masked input once',
-        request.target.name,
-        'Approval is a separate decision.',
-      ],
-      run(signal) {
-        signal.throwIfAborted();
-        if (approval(currentInput()) !== 'reveal') throw Error('Input reveal unavailable');
-        return reviewInput(signal);
-      },
-    };
+    return masked ? 'deny' : 'ordinary';
   }
   return {
     protectResult,
@@ -394,7 +371,6 @@ export function createDisclosure(store: Store, connections: Connections) {
       return (column: string) => match(column)?.action;
     },
     approval,
-    prepareInput,
     preview(profile: RedactionProfile, rows: unknown[]) {
       if (!validRedaction(profile)) throw Error('Invalid rules');
       // Original labels can include SQL literals. Only synthetic previews receive this mapping.

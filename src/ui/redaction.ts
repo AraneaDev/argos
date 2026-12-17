@@ -15,7 +15,7 @@ const limits = [
   'Aliases and computed values can hide source columns. Use database grants for isolation.',
   'Rules match column labels without regard to case. First match wins. * matches any text and ? one character.',
   'Strict checks the exact allowed names first. Empty allows none. Legacy rules still apply.',
-  'Pseudonyms change on restart. Protected input needs temporary reveal for approval.',
+  'Pseudonyms change on restart. A request that touches protected columns cannot be approved.',
 ];
 function describe(rule: Rule) {
   return (
@@ -245,11 +245,6 @@ export function redactionPages(
     index,
     templates,
     options: () => catalog().map(({ id, name }) => ({ id, name })),
-    review: (id?: string, reveal = false) => [
-      ...summary(load(id)),
-      reveal
-        ? 'Temporary reveal enabled · fresh authentication required · live originals up to 30 seconds.'
-        : 'Temporary reveal disabled.',
-    ],
+    review: (id?: string) => summary(load(id)),
   };
 }

@@ -30,7 +30,7 @@ async function fixture() {
       return {
         read: () => count,
         prepare: (operation, input) => ({
-          action: operation === 'show' ? 'reveal' : 'approve',
+          action: operation === 'show' ? 'inspect' : 'approve',
           review: input,
           run: async (signal) => {
             if (operation === 'wait') {
@@ -117,7 +117,6 @@ test('no caller role or reusable confirmation, Standard requires explicit intera
   await expect(a.request('management.confirm', answer)).resolves.toBe(1);
   await expect(a.request('management.confirm', answer)).rejects.toThrow();
   await expect(interactive(a, 'decide', null, async () => null)).rejects.toThrow();
-  await expect(perform('show')).rejects.toThrow();
   await a.request('management.logout', null);
   expect(revoked).toHaveBeenCalledTimes(1);
   await expect(perform('decide')).rejects.toThrow();
@@ -162,12 +161,11 @@ test('Strict fresh authorization and mandatory metadata audit', async () => {
   await expect(perform('decide', null, { password })).rejects.toThrow(/audit/);
   expect(count()).toBe(1);
 });
-test('Standard reveal challenges the independent vault, lock revokes sessions only', async () => {
+test('Standard asks no password for an ordinary action, and lock revokes sessions only', async () => {
   const { setup, perform, a, runtime } = await fixture();
   await setup('standard');
   await perform('vault-create', null, { vaultPassword: secret });
-  await expect(perform('show', null, { vaultPassword: password })).rejects.toThrow();
-  await perform('show', null, { vaultPassword: secret });
+  await perform('show');
   await a.request('management.lock', null);
   expect(runtime.providers.vault.unlocked).toBe(true);
   await perform('login');

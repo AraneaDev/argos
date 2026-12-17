@@ -55,11 +55,6 @@ const defaults: Settings = { mode: 'standard', idleMs: 300000 };
 const policyKey = 'security:management';
 const saltKey = 'security:vault-salt';
 
-/** A Standard-mode reveal needs an independent vault challenge. */
-export function hasRevealChallenge(config: Runtime['stores']['config']) {
-  return !!(config.get<{ verifier?: Verifier }>(policyKey)?.verifier || config.get(saltKey));
-}
-
 function exact(input: unknown, ...keys: string[]): asserts input is Record<string, unknown> {
   if (
     !input ||
@@ -180,10 +175,10 @@ export function createManagement(
           throw Error('Reserved action');
       }
       if (plan.fields) fields.push(...plan.fields);
-      if (current.mode === 'strict' || plan.action === 'reveal') {
+      if (current.mode === 'strict') {
         if (current.verifier) fields.push('password');
         else if (config.get(saltKey)) fields.push('vaultPassword');
-        else throw Error('Reveal unavailable');
+        else throw Error('Authentication unavailable');
       }
     }
     const challenge = { id: randomUUID(), action: plan.action, review: plan.review, fields };

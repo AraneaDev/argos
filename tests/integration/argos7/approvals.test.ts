@@ -49,7 +49,7 @@ async function openService(home: string, owner: string) {
   return { a, b, runtime, service, shutdown };
 }
 
-async function fixture(masked = false, mode = 'standard', allowReveal = false) {
+async function fixture(masked = false, mode = 'standard') {
   const home = mkdtempSync(join(tmpdir(), 'argos-approval-'));
   let current = await openService(home, 'owner');
   const { a, b, runtime, service } = current;
@@ -70,7 +70,6 @@ async function fixture(masked = false, mode = 'standard', allowReveal = false) {
       enabled: true,
       name: 'Demo',
       policyId: 'developer',
-      allowReveal,
     },
     0
   );
@@ -227,25 +226,14 @@ test.each(['cancel', 'rotation', 'shutdown', 'timeout'])(
   }
 );
 
-test('masked input without opt-in never enters the queue', async () => {
-  const { post, pending } = await fixture(true);
-  await expect(post()).resolves.toBe(false);
-  expect(await pending()).toEqual([]);
-});
-
-test('masked input requires fresh authentication and locking revokes its capability', async () => {
-  const { a, b, post, pending, inspect, approve } = await fixture(true, 'protected', true);
-  const wait = post();
-  const [{ id }] = await pending();
-  await expect(inspect(a, id)).rejects.toThrow();
-  const { token } = await inspect(a, id, 120, 50, { password });
-  await request(b, 'management.lock', null);
-  await interactive(a, 'login', null, async () => ({ password }));
-  await expect(approve(a, id, token)).rejects.toThrow();
-  const second = await inspect(a, id, 120, 50, { password });
-  await approve(a, id, second.token);
-  await expect(wait).resolves.toBe(true);
-});
+test.each(['standard', 'protected'])(
+  'masked input never enters the queue in %s mode',
+  async (mode) => {
+    const { post, pending } = await fixture(true, mode);
+    await expect(post()).resolves.toBe(false);
+    expect(await pending()).toEqual([]);
+  }
+);
 
 function terminal(client: LocalClient, target?: string) {
   const input = Object.assign(new PassThrough(), {

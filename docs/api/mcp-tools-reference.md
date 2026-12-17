@@ -52,4 +52,4 @@ Check `isError` first. On success parse `content[0].text` as JSON. Errors carry 
 
 ## Changes from Argos 6
 
-Removed tools include `sql_add_database`, `sql_update_database`, `sql_remove_database`, `sql_set_mcp_configurable` and `sql_get_config`. Replace configuration reads with safe `sql_list_databases` summaries. Move settings changes to [interactive management](../connections.md). MCP cannot approve, reveal, unlock, edit configuration or grant itself write access. Update clients that relied on raw plans, query echoes, name corrections, legacy log paths or result files. See [migration and rollback](../commands.md).
+Removed tools include `sql_add_database`, `sql_update_database`, `sql_remove_database`, `sql_set_mcp_configurable` and `sql_get_config`. Replace configuration reads with safe `sql_list_databases` summaries. Move settings changes to [interactive management](../connections.md). MCP cannot approve, unlock, edit configuration or grant itself write access. Update clients that relied on raw plans, query echoes, name corrections, legacy log paths or result files. See [migration and rollback](../commands.md).

@@ -1,6 +1,6 @@
 # Permissions and privacy
 
-One OS user owns each local service. **Every MCP client using a managed home shares its enabled connections and policies.** Names of projects, clients and sessions help identify activity. They grant no separate permissions. Only interactive management can change settings, unlock, approve or reveal.
+One OS user owns each local service. **Every MCP client using a managed home shares its enabled connections and policies.** Names of projects, clients and sessions help identify activity. They grant no separate permissions. Only interactive management can change settings, unlock or approve.
 
 A process with unrestricted shell access as the same user may invoke helpers, modify files, inspect the terminal or use your other credentials. Use separate OS identities or isolated environments for untrusted agents. Keep private prompts out of screen recordings, terminal logs and shared sessions.
 
@@ -50,7 +50,7 @@ When Argos is open, **Approval required** appears over the current tab. The popu
 
 To return to a deferred request, press `a` in the main view, select the pending request and press `v`. Inside management use `a` and choose the request. Claude Code opens the review in a private local terminal. Keep a standalone `argos tui` available if the host cannot hand off while a tool is waiting.
 
-1. Choose **Inspect exact input**. Confirm inspection. Read the target, client, session, policy, transaction options, each SQL statement and every typed parameter in order. The review uses JSON escapes for unusual characters. Press `j` for the next page. If input needs masking, review requires **Allow temporary reveal** and fresh authentication. Incomplete review prevents approval.
+1. Choose **Inspect exact input**. Confirm inspection. Read the target, client, session, policy, transaction options, each SQL statement and every typed parameter in order. The review uses JSON escapes for unusual characters. Press `j` for the next page. A request whose input touches a masked column never reaches the queue: Argos refuses it, because its input cannot be shown for review. Incomplete review prevents approval.
 2. Press `y` on the final input page to finish reading. Confirm **Approve once** separately. To refuse, choose **Deny request** and confirm. Cancelling a review or closing one window can leave the request pending in another. Restart the review after a resize.
 3. Check execution separately in **Security audit**. Approval covers exactly one submitted request. A denial anywhere rejects the batch before dispatch. If any statement needs approval, review the entire batch. No transaction waits for the decision.
 
@@ -72,8 +72,6 @@ Rules match column labels case-insensitively. The first match wins. **Strict** c
 Both agents and humans receive the same projected results by default. Label rules cannot reliably identify transformed values, aliases, derived data or information inferred from counts and filters. A preview only checks the profile. Restrict access to sensitive data in the database itself. Avoid secrets in SQL, parameters and identifiers. SQL may be omitted when sanitization is ambiguous.
 
 Nothing in Argos reveals the original values of a redacted result: not the pane, the terminal, history, copy or export. Argos never reruns a query to recover them.
-
-**Allow temporary reveal** defaults to false. It only applies to an approval: when a pending request touches masked columns, the reviewer can inspect its exact input once, after authenticating afresh with the management password or, in Standard, the vault password. Without a verifier, that inspection is unavailable. Enabling it grants nothing through MCP.
 
 ## Recording and retention
 

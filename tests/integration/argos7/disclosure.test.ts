@@ -39,7 +39,7 @@ afterEach(async () => {
   runtime.close();
   rmSync(home, { recursive: true, force: true });
 });
-async function save(redactionId = 'secrets', allowReveal = false, legacy = '') {
+async function save(redactionId = 'secrets', legacy = '') {
   const draft = newConnection('sqlite');
   const settings = parseFields(
     {
@@ -51,7 +51,7 @@ async function save(redactionId = 'secrets', allowReveal = false, legacy = '') {
   );
   const m = service.connections;
   await m.saveConnection(
-    { ...draft, ...settings, enabled: true, name: draft.id, redactionId, allowReveal },
+    { ...draft, ...settings, enabled: true, name: draft.id, redactionId },
     m.revision()
   );
   return m.execution(draft.id);
@@ -139,7 +139,7 @@ test('custom rules mask short values, replace, remove and use keyed connection-s
 });
 test('protects aliases, computed outputs, strict allowlists, legacy rules and SQL-derived labels', async () => {
   const { protectResult } = service.disclosure;
-  const { id } = await save('none', false, 'private:replace:HIDDEN');
+  const { id } = await save('none', 'private:replace:HIDDEN');
   expect(protectResult(id, [{ private: canary }]).rows).toEqual([{ private: 'HIDDEN' }]);
   expect(
     JSON.stringify(protectResult(id, [{ x: canary }], { sql: 'SELECT upper(private) AS x FROM t' }))
@@ -194,7 +194,7 @@ test('SQL, binds, driver errors, nested logs, copy, export and audit never inclu
     nested: { ...stmt, rows: [{ a: canary }], error: driver.message },
   });
   await logger.cleanup();
-  const row = await save('personal', true);
+  const row = await save('personal');
   await setup();
   const result = protect(row.id);
   const publicArtifacts = [
@@ -211,36 +211,25 @@ test('SQL, binds, driver errors, nested logs, copy, export and audit never inclu
     await expect(route('read', { operation: op, input: 'any' })).rejects.toThrow();
 });
 test('no operation reveals the originals of a result, even with opt-in and fresh authentication', async () => {
-  const row = await save('personal', true);
+  const row = await save('personal');
   await setup();
   expect(JSON.stringify(protect(row.id))).not.toContain(canary);
   await expect(prepare('reveal', 'any')).rejects.toThrow();
   await expect(prepare('activity-reveal', 'any')).rejects.toThrow();
 });
-test('masking an approval requires a distinct challenge and rechecks the connection revision', async () => {
+test('an approval whose input touches a masked column is refused, never revealed', async () => {
   await setup();
-  const { approval, prepareInput } = service.disclosure;
-  const target = await save('secrets', true);
-  const denied = await save();
-  const make = (row: typeof target, field: string) =>
-    queryRequest(row, loadProfile(runtime.stores.config, 'read-only'), {
+  const { approval } = service.disclosure;
+  const target = await save('secrets');
+  const make = (field: string) =>
+    queryRequest(target, loadProfile(runtime.stores.config, 'read-only'), {
       session: 'a',
       client: 'b',
       path: 'query',
       statements: [{ sql: 'SELECT * FROM t WHERE ' + field + ' = ?', parameters: [canary] }],
     });
-  expect(approval(make(target, 'id'))).toBe('ordinary');
-  expect(approval(make(denied, 'password'))).toBe('deny');
-  const masked = make(target, 'password');
-  expect(approval(masked)).toBe('reveal');
-  const challenge = prepareInput(masked, () => masked.statements);
-  expect(challenge.action).toBe('reveal');
-  expect(JSON.stringify(challenge.review)).not.toContain(canary);
-  await service.connections.saveConnection(
-    { ...target, allowReveal: false },
-    service.connections.revision()
-  );
-  await expect(Promise.resolve().then(() => challenge.run(owner.signal, {}))).rejects.toThrow();
+  expect(approval(make('id'))).toBe('ordinary');
+  expect(approval(make('password'))).toBe('deny');
 });
 function editorClient() {
   const controller = managementController(runtime, service, owner.signal);
@@ -350,13 +339,10 @@ test('shared editor clones, previews, assigns and revokes safely across clients'
   const row = await save();
   await a.open('edit:' + row.id + ':' + row.revision);
   await a.choose('Redaction profile');
-  await a.choose('Team');
-  await a.choose('Allow temporary reveal');
-  // The editor presents a Yes/No choice for temporary reveal.
-  await a.choose('Yes');
+  const form = await a.choose('Team');
+  expect(JSON.stringify(form)).not.toContain('reveal');
   expect(JSON.stringify(await a.save('Save offline'))).toContain('Team');
   const saved = service.connections.execution(row.id);
-  expect(saved.allowReveal).toBe(true);
   const protect = () =>
     service.disclosure.protectResult(row.id, [{ id: 1, phone: '12342', name: canary }]);
   expect(protect().rows).toEqual([{ id: 1, phone: '***42' }]);
@@ -383,7 +369,7 @@ test('computed values and nested driver data cannot expose a protected source', 
   expect(
     protectResult(hidden.id, [{ x: canary, id: 2 }], { sql: 'SELECT hidden AS x, id FROM t' }).rows
   ).toEqual([{ id: 2 }]);
-  const legacy = await save('none', false, 'private:full_mask');
+  const legacy = await save('none', 'private:full_mask');
   const cases = [
     protectResult(legacy.id, [{ ['x + private']: canary }], { sql: 'SELECT x + private FROM t' }),
     protectResult(id, [{ ['x + password']: canary }], { sql: 'SELECT x + password FROM t' }),
@@ -394,15 +380,20 @@ test('computed values and nested driver data cannot expose a protected source', 
   ];
   for (const item of cases) expect(JSON.stringify(item)).not.toContain(canary);
 });
-test('restoring and enabling connections shows the actual opt-in state during review', async () => {
-  const row = await save('secrets', true);
+test('a reveal setting saved by an earlier version is dropped on read, export and review', async () => {
+  const row = await save('secrets');
+  const key = 'connection:' + row.id;
+  runtime.stores.config.set(key, { ...runtime.stores.config.get<object>(key), allowReveal: true });
   const connections = service.connections;
+  expect(connections.get(row.id)).not.toHaveProperty('allowReveal');
   const bundle = previewRestore(connections, previewExport(connections));
-  expect(bundle.connections[0].allowReveal).toBe(false);
-  expect(connections.reviewGroup(undefined, 'enable').members[0]).toMatchObject({
+  expect(bundle.connections[0]).not.toHaveProperty('allowReveal');
+  expect(connections.reviewGroup(undefined, 'enable').members[0]).toEqual({
     id: row.id,
+    name: row.name,
+    policyId: row.policyId,
     redactionId: 'secrets',
-    allowReveal: true,
+    enabled: true,
   });
 });
 test('log and error messages consume escaped and doubled quotes and suppress ambiguous tails', async () => {
