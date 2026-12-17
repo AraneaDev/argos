@@ -127,13 +127,15 @@ test('only the managed registry is discoverable or callable', async () => {
     call('sql_query', { database: id, query: read, profile: 'unrestricted' })
   ).resolves.toMatchObject({ isError: true });
 });
-test('policy denies analysis, partial batches, writable editor and disabled targets before opening a driver', async () => {
+test('the service has no editor route: every query comes from a client tool', async () => {
+  await expect(editor('SELECT 1')).rejects.toThrow();
+});
+test('policy denies analysis, partial batches and disabled targets before opening a driver', async () => {
   const opened = jest.spyOn(SQLiteAdapter.prototype, 'connect');
   const query = 'DELETE FROM sample';
   for (const request of [
     call('sql_analyze_performance', { database: id, query }),
     call('sql_batch_query', { database: id, queries: [{ query }, { query: 'DROP TABLE sample' }] }),
-    editor(query),
   ])
     expect((await request).isError).toBe(true);
   expect(service.approvals.list()).toEqual([]);
@@ -155,13 +157,12 @@ test('policy denies analysis, partial batches, writable editor and disabled targ
   const deniedDriverCalls = opened.mock.calls.length;
   expect(deniedDriverCalls).toBe(0);
 });
-test('only projected rows reach cache, editor, batch and analysis', async () => {
+test('only projected rows reach cache, batch and analysis', async () => {
   await service.recording.applyRecording(id, 'full');
   const run = jest.spyOn(SQLiteAdapter.prototype, 'executeQuery');
   expect(data(await query(read)).rows[0]).toMatchObject({ id: 1 });
   expect(data(await query(read)).cached).toBe(true);
   expect(run.mock.calls.filter(([, sql]) => sql === read)).toHaveLength(1);
-  expect(data(await editor(read)).rows[0].id).toBe(1);
   expect(data(await call('sql_analyze_performance', { database: id, query: read }))).toMatchObject({
     rowCount: 1,
   });
@@ -441,7 +442,6 @@ test('a read grant cannot be substituted for denied catalog discovery', async ()
   const sql = 'SELECT sql FROM main."sqlite_schema"';
   for (const request of [
     query(sql),
-    editor(sql),
     call('sql_batch_query', { database: id, queries: [{ query: sql }] }),
     call('sql_analyze_performance', { database: id, query: sql }),
   ]) {

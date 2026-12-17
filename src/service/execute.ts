@@ -213,7 +213,7 @@ export function createExecution(
         const { connectionManager: manager } = await service.acquire(
           id,
           revision,
-          path === 'editor' || path === 'analysis'
+          path === 'analysis'
         );
         before();
         const { connection } = await manager.getConnection(id);

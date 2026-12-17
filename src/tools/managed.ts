@@ -1,9 +1,4 @@
-import {
-  evaluate,
-  type Parameter,
-  type QueryInput,
-  type QueryRequest,
-} from '../policy/evaluate.js';
+import { evaluate, type Parameter, type QueryInput } from '../policy/evaluate.js';
 import { ExecutionFailure, type createExecution } from '../service/execute.js';
 import type { Session } from '../service/protocol.js';
 import type { Connections } from '../management/connections.js';
@@ -142,19 +137,5 @@ export function managedDispatcher(
       return result;
     });
   }
-  function editor(session: Session, id: string, revision: number, sql: string) {
-    return deliver(session, async () => {
-      const q: QueryRequest = execution.prepare(id, {
-        session: session.id,
-        client: 'Editor',
-        path: 'editor',
-        statements: [{ sql: text(sql) }],
-      });
-      if (q.target.revision !== revision) invalid();
-      const result = await execution.execute(q, session.signal, session.disconnected);
-      execution.current(q, session.signal);
-      return result;
-    });
-  }
-  return { tool, editor };
+  return { tool };
 }

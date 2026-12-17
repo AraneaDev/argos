@@ -30,7 +30,7 @@ For example, duplicate **Developer** as **Team**. Select **read** and press Ente
 
 ![Team permission profile with reads allowed, deletes requiring approval and drops denied](./images/terminal/permissions.png)
 
-The most restrictive applicable control wins. Enabling writes also requires changing **select only** and using a database identity with suitable grants. Keep it on for read-only access. **require readonly role** adds a connection check for a read-only role. Review the privilege stage of **Test**. Role checks and SQL classification can miss indirect effects. Enforce least privilege in the database. Adapter, TLS and complexity controls still apply. The [editor](./claude-code/pane.md#read-only-editor) always enforces read-only access.
+The most restrictive applicable control wins. Enabling writes also requires changing **select only** and using a database identity with suitable grants. Keep it on for read-only access. **require readonly role** adds a connection check for a read-only role. Review the privilege stage of **Test**. Role checks and SQL classification can miss indirect effects. Enforce least privilege in the database. Adapter, TLS and complexity controls still apply.
 
 ### Object restrictions
 

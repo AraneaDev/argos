@@ -13,11 +13,11 @@ Start [`argos serve`](../install.md#connect-a-client) as a stdio MCP server. Eac
 | `sql_batch_query` | `database`, `queries`, [`transaction`] | `{results}` in input order. |
 | `sql_analyze_performance` | `database`, `query` | Runs one permitted read once. Returns `elapsedMs`, `rowCount`, `truncated` and `recommendations`. |
 
-Aggregate listings skip connections where discovery needs approval. Use a targeted tool with a known name or ID to request review. Metrics are current service counters for the connection revision. Recording Off suppresses query counting. For retained activity use the private [Activity screen](../claude-code/pane.md#schema-activity-and-audit).
+Aggregate listings skip connections where discovery needs approval. Use a targeted tool with a known name or ID to request review. Metrics are current service counters for the connection revision. Recording Off suppresses query counting. For retained activity see the [Activity tab](../claude-code/pane.md#what-the-tabs-show).
 
 ## Parameters
 
-Pass one statement per `query` and an optional `params` array of strings, finite numbers, booleans or null. Use bind slots only for values. Match the parameter count and order. The editor and performance analysis have no `params` field.
+Pass one statement per `query` and an optional `params` array of strings, finite numbers, booleans or null. Use bind slots only for values. Match the parameter count and order. Performance analysis has no `params` field.
 
 | Adapter | Example SQL for `params: [42]` |
 | --- | --- |

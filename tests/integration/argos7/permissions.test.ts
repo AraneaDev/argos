@@ -48,13 +48,13 @@ test.each([
 ])('%s applies each built-in policy', (sql, ...decisions) => {
   expect(builtins.map((p) => evaluate(request(p, sql)))).toEqual(decisions);
 });
-test('batch denial wins over approval, editor, select-only and complexity limits cannot be relaxed', () => {
+test('batch denial wins over approval, analysis, select-only and complexity limits cannot be relaxed', () => {
   const mixedDeniedBatch = request(developer, 'DELETE FROM users', 'DROP TABLE users');
   expect(evaluate(mixedDeniedBatch)).toBe('deny');
   expect(evaluate(request(developer, 'SELECT 1', 'DELETE FROM users'))).toBe('approve');
   expect(evaluate(request(developer, 'DELETE FROM users', 'SELECT 1'))).toBe('approve');
   const write = request(unrestricted, 'DROP TABLE users');
-  expect(evaluate({ ...write, path: 'editor' })).toBe('deny');
+  expect(evaluate({ ...write, path: 'analysis' })).toBe('deny');
   expect(evaluate({ ...write, target: { ...write.target, selectOnly: true } })).toBe('deny');
   expect(
     evaluate({

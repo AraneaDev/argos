@@ -37,7 +37,6 @@ export interface Operations extends Controls {
   };
   'pane.overview': { input: null; result: PaneOverview };
   'pane.detail': { input: unknown; result: PaneDetail };
-  editor: { input: { id: string; revision: number; sql: string }; result: MCPToolResponse };
   tool: {
     input: { name: string; args: Record<string, unknown>; expectedRevision: number };
     result: MCPToolResponse;
@@ -108,16 +107,6 @@ export function createRouter(
           : { ...cursor, kind: 'snapshot', connections: connections() }
       ) satisfies Operations['changes']['result'];
     }
-    if (
-      service &&
-      op === 'editor' &&
-      record(input) &&
-      Object.keys(input).length === 3 &&
-      typeof input.id === 'string' &&
-      revision(input.revision) &&
-      typeof input.sql === 'string'
-    )
-      return service.editor(session, input.id, input.revision, input.sql);
     if (
       op === 'tool' &&
       record(input) &&

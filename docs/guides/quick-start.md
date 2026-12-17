@@ -19,6 +19,6 @@ JS
 ```
 
 1. In `argos setup` choose **New connection** → **sqlite**, name it `scratch` and enter the printed path in **file**. [Save, test and enable](../connections.md#connect-a-test-database) it only if all clients sharing the managed home may access the example.
-2. Press `q` to close setup. Run `argos schema scratch`. Confirm that `orders` contains `id` and `customer_id`. Start `argos tui` and open the [Editor](../claude-code/pane.md#read-only-editor), select `scratch`, press `i` and enter `SELECT COUNT(*) AS total FROM orders WHERE customer_id = 42`. Press Enter then `r`. Expect one result row with `total` equal to 2.
-3. Open **Queries**. At the default **SQL only** level, expect the statement with its literal replaced by `?`, the timing and the row count. The value 2 appeared in the response and is absent from history.
+2. Press `q` to close setup. Run `argos schema scratch`. Confirm that `orders` contains `id` and `customer_id`. Ask Claude to run `SELECT COUNT(*) AS total FROM orders WHERE customer_id = 42` on `scratch`. Expect one result row with `total` equal to 2.
+3. Start `argos tui` or open `/argos` and go to **Queries**. At the default **SQL only** level, expect the statement with its literal replaced by `?`, the timing, the row count and, as the newest query, its result. The value 2 lives only in memory and is absent from stored history.
 4. Choose **Disable** for `scratch` before retiring the temporary file. Confirm that `argos connections` no longer includes the example.

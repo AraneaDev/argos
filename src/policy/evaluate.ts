@@ -115,7 +115,7 @@ interface Statement {
 export interface QueryInput {
   readonly session: string;
   readonly client: string;
-  readonly path: 'query' | 'batch' | 'editor' | 'analysis' | 'discovery';
+  readonly path: 'query' | 'batch' | 'analysis' | 'discovery';
   readonly statements: readonly Statement[];
   readonly options?: Readonly<Record<string, Parameter>>;
 }
@@ -374,7 +374,7 @@ export function evaluate(request: QueryRequest): Decision {
       return 'deny';
     if (path === 'discovery') return statements.length ? 'deny' : profile.rules.discovery;
     if (
-      !['query', 'editor', 'batch', 'analysis'].includes(path) ||
+      !['query', 'batch', 'analysis'].includes(path) ||
       !statements.length ||
       statements.length > (path === 'batch' ? extension.max_batch_size : 1)
     )
@@ -414,8 +414,7 @@ export function evaluate(request: QueryRequest): Decision {
           return 'deny';
         op = 'read';
       } else {
-        if (restricted || target.selectOnly || path === 'editor' || path === 'analysis')
-          return 'deny';
+        if (restricted || target.selectOnly || path === 'analysis') return 'deny';
         op = writeOperation(tokens, adapter);
       }
       const decision = profile.rules[op];

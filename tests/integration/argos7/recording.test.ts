@@ -372,7 +372,7 @@ test.each([
   }
 );
 
-test('read-only editor and batch results are paged, and failures never echo raw driver text', async () => {
+test('query and batch results are paged, and failures never echo raw driver text', async () => {
   const rec = service.recording;
   await rec.applyRecording(id, 'full');
   const db = new DatabaseSync(file);
@@ -382,12 +382,10 @@ test('read-only editor and batch results are paged, and failures never echo raw 
       "]')"
   );
   db.close();
-  const result = await service.editor(
-    session(),
-    id,
-    target().revision,
-    'SELECT title,password FROM sample'
-  );
+  const result = await service.tool(session(), 'sql_query', {
+    database: id,
+    query: 'SELECT title,password FROM sample',
+  });
   expect(result.isError).toBeFalsy();
   const { key } = rec.list(target(), 'history').entries[0];
   const page = (offset: number) => rec.page(target(), key, 'history', offset);
@@ -415,7 +413,7 @@ test('read-only editor and batch results are paged, and failures never echo raw 
     ).isError
   ).toBeTruthy();
   const entries = rec.list(target(), 'history').entries;
-  expect(entries.map((e) => e.path).sort()).toEqual(['batch', 'batch', 'editor', 'query']);
+  expect(entries.map((e) => e.path).sort()).toEqual(['batch', 'batch', 'query', 'query']);
   expect(entries.some((e) => e.status === 'failed')).toBe(true);
   expect(await findDurableCopies('private_')).toEqual([]);
 });

@@ -181,7 +181,7 @@ test('startup and running service reap expired records without opening a connect
 test('activity metrics filter by session, client and connection, cursor survives deletion with identical timestamps', async () => {
   jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
   for (let i = 0; i < 52; i++) await query('alpha');
-  await service.editor(session('beta'), id, target().revision, sql);
+  await service.tool(session('beta'), 'sql_query', { database: id, query: sql });
   await service.tool(session('alpha'), 'sql_query', {
     database: id,
     query: 'SELECT secret_column FROM missing',
@@ -191,9 +191,9 @@ test('activity metrics filter by session, client and connection, cursor survives
   const page = rec.overview(filter);
   expect(page.metrics).toMatchObject({ total: 53, errors: 1, rows: 156, cacheHits: 51 });
   expect(page.entries).toHaveLength(50);
-  expect(rec.overview({ client: 'Editor' }).metrics.total).toBe(1);
+  expect(rec.overview({ session: 'beta' }).metrics.total).toBe(1);
   expect(rec.overview({ id: 'missing' }).entries).toEqual([]);
-  expect(rec.overview({ ...filter, client: 'Editor' }).entries).toEqual([]);
+  expect(rec.overview({ ...filter, client: 'Other' }).entries).toEqual([]);
   runtime.stores.activity.delete('recording:' + id + ':entry:' + page.next!.key);
   const rest = rec.overview(filter, page.next!);
   expect(rest.entries).toHaveLength(3);
