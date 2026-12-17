@@ -120,6 +120,7 @@
     "plugin/hooks/hooks.json",
     "plugin/hooks/register.tsx",
     "plugin/hooks/lib/palette.ts",
+    "plugin/hooks/lib/roles.ts",
     "plugin/hooks/lib/rows.ts",
     "plugin/hooks/lib/text.ts",
     "plugin/hooks/lib/types.ts",

@@ -117,7 +117,7 @@ function stage(opts: InstallOptions, outDir: string) {
       recursive: true,
       filter: (path) =>
         (dirname(path) !== join(source, 'hooks', 'lib') ||
-          ['palette.ts', 'rows.ts', 'types.ts', 'text.ts'].includes(basename(path))) &&
+          ['palette.ts', 'roles.ts', 'rows.ts', 'types.ts', 'text.ts'].includes(basename(path))) &&
         !/^(?:engine\.d\.ts|argos\.env\.json|__tests__|.*\.(?:spec|test)\.tsx?)$/.test(
           basename(path)
         ),
