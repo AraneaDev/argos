@@ -1,4 +1,4 @@
-import { frameColumns, layoutFrame, type Frame } from '../../../src/ui/frame.js';
+import { layoutFrame, type Frame } from '../../../src/ui/frame.js';
 import { cells, initialView, screenFrame, type ScreenRow } from '../../../src/ui/model.js';
 import { menuFrame, SETUP_GROUP, setupSections, type Menu } from '../../../src/ui/menu.js';
 import { renderInformation } from '../../../src/terminal/menu.js';
@@ -50,13 +50,6 @@ test('the list heading and position stay when the list overflows', () => {
 test('the approvals count survives a narrow title by dropping the title count first', () => {
   const f = base({ count: 12, status: 'Approvals (2)' });
   expect(text(layoutFrame(f, 30, 9, 'pane')[0])).toContain('Approvals (2)');
-});
-
-test('the default sidebar width is the width the main screens draw', () => {
-  const v = initialView(120, 24);
-  const rows = layoutFrame(screenFrame(v, 'pane'), 120, 24, 'pane');
-  const body = rows.find((r) => r.key === 'body:0')!;
-  expect(text(body).indexOf(' │ ')).toBe(frameColumns(120, 24, true).sidebar);
 });
 
 test('pending approvals stay in a narrow management footer', () => {

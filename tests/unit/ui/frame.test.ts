@@ -46,28 +46,14 @@ const width = (row: ScreenRow) => cells(text(row));
 const all = (rows: ScreenRow[]) => rows.flatMap((r) => r.segments);
 
 describe('frameColumns', () => {
-  it('shows sidebar, list and details from 110 columns', () => {
-    const c = frameColumns(110, 24, true);
-    expect(c.sidebar).toBeGreaterThan(0);
-    expect(c.list).toBeGreaterThan(0);
-    expect(c.details).toBeGreaterThan(0);
+  it('gives the list 40 percent, between 28 and 64 cells, and the details the rest', () => {
+    expect(frameColumns(120, true)).toEqual({ list: 48, details: 68 });
+    expect(frameColumns(72, true)).toEqual({ list: 28, details: 40 });
+    expect(frameColumns(240, true)).toEqual({ list: 64, details: 172 });
   });
-  it('folds the sidebar below 110 columns but keeps details from 72', () => {
-    expect(frameColumns(109, 24, true).sidebar).toBe(0);
-    expect(frameColumns(109, 24, true).details).toBeGreaterThan(0);
-    expect(frameColumns(72, 24, true).details).toBeGreaterThan(0);
-  });
-  it('shows only the list below 72 columns', () => {
-    const c = frameColumns(71, 24, true);
-    expect(c.sidebar).toBe(0);
-    expect(c.details).toBe(0);
-  });
-  it('folds the sidebar when the body is shorter than 14 rows', () => {
-    expect(frameColumns(120, 16, true).sidebar).toBe(0);
-    expect(frameColumns(120, 24, true).sidebar).toBeGreaterThan(0);
-  });
-  it('has no details column without details', () => {
-    expect(frameColumns(120, 24, false).details).toBe(0);
+  it('shows only the list below 72 columns or without details', () => {
+    expect(frameColumns(71, true)).toEqual({ list: 71, details: 0 });
+    expect(frameColumns(120, false)).toEqual({ list: 120, details: 0 });
   });
 });
 
@@ -78,31 +64,65 @@ describe('layoutFrame', () => {
     for (const row of rows) expect(width(row)).toBe(140);
     expect(rows[rows.length - 1].key).toBe('keys');
   });
-  it('marks the selected entry and shows the sidebar groups', () => {
+  it('marks the selected entry and divides the tab groups', () => {
     const rows = layoutFrame(frame(), 140, 24, 'terminal');
     const selected = all(rows).find((s) => s.press?.id === 'row:0');
     expect(selected?.role).toBe('selected');
     expect(selected?.text.startsWith('› ')).toBe(true);
-    const headings = all(rows)
-      .filter((s) => s.role === 'secondary')
-      .map((s) => s.text.trim());
-    expect(headings).toEqual(expect.arrayContaining(['WORK', 'MANAGE']));
+    const nav = rows.find((r) => r.key === 'nav')!;
+    expect(text(nav)).toContain('│');
+    expect(nav.segments.find((s) => s.press?.id === 'tab:connections')?.role).toBe('tab');
   });
-  it('switches columns exactly at 110 and 72 columns without widening a row', () => {
-    for (const w of [109, 110, 71, 72]) {
+  it('adds the details column exactly at 72 columns without widening a row', () => {
+    for (const w of [71, 72, 109, 110]) {
       const rows = layoutFrame(frame(), w, 24, 'pane');
       for (const row of rows) expect(width(row)).toBe(w);
-      const sidebar = all(rows).some((s) => s.text.trim() === 'WORK');
-      expect(sidebar).toBe(w >= 110);
       const details = rows.some((r) => text(r).includes('Revision'));
       expect(details).toBe(w >= 72);
     }
   });
-  it('puts the views in one nav row on a narrow frame', () => {
-    const rows = layoutFrame(frame(), 60, 24, 'pane');
-    expect(all(rows).some((s) => s.text.trim() === 'WORK')).toBe(false);
-    const row = rows.find((r) => r.key === 'nav');
-    expect(row?.segments.some((s) => s.press?.id === 'tab:connections')).toBe(true);
+  it('always puts the views in the tab row, never in a sidebar', () => {
+    for (const w of [60, 140]) {
+      const rows = layoutFrame(frame(), w, 24, 'pane');
+      expect(all(rows).some((s) => s.text.trim() === 'WORK')).toBe(false);
+      const row = rows.find((r) => r.key === 'nav');
+      expect(row?.segments.some((s) => s.press?.id === 'tab:connections')).toBe(true);
+    }
+  });
+  it('keeps every row exact at every size, tiles and grid included', () => {
+    const rich = frame({
+      chips: [{ label: 'analytics', current: true }, { label: 'catalog' }],
+      status: '● unlocked',
+      tiles: [
+        { value: '12', label: 'queries' },
+        { value: '1', label: 'failed', tone: 'bad' },
+        { value: '4', label: 'connections' },
+      ],
+      details: [
+        { value: 'SELECT 1' },
+        { value: 'Result', section: { icon: '◇', right: '1–2 of 2' } },
+        {
+          value: '',
+          grid: {
+            columns: Array.from({ length: 30 }, (_, i) => 'column_' + i),
+            rows: [Array.from({ length: 30 }, () => 'x'.repeat(10000))],
+          },
+        },
+      ],
+    });
+    for (const w of [16, 40, 60, 80, 120, 200])
+      for (const h of [5, 10, 20, 50]) {
+        const rows = layoutFrame(rich, w, h, 'pane');
+        expect(rows.length).toBeLessThanOrEqual(h);
+        for (const row of rows) expect(width(row)).toBe(w);
+      }
+  });
+  it('shows the tiles from 18 rows and the status pinned to the right edge', () => {
+    const tiled = frame({ status: '● unlocked', tiles: [{ value: '12', label: 'queries' }] });
+    expect(layoutFrame(tiled, 100, 17, 'pane').some((r) => r.key.startsWith('tiles'))).toBe(false);
+    const rows = layoutFrame(tiled, 100, 18, 'pane');
+    expect(rows.some((r) => text(r).includes('12'))).toBe(true);
+    expect(text(rows[0]).endsWith(' ● unlocked ')).toBe(true);
   });
   it('sanitises and clips user text in narrow columns', () => {
     const odd = '名前\u202e\x1b[31m' + 'x'.repeat(200);
@@ -146,7 +166,7 @@ describe('layoutFrame', () => {
     expect(width(footer)).toBe(18);
     const keys = footer.segments.flatMap((s) => (s.press ? [s.press.id] : []));
     expect(keys).toEqual(['key:up', 'key:enter', 'key:m', 'key:a']);
-    expect(text(footer).trim()).toBe('k Move  d  m  a');
+    expect(text(footer).trim()).toMatch(/^k Move +d {2}m {2}a$/);
   });
   it('joins a binding without a label to the next one', () => {
     const rows = layoutFrame(
@@ -203,25 +223,22 @@ describe('frame options for management', () => {
           group: 'SETUP',
         })
       ),
-      sidebarFrom: 56,
       ...overrides,
     });
-  it('shows a short sidebar from the width the frame asks for, wide enough for its labels', () => {
-    const rows = layoutFrame(setup(), 56, 11, 'terminal');
-    const joined = rows.map(text).join('\n');
+  it('shows every section in the tab row when it fits, and the current one when it does not', () => {
+    const joined = layoutFrame(setup(), 110, 11, 'terminal').map(text).join('\n');
     for (const name of ['Connections', 'Groups', 'Security', 'Redaction', 'Files', 'Activity'])
       expect(joined).toContain(name);
-    for (const row of rows) expect(width(row)).toBe(56);
-  });
-  it('folds the sidebar when its entries do not fit the body', () => {
-    expect(layoutFrame(setup(), 56, 7, 'terminal').some((r) => r.key === 'nav')).toBe(true);
+    const narrow = layoutFrame(setup(), 40, 11, 'terminal');
+    for (const row of narrow) expect(width(row)).toBe(40);
+    expect(text(narrow.find((r) => r.key === 'nav')!)).toContain('Connections');
   });
   it('wraps a long notice onto two rows when there is room', () => {
     const notice = {
       text: 'For relative paths, use the folder where the old client ran.',
       warning: false,
     };
-    const rows = layoutFrame(frame({ notice }), 40, 16, 'terminal');
+    const rows = layoutFrame(frame({ notice }), 40, 22, 'terminal');
     const lines = rows.filter((r) => r.key.startsWith('notice')).map(text);
     expect(lines).toHaveLength(2);
     expect(lines.join(' ').replace(/\s+/g, ' ').trim()).toBe(notice.text);
@@ -279,13 +296,7 @@ describe('tight frames', () => {
       current: i === 0,
       group: 'SETUP',
     })),
-    sidebarFrom: 52,
     notice: { text: 'Saved offline', warning: true },
-  });
-  it('drops a lone sidebar heading before dropping an entry', () => {
-    const joined = layoutFrame(setup, 52, 11, 'terminal').map(text).join('\n');
-    for (const name of sections) expect(joined).toContain(name);
-    expect(joined).not.toContain('SETUP');
   });
   it('gives the title priority over the status', () => {
     const rows = layoutFrame(
@@ -388,7 +399,8 @@ describe('details below the list', () => {
   it('keeps them in the column when there is one', () => {
     const rows = layoutFrame(below, 100, 16, 'terminal');
     expect(rows.filter((r) => text(r).includes('host db.example.com'))).toHaveLength(1);
-    expect(rows.some((r) => text(r).includes('│') && text(r).includes('host db'))).toBe(true);
+    const line = rows.map(text).find((t) => t.includes('host db'))!;
+    expect(line.indexOf('Enabled')).toBeGreaterThan(frameColumns(100, true).list);
   });
   it('gives the list priority when room is short', () => {
     const rows = layoutFrame(below, 60, 5, 'terminal');

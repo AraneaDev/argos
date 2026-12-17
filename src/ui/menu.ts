@@ -180,7 +180,6 @@ function setupFrame(menu: Menu, at: number, state: MenuState): Frame {
       current: name === section,
       group: SETUP_GROUP,
     })),
-    sidebarFrom: 52,
     detailsBelow: true,
     listTitle: section,
     position: rows.indexOf(at) + 1 + ' of ' + rows.length,

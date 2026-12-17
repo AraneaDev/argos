@@ -1,12 +1,5 @@
 import { paintRows } from './paint.js';
-import {
-  frameColumns,
-  frameRoom,
-  layoutFrame,
-  type Binding,
-  type Frame,
-  type SidebarNeed,
-} from '../ui/frame.js';
+import { frameColumns, frameRoom, layoutFrame, type Binding, type Frame } from '../ui/frame.js';
 import { isDeepStrictEqual } from 'node:util';
 import type {
   Cursor,
@@ -40,7 +33,6 @@ interface Host {
 }
 /** Content columns from which an open page sits beside its list: a 140-column terminal. */
 const WIDE = 136;
-const NO_SIDEBAR: SidebarNeed = { from: Infinity, rows: 0, width: 0 };
 const names = { live: 'Live', history: 'History', pins: 'Pins', editor: 'Read-only SQL' };
 const modeOf: Record<QueryTab, Mode> = {
   queries: 'history',
@@ -601,7 +593,7 @@ export function queryWorkspace(client: LocalClient, host: Host) {
     };
     if (!listed) {
       const room = frameRoom({ ...frame, list: [] }, width, height, 'terminal');
-      const column = beside ? frameColumns(width, height, true, NO_SIDEBAR).details : width;
+      const column = beside ? frameColumns(width, true).details : width;
       const wrapped = reviewLines(lines, column - 1);
       body = Math.max(1, room);
       limit = Math.max(0, wrapped.length - body);

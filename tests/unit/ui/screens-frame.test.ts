@@ -42,8 +42,8 @@ test('bindings offer the same actions the old footer did', () => {
   expect(actions).not.toContain('q');
 });
 
-test('the views sit in the sidebar when wide and in the nav row when narrower', () => {
-  expect(presses(connections(initialView(120, 30)), 'body')).toContain('tab:schema');
+test('the views sit in the tab row at every width', () => {
+  expect(presses(connections(initialView(120, 30)), 'nav')).toContain('tab:schema');
   expect(presses(connections(initialView(80, 30)), 'nav')).toContain('tab:schema');
 });
 

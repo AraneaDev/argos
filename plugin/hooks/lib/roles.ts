@@ -4,7 +4,7 @@
  * one layout in the colours that suit them.
  */
 import type { ScreenRow, ScreenSegment } from '../shared/model'
-import { ACCENT, FAINT, SECONDARY, SELECTED_BG, STATUS_COLOURS, TITLE } from './palette'
+import { ACCENT, CHIP_BG, FAINT, ON_FILL, SECONDARY, SELECTED_BG, STAT_HUES, STATUS_COLOURS, TITLE } from './palette'
 import type { Row, Segment } from './types'
 
 type Role = NonNullable<ScreenSegment['role']>
@@ -17,6 +17,12 @@ const styles: Record<Role, Omit<Segment, 'text'>> = {
   warning: { color: STATUS_COLOURS.warn },
   selected: { color: ACCENT, bold: true, bg: SELECTED_BG },
   plain: {},
+  chip: { color: SECONDARY, bg: CHIP_BG },
+  badge: { color: ON_FILL, bg: STATUS_COLOURS.ok },
+  tab: { color: ON_FILL, bg: ACCENT, bold: true },
+  number: { color: STAT_HUES.connections, bold: true },
+  good: { color: STATUS_COLOURS.ok },
+  bad: { color: STATUS_COLOURS.alert },
 }
 
 /** Shared rows as pane rows: each role becomes its style; text, presses and hidden hotkeys stay. */

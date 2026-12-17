@@ -66,7 +66,6 @@ export function launcherFrame(view: ViewState): Frame {
   return {
     title,
     nav: present.length > 1 ? present.map(section => ({ id: 'section:' + section, label: section, current: section === current.section, group: SETUP_GROUP })) : [],
-    sidebarFrom: 52,
     listTitle: current.section,
     position: list.indexOf(current) + 1 + ' of ' + list.length,
     list: list.map(item => ({ id: 'manage:' + item.key, label: item.label, selected: item === current })),

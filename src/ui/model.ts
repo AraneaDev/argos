@@ -97,7 +97,20 @@ export interface ScreenSegment {
   hidden?: true;
   /** What the text is, for each surface to colour: see `Role` in frame.ts. */
   role?:
-    'heading' | 'accent' | 'secondary' | 'muted' | 'divider' | 'warning' | 'selected' | 'plain';
+    | 'heading'
+    | 'accent'
+    | 'secondary'
+    | 'muted'
+    | 'divider'
+    | 'warning'
+    | 'selected'
+    | 'plain'
+    | 'chip'
+    | 'badge'
+    | 'tab'
+    | 'number'
+    | 'good'
+    | 'bad';
 }
 export interface ScreenRow {
   key: string;

@@ -1,7 +1,21 @@
 import type { Role } from '../ui/frame.js';
 import type { ScreenRow } from '../ui/model.js';
 import { terminalLayout } from './layout.js';
-import { accent, divider, heading, highlight, muted, secondary, warning } from './theme.js';
+import {
+  accent,
+  bad,
+  badge,
+  chip,
+  divider,
+  good,
+  heading,
+  highlight,
+  muted,
+  number,
+  secondary,
+  tab,
+  warning,
+} from './theme.js';
 
 const clear = '\x1b[H\x1b[2J';
 const styles: Record<Role, (text: string) => string> = {
@@ -13,6 +27,12 @@ const styles: Record<Role, (text: string) => string> = {
   warning,
   selected: highlight,
   plain: (text) => text,
+  chip,
+  badge,
+  tab,
+  number,
+  good,
+  bad,
 };
 
 /** One styled line per shared row. Neighbouring pieces in one role share one style. */
