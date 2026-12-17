@@ -1,3 +1,4 @@
+import { heading, keyHint } from './theme.js';
 import type { LocalClient } from '../service/protocol.js';
 import { request } from '../service/router.js';
 import type { ReviewPage } from '../ui/approvals.js';
@@ -110,9 +111,9 @@ export function approvalViewer(
       height = rows;
       if (!page) return;
       return [
-        'Input ' + (page.index + 1) + '/' + page.count + ' (JSON)',
+        heading('Input ' + (page.index + 1) + '/' + page.count + ' (JSON)'),
         ...page.lines,
-        page.index + 1 === page.count ? 'y Finish review / n Cancel' : 'j Next / n Cancel',
+        keyHint(page.index + 1 === page.count ? 'y Finish review / n Cancel' : 'j Next / n Cancel'),
       ].join('\r\n');
     },
   };

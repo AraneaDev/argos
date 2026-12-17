@@ -22,6 +22,8 @@
 
 Argos gives MCP clients access to PostgreSQL, MySQL, SQL Server and SQLite. You manage connections, review requests and inspect activity in a terminal or from Claude Code. Every client using the same managed home shares its enabled connections. Start with a read-only account on a test database.
 
+![Argos setup with the Connections section open and New connection selected](docs/images/terminal/setup.png)
+
 ## Install
 
 These instructions cover the managed Argos 7 build. You need Node.js 24.15+ and npm 10+. Use a [managed build](docs/install.md) in a separate directory from any older installation. In a directory containing just one Argos package tarball, run the following in a POSIX shell.

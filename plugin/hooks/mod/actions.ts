@@ -4,8 +4,8 @@
  * Each handler swallows its own failure, as one that outlives the session (a
  * teardown under it) must.
  */
-import { launcherPress, submitOrdinary } from './management'
-import { privateTab, type ViewState } from '../shared/model'
+import { alertPress, launcherPress, submitOrdinary } from './management'
+import { approvalAlert, privateTab, type ViewState } from '../shared/model'
 import { pressAction as sharedPress, reduce, screenCommand, unavailable } from '../shared/reduce'
 import type { RenderSurface } from 'claude-code'
 
@@ -25,6 +25,11 @@ export function managedHandlers(io: Port, drawn: ViewState): Handlers {
   return {
     press(id) {
       const target = id === 'pending' ? 'tab:approvals' : id.replace(/^hotkey:/, 'key:')
+      const alert = approvalAlert(drawn)
+      if (alert) {
+        void alertPress(io, alert.id, target.replace(/^key:/, '')).catch(() => undefined)
+        return
+      }
       if (drawn.launcher || target === 'key:m' || (target === 'key:enter' && privateTab(drawn.screen) && !drawn.selectedId) || (target === 'key:v' && drawn.screen === 'approvals' && drawn.selectedId)) {
         void launcherPress(io, drawn, target).catch(() => undefined)
         return

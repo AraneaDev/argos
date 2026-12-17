@@ -58,6 +58,7 @@ interface Position {
   detailScroll: number;
 }
 export interface ViewState extends Position {
+  alerts?: string[];
   launcher?: { at: number; target?: string; editing?: string; fields?: Record<string, string> };
   width: number;
   height: number;
@@ -69,6 +70,7 @@ export interface ViewState extends Position {
   draft: string;
 }
 export type Action =
+  | { type: 'dismiss'; id: string }
   | { type: 'refresh'; screen: Screen; items: readonly ScreenItem[]; pendingCount?: number }
   | { type: 'resize'; width: number; height: number }
   | { type: 'open'; screen: Screen }
@@ -274,4 +276,23 @@ export function screenRows(v: ViewState): ScreenRow[] {
   control('A Approvals', 'a');
   add('keys', ...controls);
   return rows.slice(0, height);
+}
+
+/** Public notification data only. Review and denial always go to a private terminal. */
+export function approvalAlert(view: ViewState) {
+  const id = view.alerts?.[0];
+  if (!id || view.launcher?.editing || !approvalId(id)) return;
+  return view.items.approvals?.find((item) => item.id === id);
+}
+
+/** Short labels keep the decision shortcuts usable in a narrow pane. */
+export function alertLines(view: ViewState, item: ScreenItem) {
+  const count = 'Approvals (' + view.pendingCount + ')';
+  return [
+    'Approval required',
+    count + ' · ' + item.id.slice(0, 8),
+    printable(item.summary ?? ''),
+    'Review exact input before approving.',
+    'Later keeps this request pending.',
+  ];
 }

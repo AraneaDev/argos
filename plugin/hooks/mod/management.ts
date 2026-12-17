@@ -1,5 +1,6 @@
+import { reduce } from '../shared/reduce'
 import { adapterNames, launchTarget, menuRows, ordinaryDraft, ordinaryFields, quickActions, sections, type Menu } from '../shared/menu'
-import { fit, printable, privateTab, selectedItem, type ViewState } from '../shared/model'
+import { approvalAlert, fit, printable, privateTab, selectedItem, type ViewState } from '../shared/model'
 import type { Row } from '../lib/types'
 import type { Port } from './port'
 import { cliEnv } from './cli'
@@ -75,7 +76,7 @@ async function local(io: Port, target: string, fields: unknown) {
       env: { ARGOS_PUBLIC_DRAFT: JSON.stringify(draft) },
     })
     if (result.exitCode === 0 || result.exitCode === 130) {
-      if (target !== 'approvals' && !target.startsWith('approval:')) await io.state.managed.update(v => ({ ...v, launcher: undefined }))
+      if (target !== 'approvals' && !target.startsWith('approval:') && !target.startsWith('approval-deny:')) await io.state.managed.update(v => ({ ...v, launcher: undefined }))
       return
     }
   } catch {
@@ -118,4 +119,22 @@ export async function launcherPress(io: Port, view: ViewState, id: string) {
     return
   }
   return local(io, destination, {})
+}
+
+// Bind each button to the request that was drawn, even if polling replaces it mid-press.
+export async function alertPress(io: Port, id: string, key: string) {
+  if (!['v', 'n', 'b', 'a'].includes(key)) return
+  let accepted = false
+  const next = await io.state.managed.update(current => {
+    accepted = approvalAlert(current)?.id === id
+    if (!accepted) return current
+    return { ...current, alerts: key === 'a' ? [] : current.alerts?.slice(1) }
+  })
+  if (!accepted || key === 'b') return
+  if (key === 'a') {
+    if (next.launcher) return local(io, 'approvals', {})
+    await io.state.managed.update(current => reduce(current, { type: 'open', screen: 'approvals' }))
+    return
+  }
+  return local(io, (key === 'n' ? 'approval-deny:' : 'approval:') + id, {})
 }

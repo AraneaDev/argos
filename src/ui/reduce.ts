@@ -1,4 +1,5 @@
 import {
+  approvalId,
   bodyHeight,
   defaultPosition,
   details,
@@ -47,12 +48,25 @@ export function reduce(state: ViewState, action: Action): ViewState {
         width: dimension(action.width),
         height: dimension(action.height),
       });
-    case 'refresh':
+    case 'dismiss':
+      return state.alerts?.[0] === action.id ? { ...state, alerts: state.alerts.slice(1) } : state;
+    case 'refresh': {
+      let alerts = state.alerts;
+      if (action.screen === 'approvals') {
+        const pending = new Set(action.items.map((item) => item.id));
+        const old = new Set(state.items.approvals?.map((item) => item.id));
+        alerts = [
+          ...(alerts ?? []).filter((id) => pending.has(id)),
+          ...[...pending].filter((id) => !old.has(id) && approvalId(id)),
+        ];
+      }
       return reconcile({
         ...state,
+        alerts,
         items: { ...state.items, [action.screen]: action.items },
         pendingCount: dimension(action.pendingCount ?? state.pendingCount),
       });
+    }
     case 'open':
       return open(state, action.screen);
     case 'draft':

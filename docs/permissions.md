@@ -26,6 +26,10 @@ New connections are disabled and use **Read-only** with **select only** enabled.
 | Developer | Reads, discovery, insert and update | Delete, create and alter | Drop and truncate |
 | Unrestricted | All supported operations | — | Unknown or unsupported operations |
 
+For example, duplicate **Developer** as **Team**. Select **read** and press Enter to change how the profile handles reads. Check the other operations before saving.
+
+![Team permission profile with reads allowed, deletes requiring approval and drops denied](./images/terminal/permissions.png)
+
 The most restrictive applicable control wins. Enabling writes also requires changing **select only** and using a database identity with suitable grants. Keep it on for read-only access. **require readonly role** adds a connection check for a read-only role. Review the privilege stage of **Test**. Role checks and SQL classification can miss indirect effects. Enforce least privilege in the database. Adapter, TLS and complexity controls still apply. The [editor](./claude-code/pane.md#read-only-editor) always enforces read-only access.
 
 ### Object restrictions
@@ -36,7 +40,15 @@ Any restriction limits access to filtered discovery and simple reads from verifi
 
 ## Review a request
 
-Press `a` in the main view, select the pending request and press `v`. Inside management use `a` and choose the request. Claude Code opens the review in a private local terminal. Keep a standalone `argos tui` available if the host cannot hand off while a tool is waiting.
+When Argos is open, **Approval required** appears over the current tab. The popup shows a short request ID and the deadline. SQL and parameters stay in the private review. If you’re typing in a field, finish or cancel the edit first.
+
+![Terminal approval popup with a request ID, expiry time and shortcuts for Review, Deny, Later and Queue](./images/terminal/approval.png)
+
+- Press `v` to review the request before approving it.
+- Press `n` to select **Deny request**. Confirm the denial in the private review.
+- Press `b` for **Later** or use Esc in the standalone terminal. The request stays pending without repeating the popup in this session. The deadline still applies.
+
+To return to a deferred request, press `a` in the main view, select the pending request and press `v`. Inside management use `a` and choose the request. Claude Code opens the review in a private local terminal. Keep a standalone `argos tui` available if the host cannot hand off while a tool is waiting.
 
 1. Choose **Inspect exact input**. Confirm inspection. Read the target, client, session, policy, transaction options, each SQL statement and every typed parameter in order. The review uses JSON escapes for unusual characters. Press `j` for the next page. If input needs masking, review requires **Allow temporary reveal** and fresh authentication. Incomplete review prevents approval.
 2. Press `y` on the final input page to finish reading. Confirm **Approve once** separately. To refuse, choose **Deny request** and confirm. Cancelling a review or closing one window can leave the request pending in another. Restart the review after a resize.
@@ -46,7 +58,16 @@ The first valid decision wins. The default deadline is 120 seconds (service envi
 
 ## Redaction and reveal
 
-**Redaction profiles** includes **None**, **Secrets** (default), **Personal data** and **Strict**. Duplicate one to customize it. Strict starts with an empty exact column allowlist. Add allowed names before using it. Other rules match labels case-insensitively in order, first match wins. Choose mask, partial mask, last characters, replacement, removal or a keyed pseudonym. Pseudonyms change when the service restarts. Try **Preview sample** with synthetic column names, then assign the profile. Imported legacy rules can still apply.
+In `argos setup`, press `p` to open **Redaction profiles**. The built-in profiles are **None**, **Secrets** (default), **Personal data** and **Strict**.
+
+1. Choose **Create profile from template** → **Secrets** and name the copy `Support`.
+2. Choose **Add rule** and enter `*phone*`. Select **Last characters** and enter `4` to keep the last four characters visible. To change the rule later, select it in the profile.
+3. Choose **Preview sample** and try `customer_phone` with synthetic data. Check the result before choosing **Save profile**.
+4. Open each connection that needs the rule and choose **Edit** → **Redaction profile** → **Support**. Save the connection.
+
+![Redaction actions for the *phone* column pattern with Last characters selected](./images/terminal/redaction.png)
+
+Rules match column labels case-insensitively. The first match wins. **Strict** checks its exact column allowlist first. It starts empty, so add allowed names before using it. Pseudonyms change when the service restarts. Imported legacy rules can still apply.
 
 Both agents and humans receive the same projected results by default. Label rules cannot reliably identify transformed values, aliases, derived data or information inferred from counts and filters. A preview only checks the profile. Restrict access to sensitive data in the database itself. Avoid secrets in SQL, parameters and identifiers. SQL may be omitted when sanitization is ambiguous.
 

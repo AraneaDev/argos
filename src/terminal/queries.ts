@@ -1,3 +1,4 @@
+import { heading, secondary, keyHint, highlight } from './theme.js';
 import { isDeepStrictEqual } from 'node:util';
 import type {
   Cursor,
@@ -544,7 +545,9 @@ export function queryWorkspace(client: LocalClient, host: Host) {
       const start = Math.max(0, at - body + 1);
       visible = lines
         .slice(start, start + body)
-        .map((text, index) => label((start + index === at ? '› ' : '  ') + text));
+        .map((text, index) =>
+          start + index === at ? highlight(label('› ' + text)) : label('  ' + text)
+        );
     } else {
       const wrapped = reviewLines(lines, w);
       limit = Math.max(0, wrapped.length - body);
@@ -552,7 +555,12 @@ export function queryWorkspace(client: LocalClient, host: Host) {
       visible = wrapped.slice(scroll, scroll + body);
       if (limit) footer = scroll + 1 + '/' + (limit + 1) + ' · ' + footer;
     }
-    return [label(header), label(notice || title), ...visible, label('? ' + footer)].join('\r\n');
+    return [
+      heading(label(header)),
+      secondary(label(notice || title)),
+      ...visible,
+      keyHint(label('? ' + footer)),
+    ].join('\r\n');
   }
   return {
     active: () => !!tab,

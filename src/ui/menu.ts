@@ -1,6 +1,21 @@
 import { approvalId, queryTab, cells, fit, printable, type ScreenRow } from './model.js';
 
+export const setupSections = [
+  'Connections',
+  'Groups',
+  'Security',
+  'Redaction',
+  'Files',
+  'Activity',
+] as const;
+export type SetupSection = (typeof setupSections)[number];
+
 export interface Choice {
+  section?: SetupSection;
+  description?: string;
+  database?: { name: string; status: string; saved?: boolean };
+
+  verb?: 'Preview' | 'Switch';
   label: string;
   key: string;
   field?: string;
@@ -9,6 +24,8 @@ export interface Choice {
   back?: boolean;
 }
 export interface Menu {
+  information?: string[];
+  step?: 'home' | 'connection' | 'import-options' | 'import-review' | 'import-vault';
   guarded?: boolean;
   title: string;
   hint?: string;
@@ -121,7 +138,12 @@ export function ordinaryDraft(input: unknown): OrdinaryDraft {
 export function launchTarget(target: string) {
   const [kind = '', id, revision, ...extra] = target.split(':');
   if (queryTab(target) || target === 'approvals') return { kind };
-  if (kind === 'approval' && id && approvalId(id) && target === 'approval:' + id)
+  if (
+    (kind === 'approval' || kind === 'approval-deny') &&
+    id &&
+    approvalId(id) &&
+    target === kind + ':' + id
+  )
     return { kind, id };
   if (
     !id &&

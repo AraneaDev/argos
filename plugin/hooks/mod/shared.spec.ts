@@ -71,10 +71,11 @@ it('polls and requests focus during a waiting call, then stops on external close
   startPolling(port.io)
   await port.advance()
   port.snapshot.pendingCount = 1
+  Object.assign(port.snapshot, { approvals: [{ id: '11111111-2222-4333-8444-555555555555', deadline: 1800000000000 }] })
   await port.advance(1000)
   const view = await port.io.state.managed.read()
   expect(view.pendingCount).toBe(1)
-  expect(focus).toHaveBeenCalledWith({ requestId: PANE, key: 'pending' })
+  expect(focus).toHaveBeenCalledWith({ requestId: PANE, key: 'key:v' })
   expect(toast).toHaveBeenCalledOnce()
   await port.io.ui.close({ id: PANE })
   await port.advance(1000)

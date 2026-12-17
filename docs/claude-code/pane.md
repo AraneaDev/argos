@@ -21,7 +21,17 @@ To remove the user-scope pane, run `claude plugin uninstall argos@argos --scope 
 
 ## Navigate
 
-Open `/argos` and focus the pane. On an empty installation you may see **Manage Argos** first. Choose **Manage all · including disabled** to continue in a local terminal. In a standalone terminal, `argos setup` opens management directly.
+Open `/argos` and focus the pane. **Approvals** is the last tab. Press `a` to open the pending queue.
+
+In `argos tui`, press `4` to see enabled connections. Press `m` to manage disabled connections too.
+
+![Standalone terminal showing enabled connections with the current selection and its revision](../images/terminal/connections.png)
+
+The standalone TUI uses the same Knossos colors as Nekyia. Terminals advertising `COLORTERM=truecolor` or `COLORTERM=24bit` show the full palette. Other terminals use ANSI colors. Your terminal controls the background. Run `NO_COLOR=1 argos tui` to turn off colors.
+
+With the pane open, a new request brings up **Approval required** on any tab. Use Ctrl+X Tab to focus the pane if needed. Press `v` to review, `n` to start a denial, or `b` to return to your work and leave the request pending. Both decisions require confirmation in a private local terminal. [Review a request](../permissions.md#review-a-request)
+
+On an empty installation you may see **Manage Argos** first. Choose **Manage all · including disabled** to continue in a local terminal. In a standalone terminal, `argos setup` opens management directly.
 
 | Action | Claude pane | Standalone main view |
 | --- | --- | --- |

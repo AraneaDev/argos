@@ -4,7 +4,14 @@ import { emitKeypressEvents, type Key } from 'node:readline';
 import { PassThrough } from 'node:stream';
 import type { LocalClient } from '../service/protocol.js';
 import { request, type Operations } from '../service/router.js';
-import { approvalItem, initialView, privateTab, type ViewState } from '../ui/model.js';
+import { renderAlert } from './alert.js';
+import {
+  approvalAlert,
+  approvalItem,
+  initialView,
+  privateTab,
+  type ViewState,
+} from '../ui/model.js';
 import { keyAction, reduce, screenCommand, unavailable } from '../ui/reduce.js';
 import { enterTerminal, leaveTerminal, render } from './render.js';
 
@@ -66,7 +73,9 @@ export async function runTerminal(
   );
   const quit = () => stop.abort();
   const management = terminalManagement(client, paint, stop.signal);
+  let visibleAlert: string | undefined;
   function paint() {
+    visibleAlert = undefined;
     if (stop.signal.aborted) return;
     if (disconnected) {
       output.write('\x1b[H\x1b[2JLocal service disconnected. Press Enter to exit.');
@@ -74,6 +83,12 @@ export async function runTerminal(
     }
     if ((location || opening) && !management.active()) {
       quit();
+      return;
+    }
+    const alert = management.canAlert() ? approvalAlert(view) : undefined;
+    if (alert) {
+      visibleAlert = alert.id;
+      output.write('\x1b[H\x1b[2J' + renderAlert(view, alert));
       return;
     }
     output.write(
@@ -113,6 +128,15 @@ export async function runTerminal(
       // Hold the raw terminal while the user finishes typing. Pasted returns cannot release it.
       if (name === 'return' || name === 'enter') quit();
       return;
+    }
+    if (visibleAlert) {
+      const id = visibleAlert;
+      if (pasting || !['a', 'b', 'escape', 'v', 'n', 'q', 'x'].includes(name)) return;
+      if (name === 'a') view = { ...view, alerts: [] };
+      else if (name !== 'x') view = reduce(view, { type: 'dismiss', id });
+      if (name === 'b' || name === 'escape') return paint();
+      if (name === 'v' || name === 'n') return management.reviewAlert(id, name === 'n');
+      if (name === 'x' && !management.active()) return;
     }
     if (management.active()) {
       management.press(name, text, pasting);

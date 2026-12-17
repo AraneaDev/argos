@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from 'node:util';
 jest.unmock('sqlite3');
 import { createProviders } from '../../../src/credentials/providers.js';
 import { mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
@@ -79,9 +80,9 @@ test('socket-bound offline editing, duplication, grouping, explicit diagnosis an
   await apply('Create group');
   await pick('New connection');
   await pick('sqlite');
-  await pick('name', 'Demo');
-  await pick('file', ':memory:');
-  await pick('group');
+  await pick('Name', 'Demo');
+  await pick('File', ':memory:');
+  await pick('Group');
   await pick('Project');
   await apply('Save', {}, (s) => expect(s).not.toMatch(recordingLoss));
   const [row] = service.connections.list();
@@ -92,10 +93,16 @@ test('socket-bound offline editing, duplication, grouping, explicit diagnosis an
   });
   expect(service.last(row.id)).not.toHaveProperty('observedAt');
   await pick('Demo');
+  for (const section of ['Redaction rules', 'Permissions', 'Connection settings']) {
+    const info = await pick(section);
+    expect(info.information?.length).toBeGreaterThan(0);
+    expect(info.items.map((i) => i.label)).toEqual(['Back']);
+    await pick('Back');
+  }
   const key = find('Edit');
   await pick('Edit');
   await expect(read('choose', { key })).rejects.toThrow();
-  await pick('name', 'Alpha');
+  await pick('Name', 'Alpha');
   await apply('Save', {}, warnsAboutLoss);
   await pick('Alpha');
   await apply('Test', {}, (s) => expect(s).not.toMatch(recordingLoss));
@@ -121,6 +128,62 @@ test('socket-bound offline editing, duplication, grouping, explicit diagnosis an
   service.connections.createGroup('Changed', service.connections.revision());
   await expect(apply('Disable')).rejects.toThrow();
   expect(service.connections.discover()).toHaveLength(2);
+});
+
+test('INI import previews first, keeps settings through vault setup and recovers after a failed commit', async () => {
+  const { setup, home, pick, apply, service, client, read } = await fixture();
+  await setup();
+  const source = join(home, 'client.ini');
+  const ini =
+    '[database.Legacy]\ntype=mysql\nhost=localhost\nusername=test\npassword=' +
+    secret +
+    '\ndatabase=db\n';
+  writeFileSync(source, ini, { mode: 0o600 });
+  const start = () => read('menu', { target: 'import', legacyPath: source });
+  for (const page of [
+    await start(),
+    await pick('Working directory', home),
+    await pick('Secret provider'),
+    await pick('Secret provider'),
+  ]) {
+    expect(page).toMatchObject({ step: 'import-options' });
+    expect(page.items[0].label).toMatch(/^Preview/);
+  }
+  const locked = await pick('Preview');
+  expect(locked).toMatchObject({ step: 'import-vault' });
+  expect(locked.items[0].label).toBe('Retry preview');
+  expect(locked.items.some((i) => i.confirm)).toBe(false);
+  expect(JSON.stringify(locked)).not.toContain(secret);
+  await interactive(client, 'vault-create', null, async () => ({ vaultPassword: secret }));
+  expect((await pick('Retry preview')).items[0].confirm).toBe(true);
+  writeFileSync(source, ini + '; changed\n');
+  expect((await apply('Import')).items[0].label).toMatch(/^Preview/);
+  expect(service.connections.list()).toEqual([]);
+  await pick('Preview');
+  await apply('Import');
+  expect(service.connections.list()).toMatchObject([{ name: 'Legacy', enabled: false }]);
+  await start();
+  expect((await pick('Preview')).title).toMatch(/already imported/i);
+  expect((await pick('Back to connections')).title).toBe('Manage connections');
+});
+
+test('blocked INI preview provides a way to correct settings without a dead confirm action', async () => {
+  const { setup, home, pick, service } = await fixture();
+  await setup();
+  const source = join(home, 'client.ini');
+  writeFileSync(source, '[database.Legacy]\ntype=sqlite\nfile=file.db\nunknown_option=true\n', {
+    mode: 0o600,
+  });
+  await pick('Import INI', join(home, 'missing.ini'));
+  expect((await pick('Preview')).hint).toMatch(/Cannot read/);
+  await pick('INI file', source);
+  const blocked = await pick('Preview');
+  expect(blocked.items.some((i) => i.confirm)).toBe(false);
+  expect(JSON.stringify(blocked)).toContain('unknown_option');
+  expect((await pick('Back to settings')).items[0].label).toMatch(/^Preview/);
+  writeFileSync(source, '[database.Legacy]\ntype=sqlite\nfile=file.db\n');
+  expect((await pick('Preview')).items[0].confirm).toBe(true);
+  expect(service.connections.list()).toEqual([]);
 });
 
 test('protected URI, guided consent, disabled restore and secret-free export', async () => {
@@ -187,7 +250,7 @@ test('vault provider, SSH profiles, and replacement after reviewing disabled dep
   await open();
   for (const name of ['One', 'Two']) {
     await pick('Paste URI', 'mysql://user@localhost/db');
-    await pick('name', name);
+    await pick('Name', name);
     await pick('Database credential');
     await pick('Old');
     await pick('SSH profile');
@@ -226,7 +289,7 @@ test('small terminal masks setup and fresh login, cancels and clears on lock', a
   const running = runTerminal(client, { input, output });
   const wait = async (text: string) => {
     for (let i = 0; i < 300; i++) {
-      if (all.split('\x1b[2J').pop()?.includes(text)) return;
+      if (stripVTControlCharacters(all.split('\x1b[2J').pop()!).includes(text)) return;
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
     throw Error('Missing ' + text + ' in ' + all.split('\x1b[2J').pop());
@@ -261,7 +324,8 @@ test('small terminal masks setup and fresh login, cancels and clears on lock', a
     await wait('Management password');
     input.write(secret + '\r');
     await wait('New connection');
-    input.write('j\r');
+    // Security is a dedicated setup section.
+    input.write('3\r');
     await wait('Change mode');
     input.write('\r');
     await wait('Change security');
@@ -323,7 +387,7 @@ test('growing the review window cannot skip earlier pages and a remote lock clea
   const running = runTerminal(client, { input, output });
   const wait = async (text: string) => {
     for (let i = 0; i < 200; i++) {
-      if (frame.includes(text)) return;
+      if (stripVTControlCharacters(frame).includes(text)) return;
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
     throw Error('Missing ' + text + ' in ' + frame);
@@ -334,15 +398,16 @@ test('growing the review window cannot skip earlier pages and a remote lock clea
     input.write('\r');
     await wait('Choose adapter');
     input.write('\r');
-    await wait('Save offline');
-    input.write('j\r');
+    // Basic connection fields come first, even on a six-line terminal.
+    await wait('Edit · sqlite');
+    input.write('\r');
     await wait('Enter OK');
     input.write('Demo\r');
-    await wait('Save offline');
-    input.write('jjjjjj\r');
+    await wait('› File');
+    input.write('\r');
     await wait('Enter OK');
     input.write(':memory:\r');
-    await wait('Edit · sqlite');
+    await wait('› Save offline');
     input.write('s');
     await wait('Review 1/');
     input.write('j');
@@ -447,4 +512,61 @@ test('only an explicit provider check reports local prerequisites and preserves 
   expect(refreshed.items.map((i) => i.label)).toContainEqual(
     expect.stringMatching(/^ssh-agent.*variable unset/i)
   );
+});
+
+test('keyboard import resumes at preview and can unlock a vault without losing the source', async () => {
+  const { client, setup, home, service } = await fixture();
+  await setup();
+  const path = join(home, 'legacy.ini');
+  writeFileSync(
+    path,
+    '[database.Legacy]\ntype=mysql\nhost=localhost\nusername=test\npassword=' +
+      secret +
+      '\ndatabase=db\n',
+    { mode: 0o600 }
+  );
+  const input = Object.assign(new PassThrough(), {
+    isTTY: true,
+    isRaw: false,
+    setRawMode: jest.fn(),
+  });
+  const output = Object.assign(new PassThrough(), { isTTY: true, columns: 67, rows: 13 });
+  let frame = '',
+    all = '';
+  output.on('data', (data) => {
+    frame = data.toString();
+    all += frame;
+  });
+  const running = runTerminal(client, { input, output }, { target: 'import', legacyPath: path });
+  async function send(keys: string, want: string) {
+    if (keys) input.write(keys);
+    for (let i = 0; i < 250; i++) {
+      if (stripVTControlCharacters(frame).includes(want)) return;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    throw Error('Expected ' + want + ' in ' + frame);
+  }
+  try {
+    await send('', '› Preview');
+    await send('jj\r', 'Enter OK');
+    await send('\r', '› Preview');
+    await send('\r', '› Create vault');
+    await send('\r', 'y Confirm');
+    await send('y', 'Vault password');
+    await send(secret + '\r', 'Repeat password');
+    await send(secret + '\r', 'Review INI');
+    expect(service.connections.list()).toHaveLength(0);
+    await send('b', '› Preview');
+    await send('b', 'Manage connections');
+    await send('5', '› Import INI');
+    await send('i', 'Enter OK');
+    await send('\x1b', '› Import INI');
+    await send('4', '› Redaction profiles');
+    await send('p', '› Create profile from template');
+    await send('\r', 'Choose a starting profile');
+    expect(all).not.toContain(secret);
+  } finally {
+    input.write('\x03');
+    await running;
+  }
 });

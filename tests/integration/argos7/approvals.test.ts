@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from 'node:util';
 jest.unmock('sqlite3');
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -256,7 +257,7 @@ function terminal(client: LocalClient, target?: string) {
   let all = '';
   output.on('data', (data) => (all += data.toString()));
   const running = runTerminal(client, { input, output }, target ? { target } : undefined);
-  const last = () => all.split('\x1b[2J').pop()!;
+  const last = () => stripVTControlCharacters(all.split('\x1b[2J').pop()!);
   const wait = async (text: string) => {
     for (let i = 0; i < 300; i++) {
       if (last().includes(text)) return;
@@ -282,10 +283,12 @@ test('standalone notification, protected paging, pasted keys, resize, approval a
   try {
     await ui.wait('Demo');
     const wait = post();
-    await ui.wait('Approvals (1)');
-    ui.send('a');
-    await ui.wait('v Review');
+    await ui.wait('Approval required');
+    expect(ui.last()).toContain('v Review');
+    expect(ui.last()).toContain('n Deny');
     expect(ui.last()).not.toContain(canary);
+    ui.send('y\r\x1b[200~vnay\x1b[201~');
+    expect(ui.last()).toContain('Approval required');
     ui.send('v');
     await ui.wait('Inspect exact input');
     ui.output.rows = 7;
@@ -325,6 +328,8 @@ test('local handoff can deny without disclosure, and a pending review does not d
   const ui = terminal(a, 'sqlite'),
     pane = terminal(b, 'approval:' + id);
   try {
+    await ui.wait('Approval required');
+    ui.send('b');
     await ui.wait('Save offline');
     await ui.wait('Approvals (1)');
     ui.send('a');
@@ -646,3 +651,52 @@ test('concurrent requests in one session retain their own review ID through deci
   expect(decisions(second.id)).toEqual(['approval denied', 'execution refused']);
   expect(JSON.stringify(events)).not.toMatch(/first_table|second_table/);
 });
+
+test('a popup waits for input to finish, denial needs confirmation, and the draft survives', async () => {
+  const { a, post, pending } = await fixture();
+  const ui = terminal(a, 'sqlite');
+  try {
+    await ui.wait('Save offline');
+    ui.send('\r');
+    await ui.wait('Enter OK');
+    const decision = post();
+    await delay(1200);
+    expect(ui.last()).toContain('Enter OK');
+    expect(ui.last()).not.toContain('Approval required');
+    ui.send('New name\r');
+    await ui.wait('Approval required');
+    expect(ui.last()).not.toContain(canary);
+    ui.send('n');
+    await ui.wait('› Deny request');
+    expect(await pending()).toHaveLength(1);
+    ui.send('\r');
+    await ui.wait('y Confirm');
+    expect(await pending()).toHaveLength(1);
+    ui.send('y');
+    await expect(decision).resolves.toBe(false);
+    await ui.wait('Denied');
+    ui.send('q');
+    await ui.wait('New name');
+  } finally {
+    await ui.stop();
+  }
+}, 12000);
+
+test('a popup disappears after another client decides without switching tabs', async () => {
+  const { a, b, post, pending } = await fixture();
+  const ui = terminal(a);
+  try {
+    await ui.wait('Demo');
+    ui.send('1');
+    await ui.wait('Query history');
+    const decision = post();
+    await ui.wait('Approval required');
+    const [{ id }] = await pending();
+    await interactive(b, 'approval-deny', { id }, async () => ({}));
+    await expect(decision).resolves.toBe(false);
+    await ui.wait('Query history');
+    expect(ui.last()).not.toContain('Approval required');
+  } finally {
+    await ui.stop();
+  }
+}, 12000);

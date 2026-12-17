@@ -2,19 +2,27 @@
 
 Open `argos setup` or press `m` in the terminal. In the [Claude Code pane](./claude-code/pane.md), press `m` and choose **Manage all · including disabled**. Sign in if prompted. Changes apply to the selected managed home.
 
+Use `1` through `6` to switch sections in setup. In **Connections**, use the arrow keys to select **New connection** or a saved database, then press Enter.
+
+![Argos setup showing the six sections and three example SQLite connections](./images/terminal/setup.png)
+
 ## Connect a test database
 
-1. Choose **New connection** → **sqlite**. Enter a unique **name**, such as `scratch`, and an absolute **file** path to an existing test database. Use Enter to edit and accept a field, Ctrl+U to clear it and Esc to cancel.
-2. Keep **enabled** false, **select only** true, **Permission profile** set to **Read-only**, **Redaction profile** set to **Secrets** and **Allow temporary reveal** false. Check **Recording** before running queries. [Metadata only](./permissions.md#recording-and-retention) is the default.
+1. Choose **New connection** → **sqlite**. Enter a unique **Name**, such as `scratch`, and an absolute **File** path to an existing test database. Use Enter to edit and accept a field, Ctrl+U to clear it and Esc to cancel.
+2. Keep **Enabled** set to **No**, **SELECT only** set to **Yes**, **Permission profile** set to **Read-only**, **Redaction profile** set to **Secrets** and **Allow temporary reveal** set to **No**. Check **Recording** before running queries. [Metadata only](./permissions.md#recording-and-retention) is the default.
 3. Choose **Save offline** or press `s`. Page through the review with `j` and confirm with `y`. This validates the settings without reaching the database.
 4. Open **scratch** and choose **Test**. Confirm the request. Management can test a disabled connection. Inspect the observed time and applicable checks for DNS, SSH, network, TLS, authentication, database access and privileges. A saved status describes the last test. Argos never polls the database for connectivity.
 5. Choose **Enable** and review the policy and shared access. Every client using this managed home can now request permitted operations. Check `argos connections` and `argos schema scratch`. To stop access choose **Disable**. Disabled entries disappear from MCP discovery and cannot be called by ID.
+
+The form below shows the draft before saving. Replace the example path with the absolute path to your own [test database](./guides/quick-start.md).
+
+![SQLite form with the File field selected, access disabled and the Read-only profile selected](./images/terminal/connection.png)
 
 An unreachable enabled connection stays listed when discovery is allowed. Use **Edit** to correct it, or **Duplicate** to start a separate disabled draft. Review the endpoint and select credentials again. **Paste URI** accepts a connection string in the private terminal and discards any password. Never put a URI with secrets in a command, public pane field or chat.
 
 ## Server databases
 
-First open **Credentials and SSH** → **New database credential**. Choose a provider and a descriptive name. Enter a stored secret only after reviewing the prompt. For `vault`, first use **Security and vault** → **Create vault** or **Unlock vault**. The `native` provider requires an available operating-system credential store. With `environment`, enter the variable name and make the value available to the process starting the service.
+In the **Security** section, open **Credentials and SSH** → **New database credential**. Choose a provider and a descriptive name. Enter a stored secret only after reviewing the prompt. For `vault`, first use **Security and vault** → **Create vault** or **Unlock vault**. The `native` provider requires an available operating-system credential store. With `environment`, enter the variable name and make the value available to the process starting the service.
 
 Choose **Check providers** in either credential picker to check local prerequisites in the running service. It checks read access to a dedicated native test entry, the vault lock, the presence of the Azure CLI on the service path and whether the SSH agent socket variable is set. Environment references are resolved on use. The check does not sign in, contact an agent or test the database. You can still edit offline and create references before the external identity is available.
 

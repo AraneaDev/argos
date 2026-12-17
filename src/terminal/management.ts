@@ -1,3 +1,4 @@
+import { terminalLayout } from './layout.js';
 import { queryWorkspace } from './queries.js';
 import { approvalViewer } from './approvals.js';
 import type { PendingApproval } from '../ui/approvals.js';
@@ -10,8 +11,11 @@ import {
   type StorageStatus,
   type Mode,
 } from '../ui/security.js';
-import { menuRows, reviewLines, type Choice, type Menu, type OrdinaryDraft } from '../ui/menu.js';
-import { fit, printable, queryTab } from '../ui/model.js';
+import { renderMenu, renderInformation } from './menu.js';
+import { renderPrompt, renderReview } from './dialog.js';
+import { moveSetup, renderSetup } from './setup.js';
+import type { Choice, Menu, OrdinaryDraft, SetupSection } from '../ui/menu.js';
+import { fit, queryTab } from '../ui/model.js';
 
 type Status = Operations['management.status']['result'];
 type Prompt = {
@@ -49,6 +53,8 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
     busy = false,
     at = 0,
     notice = '';
+  let infoLine = 0;
+  let lastSection: SetupSection = 'Connections';
   let status: Status | undefined,
     menu = empty;
   let prompt: Prompt | undefined, review: Review | undefined;
@@ -72,6 +78,7 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
   let opening: (() => void) | undefined;
   function show(next: Menu, index = 0) {
     menu = next;
+    infoLine = 0;
     at = Math.min(Math.max(0, next.items.length - 1), index);
     notice = '';
   }
@@ -97,6 +104,7 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
     notice = wasEntering ? reason + ' · press Enter' : reason;
   }
   function clear() {
+    lastSection = 'Connections';
     queries.clear();
     queue = undefined;
     suspended = undefined;
@@ -210,9 +218,11 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
   function settings() {
     show({
       title: status?.configured ? 'Change security' : 'Choose management security',
-      hint: 'Confirm mode · password if required',
+      hint: 'Choose how to protect management access.',
       items: [
-        ...modes.map((mode) => entry(title(mode), mode)),
+        entry('Standard · No password', 'standard'),
+        entry('Protected · Sign in once', 'protected'),
+        entry('Strict · Verify each change', 'strict'),
         entry('Idle minutes · ' + idleMs / 60000, 'idle'),
         back,
       ],
@@ -258,12 +268,43 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
     idleMs = value.idleMs;
   }
   function received(page: Menu, previous?: Choice) {
-    if (page.title === 'Manage connections')
-      page.items.splice(1, 0, entry('Security and vault', 'security'));
+    if (page.step === 'import-vault' && !status?.vaultUnlocked) {
+      page.items.unshift(
+        status?.vaultConfigured
+          ? entry('Unlock vault and preview', 'vault-unlock')
+          : entry('Create vault and preview', 'vault-create')
+      );
+    }
+    if (page.step === 'home' || page.title === 'Manage connections') {
+      const grouped = page.items.some((item) => item.section);
+      page.items.splice(1, 0, {
+        ...entry('Security and vault', 'security'),
+        section: grouped ? 'Security' : undefined,
+        description: 'Set sign-in requirements, lock sessions and manage the password vault.',
+      });
+      if (grouped) {
+        const saved = page.items.findIndex((i) => i.database?.saved);
+        if (saved >= 0) {
+          lastSection = 'Connections';
+          return show(page, saved);
+        }
+        if (menu.step === 'import-review') lastSection = 'Connections';
+        const index = page.items.findIndex((i) => i.section === lastSection);
+        return show(page, Math.max(0, index));
+      }
+    }
     const index =
-      previous && menu.title === page.title
+      previous && page.step !== 'import-options' && menu.title === page.title
         ? page.items.findIndex((i) => i.label.split(' · ')[0] === previous.label.split(' · ')[0])
         : 0;
+    // Submitting a basic field should put Enter on the next field, not reopen the same one.
+    if (
+      page.step === 'connection' &&
+      previous?.field !== undefined &&
+      index >= 0 &&
+      index < page.items.findIndex((i) => i.confirm)
+    )
+      return show(page, index + 1);
     show(page, Math.max(index, 0));
   }
   function list() {
@@ -288,17 +329,20 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
       )
     );
   }
-  function decision(id: string) {
+  function decision(id: string, deny = false) {
     queue = { id };
-    show({
-      title: 'Pending ' + id.slice(0, 8),
-      hint: id,
-      items: [
-        entry('Inspect exact input', 'inspect:' + id),
-        entry('Deny request', 'deny:' + id),
-        { ...entry('Back', 'approval-list'), back: true },
-      ],
-    });
+    show(
+      {
+        title: 'Pending ' + id.slice(0, 8),
+        hint: id,
+        items: [
+          entry('Inspect exact input', 'inspect:' + id),
+          entry('Deny request', 'deny:' + id),
+          { ...entry('Back', 'approval-list'), back: true },
+        ],
+      },
+      deny ? 1 : 0
+    );
   }
   function leaveQueue() {
     queue = undefined;
@@ -311,6 +355,8 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
     if (!status?.authenticated) return locked();
     if (queryTab(location.target)) return queries.open(location.target, stop);
     if (location.target === 'approvals') return list();
+    if (location.target.startsWith('approval-deny:'))
+      return decision(location.target.slice('approval-deny:'.length), true);
     if (location.target.startsWith('approval:')) return decision(location.target.slice(9));
     if (location.target === 'security') return security();
     const page = await request(
@@ -392,7 +438,10 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
         return;
       }
       idleMs = Number(value) * 60000;
-      return settings();
+      settings();
+      at = Math.max(0, modes.indexOf(status!.mode));
+      notice = 'Select a mode to apply the idle time.';
+      return;
     }
     if (key === 'lock' || key === 'logout') {
       show(empty);
@@ -412,6 +461,10 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
       stop.throwIfAborted();
       if (key.startsWith('vault-')) {
         await refresh(stop);
+        if (menu.step === 'import-vault' && status?.vaultUnlocked) {
+          const retry = menu.items.find((i) => !i.key.startsWith('vault-') && !i.back);
+          if (retry) return choose(retry, stop);
+        }
         return security();
       }
       return start(stop);
@@ -439,6 +492,7 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
       stop
     );
     stop.throwIfAborted();
+    if ((next as Menu).step === 'import-vault') await refresh(stop);
     received(next as Menu, item);
   }
   function run(task: (stop: AbortSignal) => Promise<void>) {
@@ -568,8 +622,38 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
     } else if (!queue && queries.active()) {
       notice = '';
       queries.press(key);
-    } else if (key === 'r' && status?.authenticated) {
-      location = { target: 'home' };
+    } else if (menu.information && !queue) {
+      if (['enter', 'escape'].includes(key)) run((stop) => choose(menu.items[0], stop));
+      else if (['down', 'j', 'tab'].includes(key)) infoLine++;
+      else if (['up', 'k', 'shift+tab'].includes(key)) infoLine--;
+      else if (key === 'home') infoLine = 0;
+      else if (key === 'end') infoLine = Infinity;
+      else if (key === 'pagedown') infoLine += 8;
+      else if (key === 'pageup') infoLine -= 8;
+    } else if (menu.step === 'home' && menu.items[at]?.section && !queue && status?.authenticated) {
+      const moved = moveSetup(menu, at, key);
+      if (moved !== undefined) {
+        at = moved;
+        lastSection = menu.items[at].section!;
+        menu.hint = '';
+        notice = '';
+      } else if (key === 'r') {
+        location = { target: 'home' };
+        run(start);
+      } else if (key === 'escape') clear();
+      else if (key === 'p' || key === 'i' || key === 'enter') {
+        const item =
+          key === 'enter'
+            ? menu.items[at]
+            : menu.items.find((row) => row.section === (key === 'p' ? 'Redaction' : 'Files'));
+        if (item) {
+          at = menu.items.indexOf(item);
+          lastSection = item.section!;
+          run((stop) => choose(item, stop));
+        }
+      }
+    } else if ((key === 'r' || key === 'p') && menu.step === 'home' && status?.authenticated) {
+      location = { target: key === 'p' ? 'redaction' : 'home' };
       run(start);
     } else if (key === 'escape') {
       const item = menu.items.find((i) => i.back);
@@ -588,58 +672,36 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
     paint();
   }
   function render(width: number, height: number) {
-    const protectedInput = viewer.render(width, height);
-    if (protectedInput) return protectedInput;
-    const lines: string[] = [];
+    const { inset, width: available } = terminalLayout(width);
+    const align = (frame: string) => inset + frame.replaceAll('\r\n', '\r\n' + inset);
+    const protectedInput = viewer.render(available, height);
+    if (protectedInput) return align(protectedInput);
     if (width < 16 || height < 5) {
       if (review) review.last = Infinity;
-      lines.push(fit('Enlarge terminal', width));
-    } else if (prompt) {
-      const { masked, value } = prompt;
-      lines.push(
-        fit(printable(prompt.label), width),
-        ...(masked
-          ? [value ? '••••' : '[hidden]']
-          : [
-              ...reviewLines([value + '▏'], width - 1).slice(-Math.max(1, height - 4)),
-              ...(prompt.suffix ? [fit(printable(prompt.suffix), width - 1)] : []),
-            ]),
-        fit('Enter OK · Esc Cancel · Ctrl+U Clear', width)
-      );
-    } else if (review) {
-      const body = reviewLines(review.lines, width - 1);
-      const size = height - 2;
-      review.last = Math.max(0, Math.ceil(body.length / size) - 1);
-      const first = review.page * size;
-      lines.push(
-        'Review ' + (review.page + 1) + '/' + (review.last + 1),
-        ...body.slice(first, first + size),
-        fit(
-          review.page === review.last ? 'y Confirm · n Cancel' : 'j Next · k Prev · n Cancel',
-          width
-        )
-      );
-    } else if (busy) lines.push('Working…');
-    else if (!queue && queries.active())
-      return queries.render(width, height, approvals.length, notice);
-    else
-      return menuRows(
-        { ...menu, hint: notice || menu.hint },
-        at,
-        width,
-        height,
-        queue
-          ? '↑↓ Enter Esc · q Close'
-          : (approvals.length ? 'a Approvals (' + approvals.length + ') · ' : '') +
-              '↑↓ Enter Esc · x Lock · r Refresh · q Close'
-      )
-        .map((row) =>
-          row.segments
-            .map((segment) => (segment.bg ? '\x1b[7m' + segment.text + '\x1b[0m' : segment.text))
-            .join('')
-        )
-        .join('\r\n');
-    return lines.join('\r\n');
+      return fit('Enlarge terminal', width);
+    }
+    if (prompt) return renderPrompt(prompt, width, height);
+    if (review) return renderReview(review, width, height);
+    if (busy) return inset + 'Working…';
+    if (!queue && queries.active())
+      return align(queries.render(available, height, approvals.length, notice));
+    if (menu.information) {
+      const panel = renderInformation(menu.title, menu.information, infoLine, width, height);
+      infoLine = panel.start;
+      return panel.text;
+    }
+    if (menu.step === 'home' && menu.items[at]?.section && status?.authenticated)
+      return renderSetup(menu, at, width, height, notice, approvals.length, title(status.mode));
+    return renderMenu(
+      menu,
+      at,
+      width,
+      height,
+      notice,
+      !!status?.authenticated,
+      approvals.length,
+      !!queue
+    );
   }
   return {
     open,
@@ -651,6 +713,23 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
       const waitForAcknowledgement = !!prompt || revoked;
       clear();
       return waitForAcknowledgement;
+    },
+    canAlert: () =>
+      !active ||
+      (!!status?.authenticated &&
+        !busy &&
+        !revoked &&
+        !opening &&
+        !prompt &&
+        !review &&
+        !queue &&
+        !viewer.id()),
+    reviewAlert(id: string, deny: boolean) {
+      if (!active) return open({ target: (deny ? 'approval-deny:' : 'approval:') + id });
+      queries.suspend();
+      suspended = { menu, at };
+      decision(id, deny);
+      paint();
     },
     pending(next: PendingApproval[]) {
       const changed =

@@ -109,3 +109,25 @@ test('narrow pane buttons reach every screen, anchored commands use the selected
   expect(screenCommand(selected, 'p')).toEqual({ type: 'pin', screen: 'queries', id: '1' });
   expect(screenCommand(key(selected, 'a'), 'p')).toBeNull();
 });
+
+test('Approvals stays last and deferred requests do not steal focus on later polls', () => {
+  const view = initialView(80, 14);
+  expect(key(key(view, '1'), 'left').screen).toBe('approvals');
+  const first = '11111111-2222-4333-8444-555555555555';
+  const second = '22222222-2222-4333-8444-555555555555';
+  const poll = (v: ViewState, ...ids: string[]) =>
+    reduce(v, {
+      type: 'refresh',
+      screen: 'approvals',
+      items: ids.map((id) => ({ id, name: 'Pending' })),
+      pendingCount: ids.length,
+    });
+  const alert = poll(view, first);
+  expect(alert.alerts).toEqual([first]);
+  const later = reduce(alert, { type: 'dismiss', id: first });
+  expect(poll(later, first).alerts).toEqual([]);
+  expect(poll(later, first, second).alerts).toEqual([second]);
+  expect(poll(alert, second).alerts).toEqual([second]);
+  expect(poll(alert).alerts).toEqual([]);
+  expect(key(later, 'a').selectedId).toBe(first);
+});

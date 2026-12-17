@@ -83,10 +83,28 @@ export function managementController(
     const items = page.items.map((control) => {
       const key = randomUUID();
       current.set(key, control);
-      const { label, field, masked, back } = control;
-      return { key, label, field, masked, back, confirm: !!control.prepare };
+      const { label, field, masked, back, verb, section, description, database } = control;
+      return {
+        key,
+        label,
+        field,
+        masked,
+        back,
+        verb,
+        section,
+        description,
+        database,
+        confirm: !!control.prepare,
+      };
     });
-    return { title: page.title, hint: page.hint, items, guarded: pageGuard ? true : undefined };
+    return {
+      step: page.step,
+      information: page.information,
+      title: page.title,
+      hint: page.hint,
+      items,
+      guarded: pageGuard ? true : undefined,
+    };
   }
   function lookup(input: unknown, write: boolean) {
     record(input, ...(write ? ['key'] : ['key', 'value']));
@@ -108,41 +126,96 @@ export function managementController(
       ? (status.ok ? 'Passed' : 'Failed') + ' · ' + status.observedAt
       : 'Untested';
   }
-  function home(hint = 'Save offline · Test only on request'): Page {
+  function home(hint = '', savedId?: string): Page {
     files.cancel();
     credentials.cancel();
     const { list } = form.view();
     return {
       title: 'Manage connections',
+      step: 'home',
       hint,
       items: [
-        link('New connection', types),
-        ...list.items.connections!.map(({ id, name, summary }) =>
-          link(name + ' · ' + summary + ' · ' + observation(id), () => details(id))
-        ),
-        field('New group', '', (name) => {
-          checkText(name);
-          return {
-            title: 'New group',
-            items: [
-              apply('Create group', 'connection', [name], () => {
-                connections.createGroup(name, revision);
-                return home('Group created');
-              }),
-              back(home),
-            ],
-          };
-        }),
-        link('Groups', groups),
-        link('Credentials and SSH', credentials.index),
-        link('Permission profiles', policies.index),
-        link('Redaction profiles', redactions.index),
-        uri(),
-        ...files.actions(),
-        link('Recording · ' + recordings.label(null), recordings.index),
-        link('Activity', () => activity.page()),
-        link('Security audit', () => audit()),
-        link('Schema explorer', () => schema.index()),
+        {
+          section: 'Connections',
+          ...link('New connection', types),
+          description:
+            'Choose a database type and save offline. You can test it before enabling access.',
+        },
+        {
+          section: 'Connections',
+          ...uri(),
+          description: 'Start from a connection string. Select credentials separately.',
+        },
+        ...list.items.connections!.map(({ id, name, summary }): Control => ({
+          section: 'Connections',
+          ...link(name + ' · ' + summary + ' · ' + observation(id), () => details(id)),
+          database: { name, status: summary ?? '', saved: id === savedId },
+          description: observation(id),
+        })),
+        {
+          section: 'Groups',
+          ...field('New group', '', (name) => {
+            checkText(name);
+            return {
+              title: 'New group',
+              items: [
+                apply('Create group', 'connection', [name], () => {
+                  connections.createGroup(name, revision);
+                  return home('Group created');
+                }),
+                back(home),
+              ],
+            };
+          }),
+          description: 'Create a group to organize related databases.',
+        },
+        {
+          section: 'Groups',
+          ...link('Groups', groups),
+          description: 'Review the members before testing, enabling or disabling a whole group.',
+        },
+        {
+          section: 'Security',
+          ...link('Credentials and SSH', credentials.index),
+          description: 'Manage database logins, SSH keys and tunnel settings.',
+        },
+        {
+          section: 'Security',
+          ...link('Permission profiles', policies.index),
+          description: 'Choose which operations are allowed, denied or require approval.',
+        },
+        {
+          section: 'Redaction',
+          ...link('Redaction profiles', redactions.index),
+          description: 'Inspect rules, edit a saved profile or preview masking on sample data.',
+        },
+        {
+          section: 'Redaction',
+          ...link('Create profile from template', redactions.templates),
+          description:
+            'Start with a built-in profile. Assign the saved copy in the connection editor.',
+        },
+        ...files.actions().map((action): Control => ({ ...action, section: 'Files' })),
+        {
+          section: 'Activity',
+          ...link('Recording · ' + recordings.label(null), recordings.index),
+          description: 'Choose what to store in query history.',
+        },
+        {
+          section: 'Activity',
+          ...link('Activity', () => activity.page()),
+          description: 'Inspect recent activity for your connections.',
+        },
+        {
+          section: 'Activity',
+          ...link('Security audit', () => audit()),
+          description: 'Review access, approvals and security changes.',
+        },
+        {
+          section: 'Connections',
+          ...link('Schema explorer', () => schema.index()),
+          description: 'Browse tables and columns on a permitted connection.',
+        },
       ],
     };
   }
@@ -201,32 +274,42 @@ export function managementController(
       );
     }
     if (focus) items.splice(0, 2);
+    const inspect = (label: string, lines: () => string[]) =>
+      link(label, () => ({
+        title: label + ' · ' + row.name,
+        information: lines(),
+        items: [back(() => details(id, focus))],
+      }));
+    const checks = status.checks ?? [];
     return {
       title: row.name + ' · ' + (row.enabled ? 'Enabled' : 'Disabled'),
-      hint: observation(id),
+      hint: row.config.type + ' · ' + observation(id),
       items: [
         ...items,
-        back(home),
-        ...(status.checks ?? []).map((c) => link(c.stage + ' · ' + c.status, () => details(id))),
+        ...(checks.length
+          ? [inspect('Test results', () => checks.map((c) => c.stage + ' · ' + c.status))]
+          : []),
         link('Recording · ' + recordings.label(id), () => recordings.choices(id)),
-        ...redactions
-          .review(row.redactionId, row.allowReveal)
-          .map((line) => link(line, () => details(id))),
-        ...policies.review(row.policyId).map((line) => link(line, () => details(id))),
-        ...describe({
-          policy: row.policyId,
-          config: row.config,
-          limits: row.extension,
-          security: row.security,
-        }).map((line) => link(line, () => details(id))),
+        inspect('Redaction rules', () => redactions.review(row.redactionId, row.allowReveal)),
+        inspect('Permissions', () => policies.review(row.policyId)),
+        inspect('Connection settings', () =>
+          describe({
+            policy: row.policyId,
+            config: row.config,
+            limits: row.extension,
+            security: row.security,
+          })
+        ),
+        back(home),
       ],
     };
   }
-  async function edit(intent?: ConnectionIntent) {
+  type Section = 'TLS' | 'Azure login' | 'SSH tunnel' | 'Query limits' | 'Legacy redaction';
+  async function edit(intent?: ConnectionIntent, section?: Section) {
     if (intent) await form.dispatch(intent);
-    return editor();
+    return editor(section);
   }
-  function editor(): Page {
+  function editor(section?: Section): Page {
     const { editor: draft, notice, list } = form.view();
     if (!draft) throw Error('No draft');
     const slots = (['database', 'ssh'] as const).filter(
@@ -234,56 +317,121 @@ export function managementController(
     );
     const named = (id?: string) =>
       draft.available.find((option) => option.id === id)?.name ?? 'None';
-    const items: Control[] = draft.fields.map(({ key, label, value, kind, options }) => {
-      const title =
-        (
-          {
-            groupId: 'group',
-            sshProfileId: 'SSH profile',
-            policyId: 'Permission profile',
-            redactionId: 'Redaction profile',
-            allowReveal: 'Allow temporary reveal',
-          } as Record<string, string>
-        )[key] ?? label;
-      const set = (value: string) => edit({ type: 'set', field: key, value });
-      const choices =
-        options ??
-        (kind === 'boolean'
-          ? ['true', 'false', ...(key === 'enabled' ? [] : [''])].map((id) => ({
-              id,
-              name: id || 'Default',
-            }))
-          : undefined);
-      if (!choices) return field(title, value, set);
-      return link(title + ' · ' + (choices.find((o) => o.id === value)?.name ?? value), () => ({
-        title,
-        items: [...choices.map((o) => link(o.name, () => set(o.id))), back(editor)],
-      }));
-    });
+    const valueOf = (key: string) => draft.fields.find((f) => f.key === key)?.value;
+    const here = () => editor(section);
+    const labels: Record<string, string> = {
+      groupId: 'Group',
+      sshProfileId: 'SSH profile',
+      policyId: 'Permission profile',
+      redactionId: 'Redaction profile',
+      allowReveal: 'Allow temporary reveal',
+      select_only: 'SELECT only',
+      require_readonly_role: 'Require read-only role',
+      ssl: 'Use TLS',
+      ssl_verify: 'Verify certificate',
+      timeout: 'Connection timeout (ms)',
+      azure_tenant_id: 'Tenant ID',
+      azure_config_dir: 'Azure CLI directory',
+      ssh_host: 'SSH host',
+      ssh_port: 'SSH port',
+      ssh_username: 'SSH username',
+      ssh_local_host: 'Local bind address',
+      ssh_host_fingerprint: 'Host fingerprint',
+      ssh_strict_host_key_checking: 'Verify host key',
+      redaction_enabled: 'Apply legacy rules',
+      redaction_rules: 'Legacy patterns',
+      redaction_log_access: 'Log redacted access',
+      redaction_audit_queries: 'Audit redacted queries',
+      redaction_case_sensitive: 'Case sensitive',
+      redaction_replacement_text: 'Replacement text',
+      query_timeout: 'Query timeout (ms)',
+      max_group_bys: 'Max GROUP BY clauses',
+    };
+    const fieldTitle = (key: string, label: string) =>
+      labels[key] ?? label[0].toUpperCase() + label.slice(1);
     const refs = references.catalog().credentials;
-    items.splice(
-      1,
-      0,
-      ...slots.map((slot) => {
-        const title = slot === 'database' ? 'Database credential' : 'SSH credential';
-        return link(title + ' · ' + named(draft.credentials[slot]?.id), () => ({
-          title,
-          hint: 'Create credentials from the main menu',
-          items: [
-            link('None', () => edit({ type: 'credential', slot })),
-            ...refs
-              .filter((c) => c.slot === slot)
-              .map((c) =>
-                link(c.name + ' · ' + c.ref.provider, () =>
-                  edit({ type: 'credential', slot, ref: c.ref })
-                )
-              ),
-            back(editor),
-          ],
-        }));
-      })
-    );
-    items.unshift({
+    const credential = (slot: 'database' | 'ssh'): Control => {
+      const title = slot === 'database' ? 'Database credential' : 'SSH credential';
+      return link(title + ' · ' + named(draft.credentials[slot]?.id), () => ({
+        title,
+        hint: 'Create credentials under Credentials and SSH.',
+        items: [
+          link('None', () => edit({ type: 'credential', slot }, section)),
+          ...refs
+            .filter((c) => c.slot === slot)
+            .map((c) =>
+              link(c.name + ' · ' + c.ref.provider, () =>
+                edit({ type: 'credential', slot, ref: c.ref }, section)
+              )
+            ),
+          back(here),
+        ],
+      }));
+    };
+    const fieldControl = ({
+      key,
+      label,
+      value,
+      kind,
+      options,
+    }: (typeof draft.fields)[number]): Control => {
+      const title = fieldTitle(key, label);
+      const set = (value: string) => edit({ type: 'set', field: key, value }, section);
+      let choices = options;
+      if (key === 'authentication') {
+        choices = [
+          { id: '', name: 'Default (password)' },
+          { id: 'sql', name: 'Password' },
+          { id: 'azure-cli', name: 'Azure CLI' },
+        ];
+      } else if (kind === 'boolean' || key === 'allowReveal') {
+        choices = [
+          { id: 'false', name: 'No' },
+          { id: 'true', name: 'Yes' },
+        ];
+        if (key !== 'enabled' && key !== 'allowReveal') choices.push({ id: '', name: 'Default' });
+      }
+      if (!choices) return field(title, value, set);
+      const current = choices.find((o) => o.id === value)?.name ?? value;
+      const rows = choices.map((o) => link(o.name, () => set(o.id)));
+      return link(title + ' · ' + current, () => ({
+        title,
+        hint: 'Current selection · ' + current,
+        items: [...rows, back(here)],
+      }));
+    };
+    const sections: Record<Section, string> = {
+      TLS: 'Keep TLS and certificate verification on for network connections.',
+      'Azure login': 'Match the selected database credential. Azure CLI requires verified TLS.',
+      'SSH tunnel': 'Use a shared SSH profile or set the host, username and credential here.',
+      'Query limits': 'Control result size, timeouts and query complexity.',
+      'Legacy redaction': 'Imported rules still apply. Use Redaction profile for reusable rules.',
+    };
+    const category = (key: string): Section | undefined => {
+      if (key.startsWith('redaction_')) return 'Legacy redaction';
+      if (key.startsWith('ssh_') || key === 'local_port') return 'SSH tunnel';
+      if (key.startsWith('max_') || key === 'query_timeout' || key === 'timeout')
+        return 'Query limits';
+      if (key === 'ssl' || key === 'ssl_verify') return 'TLS';
+      if (key.startsWith('azure_') || key === 'authentication') return 'Azure login';
+      return undefined;
+    };
+    const items: Control[] = [];
+    if (section) {
+      if (section === 'SSH tunnel') items.push(credential('ssh'));
+      items.push(...draft.fields.filter((f) => category(f.key) === section).map(fieldControl), {
+        ...back(() => editor()),
+        label: 'Back to connection',
+      });
+      return { title: section, hint: sections[section], items };
+    }
+    const basics = ['name', 'file', 'host', 'port', 'database', 'username'];
+    for (const key of basics) {
+      const f = draft.fields.find((f) => f.key === key);
+      if (f) items.push(fieldControl(f));
+    }
+    if (draft.adapter !== 'sqlite') items.push(credential('database'));
+    items.push({
       label: 'Save offline',
       prepare() {
         const save = form.prepareSave();
@@ -297,7 +445,10 @@ export function managementController(
             ...draft.fields
               .filter((f) => f.value)
               .map(
-                (f) => f.label + ' · ' + (f.options?.find((o) => o.id === f.value)?.name ?? f.value)
+                (f) =>
+                  fieldTitle(f.key, f.label) +
+                  ' · ' +
+                  (f.options?.find((o) => o.id === f.value)?.name ?? f.value)
               ),
             ...slots.map((slot) => slot + ' credential · ' + named(draft.credentials[slot]?.id)),
             ...describe(draft.credentials),
@@ -313,11 +464,42 @@ export function managementController(
           run: async () => {
             await save();
             await form.dispatch({ type: 'cancel' });
-            return home('Saved offline');
+            return home('Saved offline', draft.id);
           },
         };
       },
     });
+
+    for (const f of draft.fields) {
+      if (basics.includes(f.key) || category(f.key)) continue;
+      if (f.key === 'sshProfileId' && draft.adapter === 'sqlite') continue;
+      items.push(fieldControl(f));
+    }
+    const summaries: Partial<Record<Section, string>> = {
+      TLS:
+        valueOf('ssl') === 'true'
+          ? valueOf('ssl_verify') === 'false'
+            ? 'Not verified'
+            : 'On'
+          : valueOf('ssl') === 'false'
+            ? 'Off'
+            : 'Default',
+      'Azure login': valueOf('authentication') === 'azure-cli' ? 'Azure CLI' : 'Password',
+      'SSH tunnel': valueOf('ssh_host') || (valueOf('sshProfileId') ? 'Shared profile' : 'None'),
+      'Legacy redaction': valueOf('redaction_enabled') === 'true' ? 'On' : 'Off',
+    };
+    for (const name of Object.keys(sections) as Section[]) {
+      if (!draft.fields.some((f) => category(f.key) === name)) continue;
+      if (
+        name === 'SSH tunnel' &&
+        draft.adapter === 'sqlite' &&
+        !draft.credentials.ssh &&
+        !draft.fields.some((f) => category(f.key) === name && f.value)
+      )
+        continue;
+      const summary = summaries[name];
+      items.push(link(name + (summary ? ' · ' + summary : ''), () => editor(name)));
+    }
 
     items.push(
       back(async () => {
@@ -327,7 +509,12 @@ export function managementController(
     );
     return {
       title: 'Edit · ' + draft.adapter,
-      hint: notice || 'Select to change · s Save · Esc Cancel',
+      step: 'connection',
+      hint:
+        notice ||
+        (draft.adapter === 'sqlite'
+          ? 'Use an absolute file path or enter :memory:'
+          : 'Enter the server details and choose a credential. Save without connecting.'),
       items,
     };
   }

@@ -319,6 +319,50 @@ function editorClient() {
     },
   };
 }
+test('create from a template, edit rules and return from previews without losing a draft', async () => {
+  const editor = editorClient();
+  await editor.open();
+  const templates = await editor.choose('Create profile');
+  expect(templates.title).toBe('Choose a starting profile');
+  await editor.choose('Secrets');
+  const draft = await editor.choose('New profile name', 'Support');
+  expect(draft.title).toContain('Support');
+  expect(draft.hint).toContain('Unsaved');
+  expect(draft.items[0].label).toMatch(/^Add rule/);
+  const actions = await editor.choose('Add rule', '*phone*');
+  expect(actions.hint).toContain('Choose');
+  const updated = await editor.choose('Mask');
+  expect(updated.items.map((i) => i.label)).toContain('Edit · *phone* · mask');
+  await editor.choose('Edit · *phone*');
+  await editor.choose('Last characters', '2');
+  const sample = await editor.choose('Preview');
+  expect(sample.items.map((i) => i.label)).toContain('phone · last · ***42');
+  const detail = await editor.choose('phone ·');
+  expect(detail.hint).toContain('***42');
+  await editor.choose('Back');
+  await editor.choose('Back');
+  const leave = await editor.choose('Back');
+  expect(leave.title).toContain('Unsaved');
+  await editor.choose('Keep editing');
+  expect(runtime.stores.config.entries('redaction:')).toHaveLength(0);
+  expect(JSON.stringify(await editor.save())).toContain('*phone*');
+  const saved = await editor.choose('Support');
+  expect(saved.items.map((i) => i.label)).toContain('Edit · *phone* · last 2');
+});
+test('built-in profiles are read-only and opening a rule offers a copy', async () => {
+  const editor = editorClient();
+  await editor.open();
+  const template = await editor.choose('Secrets');
+  expect(template.hint).toContain('Read-only');
+  expect(template.items.some((i) => i.confirm)).toBe(false);
+  const rule = await editor.choose('*password*');
+  expect(rule.title).toContain('*password*');
+  const copy = await editor.choose('Duplicate', 'Test copy');
+  expect(copy.hint).toContain('Unsaved');
+  await editor.choose('Back');
+  await editor.choose('Discard');
+  expect(runtime.stores.config.entries('redaction:')).toHaveLength(0);
+});
 test('synthetic previews show accurate masking and clear values for punctuation in labels', async () => {
   const editor = editorClient();
   await editor.open();
@@ -357,7 +401,8 @@ test('shared editor clones, previews, assigns and revokes safely across clients'
   await a.choose('Redaction profile');
   await a.choose('Team');
   await a.choose('Allow temporary reveal');
-  await a.choose('true');
+  // The editor presents a Yes/No choice for temporary reveal.
+  await a.choose('Yes');
   expect(JSON.stringify(await a.save('Save offline'))).toContain('Team');
   const saved = service.connections.execution(row.id);
   expect(saved.allowReveal).toBe(true);

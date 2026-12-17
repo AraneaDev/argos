@@ -325,10 +325,11 @@ test('confirmed menu creates, assigns and edits reusable profiles, invalidating 
       await open();
       await choose('New connection');
       await choose('sqlite');
-      await choose('name', name);
-      await choose('file', ':memory:');
-      await choose('enabled');
-      await choose('true');
+      // The editor uses sentence-case labels and Yes/No choices.
+      await choose('Name', name);
+      await choose('File', ':memory:');
+      await choose('Enabled');
+      await choose('Yes');
       await choose('Permission profile');
       await choose(policy);
       await apply('Save offline', 'connection', policy === 'Team' ? 'base tables' : policy);

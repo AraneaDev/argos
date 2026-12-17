@@ -2,12 +2,35 @@ import { encryptedBackup, checkDestination, protection } from '../storage/bootst
 import { RequestError } from '../service/protocol.js';
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute } from 'node:path';
-import { createImporter } from '../migration/import.js';
+import { createImporter, type ImportPreview } from '../migration/import.js';
 import type { Destination, Runtime } from '../migration/recovery.js';
 import { importForm } from '../ui/import.js';
 import type { Connections } from './connections.js';
 import { previewExport, previewRestore, restoreExport } from './export.js';
 import { apply, back, describe, field, link, type Page } from './pages.js';
+
+/** Show settings under their connection, without the generated IDs used for consent. */
+function importReview(preview: Omit<ImportPreview, 'confirmationIds'>) {
+  return [
+    preview.warnings[0],
+    'INI file · ' + preview.path,
+    'Working directory · ' + preview.legacyCwd,
+    ...preview.shared.map((row) => 'Already shared · ' + row.name),
+    ...preview.connections.flatMap(({ name, config, providers }, i) => [
+      '',
+      'Connection ' + (i + 1) + ' of ' + preview.connections.length + ' · ' + name,
+      ...describe(config, '  '),
+      ...describe(providers, '  Credential store / '),
+    ]),
+    '',
+    'Global settings',
+    ...describe(preview.security, '  Security / '),
+    ...describe(preview.extension, '  Extension / '),
+    ...preview.unsupported.map((option) => 'Ignored setting · ' + option),
+    'Original history · ' + preview.history,
+    ...preview.warnings.slice(1),
+  ];
+}
 
 /** A review captures exactly the bytes to write or restore. Never overwrite another file. */
 export function filePages(
@@ -25,41 +48,117 @@ export function filePages(
     if (!isAbsolute(path)) throw Error('Absolute path required');
     let cwd = dirname(path),
       destination: Destination = 'vault';
-    function page(): Page {
+    const leave = { ...back(home), label: 'Back to connections' };
+    const settings = { ...back(() => page()), label: 'Back to settings' };
+    function page(hint = 'For relative paths, use the folder where the old client ran.'): Page {
       cancel();
       return {
-        title: 'Import INI · legacy client',
-        hint: 'Verify original working directory',
+        title: 'Import INI · 1/2',
+        step: 'import-options',
+        hint,
         items: [
+          { ...link('Preview import', previewImport), verb: 'Preview' },
+          field('INI file', path, (value) => {
+            if (!isAbsolute(value))
+              return page('Enter an absolute file path. The file selection is unchanged.');
+            path = value;
+            return page();
+          }),
           field('Working directory', cwd, (value) => {
+            if (!isAbsolute(value))
+              return page('Use an absolute folder path. The working directory is unchanged.');
             cwd = value;
-            return page();
+            return page('Folder set for relative paths. Preview to check the resolved paths.');
           }),
-          link('Secret provider · ' + destination, () => {
-            destination = destination === 'vault' ? 'native' : 'vault';
-            return page();
+          {
+            verb: 'Switch',
+            ...link(
+              'Secret provider · ' +
+                (destination === 'vault' ? 'vault (Argos)' : 'native (OS keychain)'),
+              () => {
+                destination = destination === 'vault' ? 'native' : 'vault';
+                return page(
+                  destination === 'vault'
+                    ? 'Passwords and SSH secrets will use the Argos vault.'
+                    : 'Passwords and SSH secrets will use your OS keychain.'
+                );
+              }
+            ),
+          },
+          leave,
+        ],
+      };
+    }
+    async function previewImport(): Promise<Page> {
+      cancel();
+      const form = importForm(createImporter(runtime, destination, cwd));
+      pending = form;
+      const result = await form.preview(path).catch(() => undefined);
+      if (!result)
+        return page('Cannot read this INI. Check the file path, permissions and settings.');
+      const { confirmationIds, ...preview } = result;
+      if (preview.mapped) {
+        cancel();
+        return {
+          title: 'Already imported',
+          hint: 'Open your connections to review or enable them. Nothing has changed.',
+          items: [leave, link('Change import settings', () => page())],
+        };
+      }
+      const issues = [
+        ...preview.conflicts,
+        ...preview.unsupported
+          .filter((key) => key !== 'mcp_configurable' && key !== 'extension.debug')
+          .map((key) => 'Unsupported setting · ' + key),
+      ];
+      if (issues.length) {
+        cancel();
+        const issue = (index: number): Page => ({
+          title: 'Import blocked · ' + (index + 1) + '/' + issues.length,
+          hint: issues[index],
+          items: [
+            ...(index + 1 < issues.length ? [link('Next issue', () => issue(index + 1))] : []),
+            settings,
+            ...(index > 0 ? [link('Previous issue', () => issue(index - 1))] : []),
+            link('Back to connections', home),
+          ],
+        });
+        return issue(0);
+      }
+      if (
+        !runtime.providers.vault.unlocked &&
+        preview.connections.some(
+          ({ providers }) => providers.database === 'vault' || providers.ssh === 'vault'
+        )
+      ) {
+        cancel();
+        return {
+          title: 'Import INI · vault required',
+          step: 'import-vault',
+          hint: 'This file contains secrets. Open the vault or choose the OS keychain in settings.',
+          items: [link('Retry preview', previewImport), settings],
+        };
+      }
+      return {
+        title: 'Review INI · 2/2',
+        step: 'import-review',
+        hint:
+          preview.connections.length +
+          ' will start disabled · ' +
+          preview.shared.length +
+          ' already shared. Enter to review.',
+        items: [
+          apply('Import after review', 'import', importReview(preview), async (signal) => {
+            try {
+              await form.confirm(confirmationIds, signal);
+            } catch {
+              signal.throwIfAborted();
+              // A failed commit consumes the review. Offer a fresh preview, never a retry of the write.
+              return page('Import failed. Check the file and secret provider, then preview again.');
+            }
+            return home('Import complete · review before enabling');
           }),
-          link('Preview', async () => {
-            const form = importForm(createImporter(runtime, destination, cwd));
-            pending = form;
-            const { confirmationIds, ...preview } = await form.preview(path);
-            return {
-              title: 'Review INI',
-              hint:
-                preview.connections.length +
-                ' disabled imports · ' +
-                preview.shared.length +
-                ' shared',
-              items: [
-                apply('Import after review', 'import', [...describe(preview)], async (signal) => {
-                  await form.confirm(confirmationIds, signal);
-                  return home('Import complete · review before enabling');
-                }),
-                back(page),
-              ],
-            };
-          }),
-          back(home),
+          settings,
         ],
       };
     }

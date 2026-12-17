@@ -46,7 +46,7 @@ export async function refreshView(io: Port, since: number): Promise<void> {
   cursor = { serviceId, sequence }
   if (arrived || pendingCount > previous.pendingCount) {
     await Promise.resolve(io.ui.toast('Argos approval pending. Ctrl+X Tab to focus the pane.')).catch(() => undefined)
-    if (generation === gen) await io.ui.focus({ requestId: PANE, key: 'pending' }).catch(() => undefined)
+    if (generation === gen && !previous.launcher?.editing) await io.ui.focus({ requestId: PANE, key: arrived ? 'key:v' : 'pending' }).catch(() => undefined)
   }
 }
 
@@ -64,7 +64,7 @@ export function startPolling(io: Port) {
       cursor = null
       if (!unavailable) {
         unavailable = true
-        await io.state.managed.update(v => gen === generation ? { ...v, items: {}, pendingCount: 0 } : v).catch(() => undefined)
+        await io.state.managed.update(v => gen === generation ? { ...v, items: {}, alerts: [], pendingCount: 0 } : v).catch(() => undefined)
         if (gen === generation) await Promise.resolve(io.ui.toast('Argos service unavailable')).catch(() => undefined)
       }
     }

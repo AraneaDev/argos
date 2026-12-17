@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { PassThrough } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
+import { stripVTControlCharacters } from 'node:util';
 import { newConnection, parseFields } from '../../../src/management/connections.js';
 import { managementController } from '../../../src/management/controller.js';
 import { createDiagnostics } from '../../../src/management/diagnostics.js';
@@ -107,7 +108,7 @@ async function fixture(level: RecordingLevel, target?: string, approval = false)
   await interactive(b, 'login', null, async () => (auth ? { password } : {}));
   const query = (sql = 'SELECT title, password FROM sample') =>
     request(b, 'editor', { id, revision, sql });
-  const last = () => frames.split('\x1b[2J').pop()!;
+  const last = () => stripVTControlCharacters(frames.split('\x1b[2J').pop()!);
   const wait = async (label: string) => {
     for (let i = 0; i < 300; i++) {
       if (last().includes(label)) return;

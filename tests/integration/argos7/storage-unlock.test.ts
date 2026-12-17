@@ -15,7 +15,7 @@ import { join, resolve } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
-import { promisify } from 'node:util';
+import { stripVTControlCharacters, promisify } from 'node:util';
 import { dial, endpoint } from '../../../src/service/endpoint.js';
 import { handshake, type LocalClient } from '../../../src/service/protocol.js';
 import { reserveEncryption, storageMode } from '../../../src/storage/bootstrap.js';
@@ -65,13 +65,13 @@ async function start(path = home) {
   if ((await client.request('storage.status', null)) !== 'plain') expect(result.stdout).toBe('');
   return client;
 }
-function terminal(c: LocalClient, pane = false) {
+function terminal(c: LocalClient, pane = false, columns = 90) {
   const input = Object.assign(new PassThrough(), {
     isTTY: true,
     isRaw: false,
     setRawMode: jest.fn(),
   });
-  const output = Object.assign(new PassThrough(), { isTTY: true, columns: 90, rows: 24 });
+  const output = Object.assign(new PassThrough(), { isTTY: true, columns, rows: 24 });
   let all = '';
   output.on('data', (data) => (all += data.toString()));
   const running = runManagedTerminal(
@@ -82,7 +82,7 @@ function terminal(c: LocalClient, pane = false) {
   async function press(keys: string, match: string) {
     input.write(keys);
     for (let i = 0; i < 300; i++) {
-      if (all.split('\x1b[2J').pop()?.includes(match)) return;
+      if (stripVTControlCharacters(all.split('\x1b[2J').pop()!).includes(match)) return;
       await delay(10);
     }
     throw Error('Missing ' + match);
@@ -155,16 +155,27 @@ test('TTY-only fresh setup, independent locks, cold pane unlock, no downgrade or
     next.request('storage.confirm', { ...answer, storagePassword: '' })
   ).rejects.toThrow();
   await expect(next.request('storage.confirm', answer)).rejects.toThrow();
-  const pane = terminal(next, true);
+  const pane = terminal(next, true, 314);
+  const checkLeftEdge = () => {
+    const frame = stripVTControlCharacters(pane.frames().split('\x1b[2J').pop()!);
+    expect(frame.search(/\S/)).toBe(2);
+  };
   try {
     await pane.press('', 'Unlock storage');
+    checkLeftEdge();
     await pane.press('\r', 'Confirm');
+    checkLeftEdge();
     await pane.press('y', 'Storage passphrase');
+    checkLeftEdge();
     await pane.press('wrong\r', 'try again');
+    checkLeftEdge();
     expect(await other.request('storage.status', null)).toBe('locked');
     await pane.press('\r', 'Confirm');
+    checkLeftEdge();
     await pane.press('y', 'Storage passphrase');
+    checkLeftEdge();
     await pane.press(secret + '\r', 'Management locked');
+    checkLeftEdge();
     expect(pane.frames()).not.toContain(secret);
     expect(await other.request('management.status', null)).toMatchObject({
       mode: 'protected',

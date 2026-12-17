@@ -36,6 +36,18 @@ If setup was interrupted, [check the encryption reservation](../install.md#if-en
 claude mcp add argos-dev -- node "$(pwd)/dist/cli.js" serve --managed-home "$dev_home"
 ```
 
+## Regenerate terminal screenshots
+
+Run `npm run docs:screenshots` from the repository root with Chrome or Chromium and DejaVu Sans Mono installed. If the browser is outside the standard Linux paths, specify the executable.
+
+```bash
+CAPTURE_CHROME=/path/to/chromium npm run docs:screenshots
+```
+
+The command builds Argos and runs `tools/capture/terminal.mjs`. It renders the terminal screens with xterm.js in headless Chromium and replaces six PNGs in `docs/images/terminal/`. The examples use a temporary managed home, in-memory SQLite connections and a fixed approval deadline. You can run it without Claude Code or access to a database server.
+
+After changing a screen, regenerate the images and review the PNGs alongside the relevant instructions. Run `npm run validate-docs` to check the documentation.
+
 ## The scripts you will use
 
 | Command | What it does |

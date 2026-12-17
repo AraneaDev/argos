@@ -1,10 +1,12 @@
-import type { Choice } from '../ui/menu.js';
+import type { Choice, Menu } from '../ui/menu.js';
 import type { Controller } from '../policy/session.js';
 import type { SensitiveAction } from '../ui/security.js';
 
 type Plan = ReturnType<Controller['prepare']>;
 export type Next = Page | Promise<Page>;
 export interface Page {
+  information?: string[];
+  step?: Menu['step'];
   guard?: AbortSignal;
   title: string;
   hint?: string;
