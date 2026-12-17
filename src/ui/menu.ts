@@ -178,6 +178,7 @@ function setupFrame(menu: Menu, at: number, state: MenuState): Frame {
       group: 'SETUP',
     })),
     sidebarFrom: 52,
+    detailsBelow: true,
     listTitle: section,
     position: rows.indexOf(at) + 1 + ' of ' + rows.length,
     list: rows.map((i) => {

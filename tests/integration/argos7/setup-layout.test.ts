@@ -82,3 +82,17 @@ test('a narrow setup screen puts the sections in one row', () => {
   expect(lines.some((l) => l.includes('[1 Connections]'))).toBe(true);
   expect(lines.some((l) => l.includes('│'))).toBe(false);
 });
+
+test.each([
+  [70, 24],
+  [50, 24],
+])('a narrow setup screen still describes the selected entry at %ix%i', (width, height) => {
+  const empty: Menu = {
+    ...page,
+    items: setupSections.map((section) => ({ key: section, label: 'Open ' + section, section })),
+  };
+  const first = stripVTControlCharacters(renderSetup(empty, 0, width, height, '', 0, 'Protected'));
+  expect(first.replace(/\s+/g, ' ')).toContain('No databases yet.');
+  const listed = stripVTControlCharacters(renderSetup(page, 6, width, height, '', 0, 'Protected'));
+  expect(listed).toContain('Untested');
+});

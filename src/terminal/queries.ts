@@ -479,8 +479,8 @@ export function queryWorkspace(client: LocalClient, host: Host) {
     const key = (action: string, label: string): Binding => ({ action, label });
     let bindings: Binding[] = [
       key('up', ''),
-      key('down', ''),
-      key('enter', ''),
+      key('down', 'Move'),
+      key('enter', 'Open'),
       key('b', 'Back'),
       key('r', 'Refresh'),
       key('q', 'Close'),
@@ -567,22 +567,23 @@ export function queryWorkspace(client: LocalClient, host: Host) {
     // A wide terminal keeps the history beside the page it opened.
     const beside =
       !!page && !help && !originals && mode !== 'editor' && entries.length > 0 && width >= WIDE;
-    const listRows = !selected
-      ? lines.map((label, i) => ({ id: 'row:' + i, label, selected: i === at }))
-      : listed || beside
-        ? entries.map((row, i) => ({
-            id: 'row:' + i,
-            label:
-              (row.pinned ? '★ ' : '') +
-              row.path +
-              ' · ' +
-              status(row) +
-              ' · ' +
-              stamp(row.at) +
-              ' UTC',
-            selected: i === at,
-          }))
-        : [];
+    const listRows =
+      !selected && listed
+        ? lines.map((label, i) => ({ id: 'row:' + i, label, selected: i === at }))
+        : listed || beside
+          ? entries.map((row, i) => ({
+              id: 'row:' + i,
+              label:
+                (row.pinned ? '★ ' : '') +
+                row.path +
+                ' · ' +
+                status(row) +
+                ' · ' +
+                stamp(row.at) +
+                ' UTC',
+              selected: i === at,
+            }))
+          : [];
     const frame: Frame = {
       title: header,
       nav: [],

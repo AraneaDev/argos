@@ -372,6 +372,30 @@ describe('empty lists', () => {
   });
 });
 
+describe('details below the list', () => {
+  const below = frame({
+    nav: [],
+    list: [{ id: 'a', label: 'prod-db', selected: true }],
+    details: [{ value: 'prod-db' }, { value: 'Enabled · mysql · host db.example.com' }],
+    focus: 'list',
+    detailsBelow: true,
+  });
+  it('draws the details under the list when there is no details column', () => {
+    const rows = layoutFrame(below, 60, 16, 'terminal');
+    expect(rows.map(text).join('\n')).toContain('host db.example.com');
+    for (const row of rows) expect(width(row)).toBe(60);
+  });
+  it('keeps them in the column when there is one', () => {
+    const rows = layoutFrame(below, 100, 16, 'terminal');
+    expect(rows.filter((r) => text(r).includes('host db.example.com'))).toHaveLength(1);
+    expect(rows.some((r) => text(r).includes('│') && text(r).includes('host db'))).toBe(true);
+  });
+  it('gives the list priority when room is short', () => {
+    const rows = layoutFrame(below, 60, 5, 'terminal');
+    expect(rows.map(text).join('\n')).toContain('prod-db');
+  });
+});
+
 describe('keyName', () => {
   it('maps reserved keys for the pane and arrows for the terminal', () => {
     expect(keyName('down', 'terminal')).toBe('↓');

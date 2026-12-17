@@ -51,6 +51,8 @@ export interface Frame {
   focus: 'list' | 'detail';
   notice?: { text: string; warning: boolean };
   empty?: string;
+  /** Without a details column, draw the details under the list when there is room. */
+  detailsBelow?: boolean;
   bindings: Binding[];
 }
 
@@ -242,8 +244,16 @@ function detailLines(frame: Frame, width: number, rows: number): ScreenSegment[]
     14,
     Math.max(0, ...frame.details.map((d) => (d.label ? cells(d.label) + 2 : 0)))
   );
-  const lines = frame.details.slice(frame.detailScroll).flatMap((d, i) => {
-    const first = i + frame.detailScroll === 0 && !d.label;
+  const lines = detailRows(frame, width, labelWidth);
+  // detailScroll counts drawn rows, so wrapped lines scroll one row at a time.
+  const visible = Math.max(0, rows - title.length);
+  const offset = Math.max(0, Math.min(frame.detailScroll, lines.length - visible));
+  return [...title, ...lines.slice(offset)];
+}
+
+function detailRows(frame: Frame, width: number, labelWidth: number): ScreenSegment[][] {
+  return frame.details.flatMap((d, i) => {
+    const first = i === 0 && !d.label;
     const label = d.label ? cell(printable(d.label), labelWidth) : '';
     const value = cell(printable(d.value), width - cells(label));
     if (d.press) return [[seg(cell(label + value, width), 'accent', d.press)]];
@@ -256,10 +266,8 @@ function detailLines(frame: Frame, width: number, rows: number): ScreenSegment[]
       });
     return [[seg(label, 'muted'), seg(value, 'plain')]];
   });
-  return [...title, ...lines];
 }
 
-/** Bindings without a label join the next one: `←` and `→ Tabs` read as `←→ Tabs`. */
 /**
  * The footer as up to `limit` rows. Bindings without a label join the next
  * one, so `←` and `→ Tabs` read as `←→ Tabs`; what fits on no row is left out.
@@ -326,6 +334,47 @@ function footer(
   });
 }
 
+/** Where `layoutFrame` puts things: the columns, body rows and room left beside the notice. */
+function measure(frame: Frame, width: number, height: number, surface: Surface) {
+  const columns = frameColumns(
+    width,
+    height,
+    frame.details.length > 0 && frame.list.length > 0,
+    sidebarNeed(frame)
+  );
+  const nav = !columns.sidebar && frame.nav.length > 0;
+  const rule = ruled(height);
+  const keys = footer(frame.bindings, width, surface, height >= 12 ? 2 : 1);
+  const body = Math.max(0, height - 1 - Number(nav) - keys.length - (rule ? 2 : 0));
+  const notice = frame.notice
+    ? wrapText(printable(frame.notice.text), width, body >= 8 ? 2 : 1).map((line) =>
+        seg(cell(line, width), frame.notice!.warning ? 'warning' : 'muted')
+      )
+    : [];
+  const room = body - Math.min(body, notice.length);
+  return { columns, nav, rule, keys, body, notice, room };
+}
+
+/**
+ * The largest useful `detailScroll`: drawn detail rows beyond what the frame
+ * shows. The reducer clamps with it, so End reaches the last line and no
+ * press scrolls past it.
+ */
+export function detailLimit(frame: Frame, width: number, height: number, surface: Surface) {
+  if (width <= 0 || height <= 0) return 0;
+  const m = measure(frame, width, height, surface);
+  if (m.columns.sidebar && sidebarNeed(frame).rows > m.room)
+    return detailLimit({ ...frame, sidebarFrom: Infinity }, width, height, surface);
+  const column = m.columns.details || m.columns.list;
+  const labelWidth = Math.min(
+    14,
+    Math.max(0, ...frame.details.map((d) => (d.label ? cells(d.label) + 2 : 0)))
+  );
+  const total = detailRows(frame, column, labelWidth).length;
+  const title = frame.detailsTitle && m.room > frame.details.length ? 1 : 0;
+  return Math.max(0, total - Math.max(0, m.room - title));
+}
+
 /** Lay a frame out for both surfaces. Every row is exactly `width` cells. */
 export function layoutFrame(
   frame: Frame,
@@ -334,25 +383,10 @@ export function layoutFrame(
   surface: Surface
 ): ScreenRow[] {
   if (width <= 0 || height <= 0) return [];
-  const columns = frameColumns(
-    width,
-    height,
-    frame.details.length > 0 && frame.list.length > 0,
-    sidebarNeed(frame)
-  );
+  const { columns, nav, rule, keys, body, notice, room } = measure(frame, width, height, surface);
   const rows: ScreenRow[] = [{ key: 'title', segments: titleRow(frame, width) }];
-  if (!columns.sidebar && frame.nav.length)
-    rows.push({ key: 'nav', segments: navRow(frame.nav, width, surface) });
-  const rule = ruled(height);
+  if (nav) rows.push({ key: 'nav', segments: navRow(frame.nav, width, surface) });
   if (rule) rows.push({ key: 'rule-top', segments: [seg('─'.repeat(width), 'divider')] });
-  const keys = footer(frame.bindings, width, surface, height >= 12 ? 2 : 1);
-  const body = Math.max(0, height - rows.length - keys.length - (rule ? 1 : 0));
-  const notice = frame.notice
-    ? wrapText(printable(frame.notice.text), width, body >= 8 ? 2 : 1).map((line) =>
-        seg(cell(line, width), frame.notice!.warning ? 'warning' : 'muted')
-      )
-    : [];
-  const room = body - Math.min(body, notice.length);
   // A sidebar that no longer fits beside the notice folds into the nav row.
   if (columns.sidebar && sidebarNeed(frame).rows > room)
     return layoutFrame({ ...frame, sidebarFrom: Infinity }, width, height, surface);
@@ -360,10 +394,18 @@ export function layoutFrame(
   const bare = !frame.list.length && !frame.details.length && !!frame.empty;
   const showDetails =
     !bare && (columns.details > 0 || frame.focus === 'detail' || !frame.list.length);
+  // Without a details column, a frame may keep up to a third of the room under its list
+  // for the details, after a blank row, as long as the list keeps three rows.
+  const below =
+    frame.detailsBelow && !columns.details && !showDetails && frame.details.length
+      ? detailLines({ ...frame, detailScroll: 0 }, columns.list, Math.floor(room / 3))
+      : [];
+  const listRoom = below.length && room - below.length - 1 >= 3 ? room - below.length - 1 : room;
   const main =
     columns.details || !showDetails
-      ? listLines(frame, columns.list, room)
+      ? listLines(frame, columns.list, listRoom)
       : detailLines(frame, columns.list, room);
+  if (listRoom < room) main.push([seg(' '.repeat(columns.list), 'plain')], ...below);
   const side = columns.details ? detailLines(frame, columns.details, room) : [];
   for (let i = 0; i < room; i++) {
     const segments: ScreenSegment[] = [];

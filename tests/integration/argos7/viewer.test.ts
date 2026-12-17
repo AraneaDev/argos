@@ -240,6 +240,21 @@ test('a wide terminal shows the history list beside the open page, a narrow one 
   expect(ui.last()).toContain('[ Prev');
 });
 
+test('the connection chooser names its keys and shows its help once, every line reachable', async () => {
+  const ui = await fixture('full', 'editor');
+  await ui.open();
+  ui.output.columns = 100;
+  ui.output.rows = 8;
+  ui.output.emit('resize');
+  await ui.send('t', 'Choose connection');
+  expect(ui.last()).toContain('↑↓ Move');
+  expect(ui.last()).not.toContain('Enterb');
+  await ui.send('?', 'Keys · b Back');
+  expect(ui.last().split('PgUp PgDn').length).toBe(2);
+  expect(ui.last()).not.toContain('│');
+  await ui.send('jjjjjjjjjjjj', 'b Cancel run');
+});
+
 test('local handoff authenticates reveal separately, clears on origin exit and never hands off a password', async () => {
   const ui = await fixture('ephemeral', 'results');
   await ui.query();

@@ -2,16 +2,29 @@ import {
   approvalId,
   bodyHeight,
   defaultPosition,
-  details,
   dimension,
+  screenFrame,
   screens,
   visibleItems,
   type Action,
   type Screen,
   type ViewState,
 } from './model.js';
+import { detailLimit } from './frame.js';
 
 const clamp = (value: number, max: number) => Math.max(0, Math.min(value, max));
+
+/**
+ * The deepest detail scroll either surface can show. The terminal draws inside
+ * a two-column inset from 46 columns; the layout clamps the shallower surface.
+ */
+function scrollLimit(v: ViewState) {
+  const inner = v.width >= 46 ? v.width - 4 : v.width;
+  return Math.max(
+    detailLimit(screenFrame(v, 'pane'), v.width, v.height, 'pane'),
+    detailLimit(screenFrame({ ...v, width: inner }, 'terminal'), inner, v.height, 'terminal')
+  );
+}
 
 function reconcile(v: ViewState): ViewState {
   const records = visibleItems(v);
@@ -23,7 +36,7 @@ function reconcile(v: ViewState): ViewState {
   const next = { ...v, selectedId: records[at]?.id ?? null, scroll, focus };
   return {
     ...next,
-    detailScroll: focus === 'detail' ? clamp(v.detailScroll, details(next).length - height) : 0,
+    detailScroll: focus === 'detail' ? clamp(v.detailScroll, scrollLimit(next)) : 0,
   };
 }
 
