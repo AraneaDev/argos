@@ -42,20 +42,44 @@ it('turns the overview into rows for each private tab', () => {
 
 it('Strict mode leaves the private tabs empty and says why', () => {
   const items = overviewItems({ strict: true }, at)
-  expect(items).toEqual({ queries: [], pins: [], activity: [], schema: [], audit: [] })
+  expect(items).toEqual({ queries: [], results: [], pins: [], activity: [], schema: [], audit: [] })
 })
 
-it.each([
-  ['{"strict":false}'],
-  ['{"strict":false,"queries":[{"key":1}],"connections":[],"audit":[]}'],
-  ['{"strict":false,"queries":[],"connections":[{"id":"c","name":"n","lastAt":"x","total":0,"errors":0,"schema":null}],"audit":[]}'],
-  ['not json'],
-])('refuses a malformed overview %s', async stdout => {
+it.each([['{"strict":false}'], ['not json'], ['[]']])('refuses a malformed overview %s', async stdout => {
   const port = fakePort({
     files: { [ENV_PATH]: JSON.stringify({ node: '/node', cli: '/cli', home: '/private' }) },
     run: () => ({ exitCode: 0, stdout }),
   })
   await expect(readOverview(port.io)).rejects.toThrow()
+})
+
+it('leaves out a malformed record and keeps the rest', async () => {
+  const stdout = JSON.stringify({ ...overview, queries: [{ key: 1 }, ...overview.queries], connections: [{ id: 'x', name: 'n', lastAt: 'x', total: 0, errors: 0, schema: null }, ...overview.connections] })
+  const port = fakePort({
+    files: { [ENV_PATH]: JSON.stringify({ node: '/node', cli: '/cli', home: '/private' }) },
+    run: () => ({ exitCode: 0, stdout }),
+  })
+  const read = await readOverview(port.io)
+  if (read.strict) throw Error('Expected Standard')
+  expect(read.queries.map(q => q.key)).toEqual(['q1', 'q2'])
+  expect(read.connections.map(c => c.id)).toEqual(['c1', 'c2'])
+})
+
+it('says on the tab why the overview failed, and never points at a terminal', async () => {
+  const port = fakePort({
+    files: { [ENV_PATH]: JSON.stringify({ node: '/node', cli: '/cli', home: '/private' }) },
+    run: argv => argv[3] === 'overview' ? { exitCode: 1, stdout: '' } : { exitCode: 0, stdout: JSON.stringify({ serviceId: 'o', sequence: 1, kind: 'snapshot', pendingCount: 0, connections: [] }) },
+  })
+  await port.io.ui.open({ id: PANE, title: 'Argos' })
+  startPolling(port.io)
+  await port.advance()
+  for (const screen of ['queries', 'results', 'editor', 'pins', 'schema', 'activity', 'audit'] as const) {
+    await port.io.state.managed.update(v => ({ ...v, screen }))
+    await port.advance(1000)
+    const text = JSON.stringify(screenFrame(await port.io.state.managed.read(), 'pane').details)
+    expect(text, screen).not.toMatch(/local terminal/i)
+    if (screen !== 'editor') expect(text, screen).toContain('Could not load · the Argos service did not answer')
+  }
 })
 
 function fixture() {

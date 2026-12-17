@@ -142,3 +142,30 @@ test('Strict mode withholds the whole overview', async () => {
   });
   expect(await overview()).toEqual({ strict: true });
 });
+
+test('one unreadable connection does not empty the overview', async () => {
+  await query();
+  const broken = newConnection('sqlite');
+  await service.connections.saveConnection(
+    { ...broken, ...parseFields({ type: 'sqlite', file }, {}), name: 'Broken', enabled: true },
+    service.connections.revision()
+  );
+  const key = 'connection:' + broken.id;
+  runtime.stores.config.set(key, {
+    ...runtime.stores.config.get<Record<string, unknown>>(key),
+    policyId: 'missing-profile',
+  });
+  runtime.stores.config.set('audit:9999-ghost', {
+    at: new Date().toISOString(),
+    session: 's',
+    request: 'r',
+    action: 'execution',
+    decision: 'completed',
+    connection: 'gone',
+  });
+  const o = await overview();
+  if (o.strict) throw Error('Expected Standard');
+  expect(o.queries.map((q) => q.connection)).toEqual(['Demo']);
+  expect(o.connections.map((c) => c.name).sort()).toEqual(['Broken', 'Demo']);
+  expect(o.audit.length).toBeGreaterThan(0);
+});

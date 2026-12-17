@@ -9,8 +9,8 @@ export type Overview =
       connections: { id: string; name: string; lastAt: number | null; total: number; errors: number; schema: { tables: number; views: number; refreshedAt: number; stale: boolean } | null }[]
       audit: { key: string; at: string; action: string; decision: string; connection?: string }[]
     }
-export type OverviewScreen = 'queries' | 'pins' | 'activity' | 'schema' | 'audit'
-export const OVERVIEW_SCREENS: readonly OverviewScreen[] = ['queries', 'pins', 'activity', 'schema', 'audit']
+export type OverviewScreen = 'queries' | 'results' | 'pins' | 'activity' | 'schema' | 'audit'
+export const OVERVIEW_SCREENS: readonly OverviewScreen[] = ['queries', 'results', 'pins', 'activity', 'schema', 'audit']
 
 const two = (n: number) => String(n).padStart(2, '0')
 const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -25,7 +25,7 @@ const statement = (q: { operation: string; tables: string[] }) => [q.operation, 
 
 /** Rows for the private tabs. Strict mode gives every tab an empty list. */
 export function overviewItems(o: Overview, now: number): Record<OverviewScreen, ScreenItem[]> {
-  if (o.strict) return { queries: [], pins: [], activity: [], schema: [], audit: [] }
+  if (o.strict) return { queries: [], results: [], pins: [], activity: [], schema: [], audit: [] }
   const queries = o.queries.map((q): ScreenItem => ({
     id: q.key,
     name: when(q.at, now) + ' ' + q.connection,
@@ -61,7 +61,7 @@ export function overviewItems(o: Overview, now: number): Record<OverviewScreen, 
     summary: e.decision + (e.connection ? ' · ' + e.connection : ''),
     details: [e.at],
   }))
-  return { queries, pins: queries.filter((_, i) => o.queries[i]!.pinned), activity, schema, audit }
+  return { queries, results: queries, pins: queries.filter((_, i) => o.queries[i]!.pinned), activity, schema, audit }
 }
 
 export const overviewScreen = (screen: Screen): screen is OverviewScreen => (OVERVIEW_SCREENS as readonly string[]).includes(screen)

@@ -1,7 +1,7 @@
 import type { Port } from './port'
 import { PANE } from './state'
 import { reduce } from '../shared/reduce'
-import { readChanges, readOverview } from './cli'
+import { NOT_INSTALLED, readChanges, readOverview } from './cli'
 import { overviewItems, overviewScreen } from './overview'
 import type { Timer } from 'claude-code'
 
@@ -29,12 +29,22 @@ export async function refreshOverview(io: Port): Promise<void> {
   if (!overviewScreen(screen)) return void (overview = null)
   if (overview?.screen === screen && ++overview.polls < OVERVIEW_EVERY) return
   overview = { screen, polls: 0 }
-  const reply = await readOverview(io)
+  let reply: Awaited<ReturnType<typeof readOverview>>
+  try {
+    reply = await readOverview(io)
+  } catch (error) {
+    if (generation !== gen) return
+    // Say what failed on the tab itself, and try again on the next poll.
+    overview = null
+    const reason = error instanceof Error && error.message === NOT_INSTALLED ? 'Argos is not installed for this pane' : error instanceof Error && error.message === 'Unavailable' ? 'the Argos service did not answer. Restart it if it predates this plugin.' : 'the Argos service sent data the pane does not understand'
+    await io.state.managed.update(v => (generation !== gen ? v : { ...v, overviewError: reason }))
+    return
+  }
   if (generation !== gen) return
   const items = overviewItems(reply, Date.now())
   await io.state.managed.update(v => {
     if (generation !== gen) return v
-    let next: typeof v = { ...v, strict: reply.strict }
+    let next: typeof v = { ...v, strict: reply.strict, overviewError: undefined }
     for (const [name, rows] of Object.entries(items)) next = reduce(next, { type: 'refresh', screen: name as keyof typeof items, items: rows })
     return next
   })
@@ -82,7 +92,7 @@ export function startPolling(io: Port) {
     try {
       await refreshView(io, cursor?.sequence ?? 0)
       unavailable = false
-      // An older service has no overview. The private tabs then keep their handoff text.
+      // refreshOverview reports its own failures on the tab. Nothing here may stop the poll.
       await refreshOverview(io).catch(() => undefined)
     } catch {
       if (gen !== generation) return

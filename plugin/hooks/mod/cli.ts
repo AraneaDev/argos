@@ -64,7 +64,18 @@ const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isS
 const isFlag = (v: unknown): v is boolean => typeof v === 'boolean'
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 
-/** The private tabs' metadata. Every field is checked and copied by name; anything else fails closed. */
+/** Copy one record, or leave it out when it fails its check. */
+function keep<T>(copy: (value: unknown) => T) {
+  return (value: unknown): T[] => {
+    try {
+      return [copy(value)]
+    } catch {
+      return []
+    }
+  }
+}
+
+/** The private tabs' metadata. Every field is checked and copied by name; a record that fails is left out. */
 export async function readOverview(io: Port): Promise<Overview> {
   const env = await cliEnv(io)
   if (!env.ok || !env.value.home) throw Error(NOT_INSTALLED)
@@ -78,19 +89,19 @@ export async function readOverview(io: Port): Promise<Overview> {
   if (raw.strict !== false || !Array.isArray(queries) || !Array.isArray(connections) || !Array.isArray(audit)) throw Error('Invalid overview')
   return {
     strict: false,
-    queries: queries.map(q => {
+    queries: queries.flatMap(keep(q => {
       if (!isRecord(q) || !isString(q.key) || !isCount(q.at) || !isString(q.connection) || !isString(q.client) || !isString(q.operation) || !Array.isArray(q.tables) || !q.tables.every(isString) || (q.status !== 'ok' && q.status !== 'failed') || !isCount(q.rowCount) || !isCount(q.elapsedMs) || !isFlag(q.cached) || !isFlag(q.truncated) || !isFlag(q.pinned)) throw Error('Invalid query')
       return { key: q.key, at: q.at, connection: q.connection, client: q.client, operation: q.operation, tables: [...q.tables], status: q.status, rowCount: q.rowCount, elapsedMs: q.elapsedMs, cached: q.cached, truncated: q.truncated, pinned: q.pinned }
-    }),
-    connections: connections.map(c => {
+    })),
+    connections: connections.flatMap(keep(c => {
       if (!isRecord(c) || !isString(c.id) || !isString(c.name) || !(c.lastAt === null || isCount(c.lastAt)) || !isCount(c.total) || !isCount(c.errors)) throw Error('Invalid connection')
       const s = c.schema
       if (s !== null && (!isRecord(s) || !isCount(s.tables) || !isCount(s.views) || !isCount(s.refreshedAt) || !isFlag(s.stale))) throw Error('Invalid schema')
       return { id: c.id, name: c.name, lastAt: c.lastAt, total: c.total, errors: c.errors, schema: s && { tables: s.tables as number, views: s.views as number, refreshedAt: s.refreshedAt as number, stale: s.stale as boolean } }
-    }),
-    audit: audit.map(e => {
+    })),
+    audit: audit.flatMap(keep(e => {
       if (!isRecord(e) || !isString(e.key) || !isString(e.at) || !Number.isFinite(Date.parse(e.at)) || !isString(e.action) || !isString(e.decision) || !(e.connection === undefined || isString(e.connection))) throw Error('Invalid event')
       return { key: e.key, at: e.at, action: e.action, decision: e.decision, ...(e.connection ? { connection: e.connection } : {}) }
-    }),
+    })),
   }
 }

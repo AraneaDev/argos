@@ -60,7 +60,42 @@ export function paneOverview(
   const { recording, schemas, retention } = service;
   const enabled = service.connections.list().filter((row) => row.enabled);
   const names = new Map(enabled.map((row) => [row.id, row.name]));
-  const queries: PaneQuery[] = recording.overview({}).entries.map((row) => ({
+  // One connection that cannot be read (a broken import, a missing profile) must not empty the
+  // whole overview: each is read on its own and skipped when it fails.
+  type Entry = ReturnType<typeof recording.overview>['entries'][number];
+  const rows: Entry[] = [];
+  const connections: PaneConnection[] = [];
+  for (const row of enabled) {
+    let entries: Entry[] = [];
+    let metrics = { total: 0, errors: 0 };
+    try {
+      ({ entries, metrics } = recording.overview({ id: row.id }));
+    } catch {
+      // No activity for this connection.
+    }
+    rows.push(...entries);
+    let schema: PaneConnection['schema'];
+    try {
+      schema = schemas.summary(row.id, loadProfile(stores.config, row.policyId).revision);
+    } catch {
+      schema = null;
+    }
+    connections.push({
+      id: row.id,
+      name: row.name,
+      lastAt: entries[0]?.at ?? null,
+      total: metrics.total,
+      errors: metrics.errors,
+      schema: schema && {
+        tables: schema.tables,
+        views: schema.views,
+        refreshedAt: schema.refreshedAt,
+        stale: schema.stale,
+      },
+    });
+  }
+  rows.sort((a, b) => b.at - a.at);
+  const queries: PaneQuery[] = rows.slice(0, LIMIT).map((row) => ({
     key: row.key,
     at: row.at,
     connection: row.name,
@@ -74,38 +109,20 @@ export function paneOverview(
     truncated: row.truncated,
     pinned: row.pinned,
   }));
-  const connections: PaneConnection[] = enabled.map((row) => {
-    const { entries, metrics } = recording.overview({ id: row.id });
-    let schema: PaneConnection['schema'];
-    try {
-      schema = schemas.summary(row.id, loadProfile(stores.config, row.policyId).revision);
-    } catch {
-      // A missing profile or configuration shows as no snapshot, never as an error.
-      schema = null;
-    }
-    return {
-      id: row.id,
-      name: row.name,
-      lastAt: entries[0]?.at ?? null,
-      total: metrics.total,
-      errors: metrics.errors,
-      schema: schema && {
-        tables: schema.tables,
-        views: schema.views,
-        refreshedAt: schema.refreshedAt,
-        stale: schema.stale,
-      },
-    };
-  });
   const audit: PaneAudit[] = [];
   const days = new Map<string | undefined, number>();
   const events = stores.config.rows<SecurityEvent>('audit:');
   const recent: [string, SecurityEvent][] = [];
   for (const [key, event] of events) {
-    if (!actions.has(event.action) || !decisions.has(event.decision)) continue;
-    if (!days.has(event.connection))
-      days.set(event.connection, retention.limits(event.connection).auditDays);
-    if (Date.parse(event.at) + days.get(event.connection)! * 86400000 <= Date.now()) continue;
+    if (!event || !actions.has(event.action) || !decisions.has(event.decision)) continue;
+    if (!days.has(event.connection)) {
+      try {
+        days.set(event.connection, retention.limits(event.connection).auditDays);
+      } catch {
+        days.set(event.connection, retention.limits().auditDays);
+      }
+    }
+    if (!(Date.parse(event.at) + days.get(event.connection)! * 86400000 > Date.now())) continue;
     recent.push([key, event]);
     if (recent.length >= LIMIT * 2) {
       recent.sort(([a], [b]) => (a < b ? 1 : -1));

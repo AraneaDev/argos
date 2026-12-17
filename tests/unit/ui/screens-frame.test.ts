@@ -47,12 +47,13 @@ test('the views sit in the sidebar when wide and in the nav row when narrower', 
   expect(presses(connections(initialView(80, 30)), 'nav')).toContain('tab:schema');
 });
 
-test('a private tab without a selection says where to open it', () => {
+test('a private tab says it is loading in the pane and never points at a terminal', () => {
   const view = reduce(initialView(80, 24), { type: 'open', screen: 'activity' });
   const text = (surface: 'pane' | 'terminal') =>
     screenRows(view, surface)
       .map((r) => r.segments.map((s) => s.text).join(''))
       .join('\n');
-  expect(text('pane')).toContain('Open in the local terminal');
+  expect(text('pane')).toContain('Loading…');
+  expect(text('pane')).not.toMatch(/local terminal/i);
   expect(text('terminal')).toContain('Inspect recent activity.');
 });

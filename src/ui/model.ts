@@ -71,6 +71,8 @@ export interface ViewState extends Position {
   draft: string;
   /** Set by the pane's overview: Strict mode keeps the private tabs' rows local. */
   strict?: boolean;
+  /** Why the pane's overview could not load, shown instead of the rows. */
+  overviewError?: string;
 }
 export type Action =
   | { type: 'dismiss'; id: string }
@@ -244,6 +246,8 @@ const listTitles: Partial<Record<Screen, string>> = {
 /** What the pane says on a private tab whose overview has no rows. */
 const nothing: Partial<Record<Screen, string>> = {
   queries: 'No recorded queries yet',
+  results: 'No recorded queries yet',
+  editor: 'Ask Claude to run a query. It shows up under Queries.',
   pins: 'No pinned queries',
   activity: 'No enabled connections',
   schema: 'No enabled connections',
@@ -253,21 +257,19 @@ const nothing: Partial<Record<Screen, string>> = {
 /** One tab screen as a shared frame. */
 export function screenFrame(v: ViewState, surface: Surface): Frame {
   const records = visibleItems(v);
-  // The pane lists a private tab's metadata once the overview arrives; without it, it hands off.
+  // The pane lists a private tab's metadata once the overview arrives.
   const listed = surface === 'pane' && records.length > 0;
   const workspace = privateTab(v.screen) && !v.selectedId && !v.draft && !listed;
   const empty = !records.length && !v.draft;
   const loaded = v.items[v.screen] !== undefined && Object.hasOwn(nothing, v.screen);
+  // The pane never sends you elsewhere: it shows rows, says it is loading, or says what failed.
   const lines =
     workspace && surface === 'pane'
-      ? loaded
-        ? [
-            tabs[v.screen],
-            v.strict ? 'Strict mode keeps this in the local terminal' : nothing[v.screen]!,
-          ]
-        : queryTab(v.screen)
-          ? [queryTabs[v.screen], 'Choose a connection in the local terminal']
-          : [tabs[v.screen], 'Open in the local terminal']
+      ? v.overviewError
+        ? [tabs[v.screen], 'Could not load · ' + v.overviewError]
+        : loaded || v.screen === 'editor'
+          ? [tabs[v.screen], v.strict ? 'Hidden in Strict mode' : nothing[v.screen]!]
+          : [tabs[v.screen], 'Loading…']
       : empty || workspace
         ? guide(v)
         : details(v);
