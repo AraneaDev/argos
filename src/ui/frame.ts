@@ -1,0 +1,260 @@
+import { cells, fit, printable, type ScreenRow, type ScreenSegment } from './model.js';
+
+/** What a piece of text is. The terminal and the pane each pick the colour. */
+export type Role = NonNullable<ScreenSegment['role']>;
+export type Surface = 'terminal' | 'pane';
+
+export interface NavEntry {
+  /** The press id, such as `tab:queries` or `section:Groups`. */
+  id: string;
+  label: string;
+  current: boolean;
+  group?: string;
+}
+export interface ListEntry {
+  /** The press id, such as `row:3`. */
+  id: string;
+  label: string;
+  tag?: string;
+  selected: boolean;
+}
+export interface DetailLine {
+  label?: string;
+  value: string;
+  /** Makes the line a button with this press id. */
+  press?: string;
+}
+export interface Binding {
+  /** The press key: `up`, `enter`, `escape`, `m` and so on. */
+  action: string;
+  label: string;
+}
+/** One view, described by its parts. `layoutFrame` decides where they go. */
+export interface Frame {
+  title: string;
+  count?: number;
+  status?: string;
+  /** Makes the status a button with this press id. */
+  statusPress?: string;
+  nav: NavEntry[];
+  listTitle?: string;
+  position?: string;
+  list: ListEntry[];
+  scroll: number;
+  details: DetailLine[];
+  detailScroll: number;
+  focus: 'list' | 'detail';
+  notice?: { text: string; warning: boolean };
+  empty?: string;
+  bindings: Binding[];
+}
+
+const terminalKeys: Record<string, string> = {
+  up: '↑',
+  down: '↓',
+  left: '←',
+  right: '→',
+  enter: 'Enter',
+  escape: 'Esc',
+};
+// Claude Code keeps arrows, Enter and Escape for itself.
+const paneKeys: Record<string, string> = {
+  up: 'k',
+  down: 'j',
+  left: 'h',
+  right: 'l',
+  enter: 'd',
+  escape: 'b',
+};
+/** The key a person presses for `action` on `surface`. */
+export function keyName(action: string, surface: Surface) {
+  const names = surface === 'pane' ? paneKeys : terminalKeys;
+  return Object.hasOwn(names, action) ? names[action] : action;
+}
+
+const SIDEBAR_WIDTH = 110;
+const SPLIT_WIDTH = 72;
+const SIDEBAR_ROWS = 14;
+const GAP = ' │ ';
+const ruled = (height: number) => height >= 9;
+const bodyRows = (height: number) => Math.max(0, height - 2 - (ruled(height) ? 2 : 0));
+
+/** Content widths of each column, 0 when hidden. Dividers come on top. */
+export function frameColumns(width: number, height: number, hasDetails: boolean) {
+  const sidebar =
+    width >= SIDEBAR_WIDTH && bodyRows(height) >= SIDEBAR_ROWS
+      ? Math.min(24, Math.floor(width * 0.18))
+      : 0;
+  const rest = sidebar ? width - sidebar - GAP.length : width;
+  const details = hasDetails && width >= SPLIT_WIDTH ? Math.floor(rest * 0.45) : 0;
+  const list = details ? rest - details - GAP.length : rest;
+  return { sidebar, list, details };
+}
+
+const seg = (text: string, role: Role, press?: string): ScreenSegment => ({
+  text,
+  role,
+  ...(press ? { press: { id: press, label: text } } : {}),
+});
+/** Clip to `width` and pad with spaces so every column keeps its edge. */
+function cell(text: string, width: number) {
+  const clipped = fit(text, width);
+  return clipped + ' '.repeat(Math.max(0, width - cells(clipped)));
+}
+/** A label on the left and a tag flush right, inside `width`. */
+function spread(left: string, right: string, width: number) {
+  const tag = right && cells(right) + 2 <= width / 2 ? right : '';
+  const room = width - (tag ? cells(tag) + 1 : 0);
+  return cell(left, room) + (tag ? ' ' + tag : '');
+}
+
+function titleRow(frame: Frame, width: number): ScreenSegment[] {
+  const branded = width >= 52;
+  const logo = branded ? '◈ argos · ' : '';
+  const title = printable(frame.title) + (frame.count ? '  ·  ' + frame.count : '');
+  const status = frame.status ? printable(frame.status) : '';
+  const room = width - cells(logo);
+  const badge = status && cells(status) + 2 <= room / 2 ? status : '';
+  const label = cell(title, room - (badge ? cells(badge) + 1 : 0));
+  return [
+    ...(logo ? [seg('◈ argos', 'heading'), seg(' · ', 'muted')] : []),
+    seg(label, 'heading'),
+    ...(badge ? [seg(' ', 'plain'), seg(badge, 'secondary', frame.statusPress)] : []),
+  ];
+}
+
+/** One row of tabs; slides so the current one stays visible. */
+function navRow(entries: NavEntry[], width: number): ScreenSegment[] {
+  const texts = entries.map((e) => ' ' + printable(e.label) + ' ');
+  const current = Math.max(
+    0,
+    entries.findIndex((e) => e.current)
+  );
+  let first = 0,
+    last = texts.length;
+  const span = () => texts.slice(first, last).reduce((n, t) => n + cells(t), 0);
+  while (last - first > 1 && span() > width) {
+    if (current - first > last - 1 - current) first++;
+    else last--;
+  }
+  const out = entries
+    .slice(first, last)
+    .map((e, i) => seg(fit(texts[first + i], width), e.current ? 'selected' : 'muted', e.id));
+  const used = out.reduce((n, s) => n + cells(s.text), 0);
+  if (used < width) out.push(seg(' '.repeat(width - used), 'plain'));
+  return out;
+}
+
+function sidebarLines(entries: NavEntry[], width: number): ScreenSegment[] {
+  const lines: ScreenSegment[] = [];
+  let group: string | undefined;
+  for (const e of entries) {
+    if (e.group !== undefined && e.group !== group) {
+      if (group !== undefined) lines.push(seg(cell('', width), 'plain'));
+      lines.push(seg(cell(printable(e.group), width), 'secondary'));
+      group = e.group;
+    }
+    const text = cell((e.current ? '▸ ' : '  ') + printable(e.label), width);
+    lines.push(seg(text, e.current ? 'heading' : 'plain', e.id));
+  }
+  return lines;
+}
+
+function listLines(frame: Frame, width: number, rows: number): ScreenSegment[][] {
+  const lines: ScreenSegment[][] = [];
+  if (frame.listTitle && rows > frame.list.length) {
+    const position = frame.position ? printable(frame.position) : '';
+    lines.push([seg(spread(printable(frame.listTitle), position, width), 'heading')]);
+  }
+  if (!frame.list.length && frame.empty) lines.push([seg(cell(frame.empty, width), 'muted')]);
+  for (const item of frame.list.slice(frame.scroll)) {
+    const label = (item.selected ? '› ' : '  ') + printable(item.label);
+    const text = spread(label, item.tag ? printable(item.tag) : '', width);
+    lines.push([seg(text, item.selected ? 'selected' : 'plain', item.id)]);
+  }
+  return lines;
+}
+
+function detailLines(frame: Frame, width: number): ScreenSegment[][] {
+  const labelWidth = Math.min(
+    14,
+    Math.max(0, ...frame.details.map((d) => (d.label ? cells(d.label) + 2 : 0)))
+  );
+  return frame.details.slice(frame.detailScroll).map((d, i) => {
+    const first = i + frame.detailScroll === 0 && !d.label;
+    const label = d.label ? cell(printable(d.label), labelWidth) : '';
+    const value = cell(printable(d.value), width - cells(label));
+    if (d.press) return [seg(cell(label + value, width), 'accent', d.press)];
+    if (!label) return [seg(value, first ? 'heading' : 'plain')];
+    return [seg(label, 'muted'), seg(value, 'plain')];
+  });
+}
+
+function footer(bindings: Binding[], width: number, surface: Surface): ScreenSegment[] {
+  const parts = bindings.map((b) => ({
+    key: keyName(b.action, surface),
+    label: ' ' + b.label,
+    action: b.action,
+  }));
+  const size = (n: number) =>
+    parts.slice(0, n).reduce((sum, p) => sum + cells(p.key + p.label), 0) + 3 * (n - 1);
+  let count = parts.length;
+  while (count > 1 && size(count) > width) count--;
+  const out: ScreenSegment[] = [];
+  let used = 0;
+  for (const [i, p] of parts.slice(0, count).entries()) {
+    if (i) out.push(seg('   ', 'plain'));
+    const key = fit(p.key, width - used - (i ? 3 : 0));
+    const label = fit(p.label, width - used - (i ? 3 : 0) - cells(key));
+    out.push(seg(key, 'accent', 'key:' + p.action));
+    if (label) out.push(seg(label, 'muted'));
+    used = out.reduce((n, s) => n + cells(s.text), 0);
+  }
+  if (used < width) out.push(seg(' '.repeat(width - used), 'plain'));
+  return out;
+}
+
+/** Lay a frame out for both surfaces. Every row is exactly `width` cells. */
+export function layoutFrame(
+  frame: Frame,
+  width: number,
+  height: number,
+  surface: Surface
+): ScreenRow[] {
+  if (width <= 0 || height <= 0) return [];
+  const columns = frameColumns(width, height, frame.details.length > 0 && frame.list.length > 0);
+  const rows: ScreenRow[] = [{ key: 'title', segments: titleRow(frame, width) }];
+  if (!columns.sidebar && frame.nav.length)
+    rows.push({ key: 'nav', segments: navRow(frame.nav, width) });
+  const rule = ruled(height);
+  if (rule) rows.push({ key: 'rule-top', segments: [seg('─'.repeat(width), 'divider')] });
+  const body = Math.max(0, height - rows.length - 1 - (rule ? 1 : 0));
+  const sidebar = columns.sidebar ? sidebarLines(frame.nav, columns.sidebar) : [];
+  const showDetails = columns.details > 0 || frame.focus === 'detail' || !frame.list.length;
+  const main =
+    columns.details || !showDetails
+      ? listLines(frame, columns.list, body)
+      : detailLines(frame, columns.list);
+  const side = columns.details ? detailLines(frame, columns.details) : [];
+  const notice = frame.notice
+    ? seg(cell(printable(frame.notice.text), width), frame.notice.warning ? 'warning' : 'muted')
+    : undefined;
+  const room = body - (notice ? 1 : 0);
+  for (let i = 0; i < room; i++) {
+    const segments: ScreenSegment[] = [];
+    if (columns.sidebar) {
+      segments.push(sidebar[i] ?? seg(' '.repeat(columns.sidebar), 'plain'));
+      segments.push(seg(GAP, 'divider'));
+    }
+    segments.push(...(main[i] ?? [seg(' '.repeat(columns.list), 'plain')]));
+    if (columns.details) {
+      segments.push(seg(GAP, 'divider'));
+      segments.push(...(side[i] ?? [seg(' '.repeat(columns.details), 'plain')]));
+    }
+    rows.push({ key: 'body:' + i, segments });
+  }
+  if (notice && body > 0) rows.push({ key: 'notice', segments: [notice] });
+  if (rule) rows.push({ key: 'rule-bottom', segments: [seg('─'.repeat(width), 'divider')] });
+  rows.push({ key: 'keys', segments: footer(frame.bindings, width, surface) });
+  return rows.slice(Math.max(0, rows.length - height));
+}

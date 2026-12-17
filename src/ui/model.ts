@@ -88,6 +88,9 @@ export interface ScreenSegment {
   bg?: string;
   press?: { id: string; label: string; hotkey?: string };
   hidden?: true;
+  /** What the text is, for each surface to colour: see `Role` in frame.ts. */
+  role?:
+    'heading' | 'accent' | 'secondary' | 'muted' | 'divider' | 'warning' | 'selected' | 'plain';
 }
 export interface ScreenRow {
   key: string;

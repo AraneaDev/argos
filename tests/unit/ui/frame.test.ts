@@ -1,0 +1,150 @@
+import { frameColumns, keyName, layoutFrame, type Frame } from '../../../src/ui/frame.js';
+import { cells, type ScreenRow } from '../../../src/ui/model.js';
+
+const work = ['Queries', 'Schema', 'Editor', 'Connections', 'Pins', 'Results'];
+const manage = ['Settings', 'Security', 'Credentials', 'Audit', 'Activity', 'Approvals'];
+const nav = [...work, ...manage].map((label, i) => ({
+  id: 'tab:' + label.toLowerCase(),
+  label: (i < 9 ? i + 1 + ' ' : '') + label,
+  current: label === 'Connections',
+  group: i < 6 ? 'WORK' : 'MANAGE',
+}));
+
+function frame(overrides: Partial<Frame> = {}): Frame {
+  return {
+    title: 'Connections',
+    nav,
+    listTitle: 'Enabled connections',
+    position: '1 of 3',
+    list: [
+      { id: 'row:0', label: 'analytics', tag: 'sqlite', selected: true },
+      { id: 'row:1', label: 'catalog', tag: 'sqlite', selected: false },
+      { id: 'row:2', label: 'inventory', tag: 'sqlite', selected: false },
+    ],
+    scroll: 0,
+    details: [{ value: 'analytics' }, { label: 'Revision', value: '1' }],
+    detailScroll: 0,
+    focus: 'list',
+    bindings: [
+      { action: 'up', label: 'Move' },
+      { action: 'enter', label: 'Open' },
+      { action: 'm', label: 'Manage' },
+      { action: 'a', label: 'Approvals' },
+    ],
+    ...overrides,
+  };
+}
+
+const text = (row: ScreenRow) => row.segments.map((s) => s.text).join('');
+const width = (row: ScreenRow) => cells(text(row));
+const all = (rows: ScreenRow[]) => rows.flatMap((r) => r.segments);
+
+describe('frameColumns', () => {
+  it('shows sidebar, list and details from 110 columns', () => {
+    const c = frameColumns(110, 24, true);
+    expect(c.sidebar).toBeGreaterThan(0);
+    expect(c.list).toBeGreaterThan(0);
+    expect(c.details).toBeGreaterThan(0);
+  });
+  it('folds the sidebar below 110 columns but keeps details from 72', () => {
+    expect(frameColumns(109, 24, true).sidebar).toBe(0);
+    expect(frameColumns(109, 24, true).details).toBeGreaterThan(0);
+    expect(frameColumns(72, 24, true).details).toBeGreaterThan(0);
+  });
+  it('shows only the list below 72 columns', () => {
+    const c = frameColumns(71, 24, true);
+    expect(c.sidebar).toBe(0);
+    expect(c.details).toBe(0);
+  });
+  it('folds the sidebar when the body is shorter than 14 rows', () => {
+    expect(frameColumns(120, 16, true).sidebar).toBe(0);
+    expect(frameColumns(120, 24, true).sidebar).toBeGreaterThan(0);
+  });
+  it('has no details column without details', () => {
+    expect(frameColumns(120, 24, false).details).toBe(0);
+  });
+});
+
+describe('layoutFrame', () => {
+  it('fills every row of a wide frame to the exact width with the footer last', () => {
+    const rows = layoutFrame(frame(), 140, 24, 'terminal');
+    expect(rows).toHaveLength(24);
+    for (const row of rows) expect(width(row)).toBe(140);
+    expect(rows[rows.length - 1].key).toBe('keys');
+  });
+  it('marks the selected entry and shows the sidebar groups', () => {
+    const rows = layoutFrame(frame(), 140, 24, 'terminal');
+    const selected = all(rows).find((s) => s.press?.id === 'row:0');
+    expect(selected?.role).toBe('selected');
+    expect(selected?.text.startsWith('› ')).toBe(true);
+    const headings = all(rows)
+      .filter((s) => s.role === 'secondary')
+      .map((s) => s.text.trim());
+    expect(headings).toEqual(expect.arrayContaining(['WORK', 'MANAGE']));
+  });
+  it('switches columns exactly at 110 and 72 columns without widening a row', () => {
+    for (const w of [109, 110, 71, 72]) {
+      const rows = layoutFrame(frame(), w, 24, 'pane');
+      for (const row of rows) expect(width(row)).toBe(w);
+      const sidebar = all(rows).some((s) => s.text.trim() === 'WORK');
+      expect(sidebar).toBe(w >= 110);
+      const details = rows.some((r) => text(r).includes('Revision'));
+      expect(details).toBe(w >= 72);
+    }
+  });
+  it('puts the views in one nav row on a narrow frame', () => {
+    const rows = layoutFrame(frame(), 60, 24, 'pane');
+    expect(all(rows).some((s) => s.text.trim() === 'WORK')).toBe(false);
+    const row = rows.find((r) => r.key === 'nav');
+    expect(row?.segments.some((s) => s.press?.id === 'tab:connections')).toBe(true);
+  });
+  it('sanitises and clips user text in narrow columns', () => {
+    const odd = '名前\u202e\x1b[31m' + 'x'.repeat(200);
+    const rows = layoutFrame(
+      frame({
+        list: [{ id: 'row:0', label: odd, tag: odd, selected: true }],
+        details: [{ value: odd }],
+      }),
+      110,
+      24,
+      'terminal'
+    );
+    for (const row of rows) {
+      expect(width(row)).toBe(110);
+      expect(text(row)).not.toMatch(/[\x1b\u202e]/);
+    }
+  });
+  it('names keys per surface and makes each key pressable', () => {
+    const footer = (surface: 'terminal' | 'pane') =>
+      layoutFrame(frame(), 140, 24, surface).find((r) => r.key === 'keys')!;
+    expect(text(footer('terminal'))).toContain('↑ Move');
+    expect(text(footer('terminal'))).toContain('Enter Open');
+    expect(text(footer('pane'))).toContain('k Move');
+    expect(text(footer('pane'))).toContain('d Open');
+    const key = footer('pane').segments.find((s) => s.press?.id === 'key:enter');
+    expect(key?.role).toBe('accent');
+    expect(key?.text).toBe('d');
+  });
+  it('drops bindings from the end to fit a narrow footer', () => {
+    const rows = layoutFrame(frame(), 30, 24, 'terminal');
+    const footer = rows.find((r) => r.key === 'keys')!;
+    expect(width(footer)).toBe(30);
+    expect(text(footer)).toContain('↑ Move');
+    expect(text(footer)).not.toContain('Approvals');
+  });
+  it('shows details in place of the list when a narrow frame focuses them', () => {
+    const rows = layoutFrame(frame({ focus: 'detail' }), 60, 24, 'pane');
+    expect(rows.some((r) => text(r).includes('Revision'))).toBe(true);
+    expect(rows.some((r) => text(r).includes('catalog'))).toBe(false);
+  });
+});
+
+describe('keyName', () => {
+  it('maps reserved keys for the pane and arrows for the terminal', () => {
+    expect(keyName('down', 'terminal')).toBe('↓');
+    expect(keyName('escape', 'terminal')).toBe('Esc');
+    expect(keyName('down', 'pane')).toBe('j');
+    expect(keyName('escape', 'pane')).toBe('b');
+    expect(keyName('m', 'pane')).toBe('m');
+  });
+});
