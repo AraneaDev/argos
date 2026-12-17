@@ -252,7 +252,8 @@ export function createSchemaCache(
    * Null when there is none, or when it was taken under another configuration
    * or permission profile: its counts could then include objects now hidden.
    */
-  function summary(id: string, policyRevision: number) {
+  /** The saved snapshot, only while it belongs to this connection and this policy revision. */
+  function saved(id: string, policyRevision: number) {
     const saved = cache.get<Snapshot>(storageKey(id));
     if (!saved || saved.policyRevision !== policyRevision) return null;
     const identity = createHash('sha256')
@@ -260,16 +261,33 @@ export function createSchemaCache(
       .digest('hex');
     if (saved.identity !== identity) return null;
     const now = Date.now();
-    const views = saved.current.tables.filter((t) => t.kind === 'view').length;
+    const stale =
+      saved.failed === true ||
+      now < saved.refreshedAt ||
+      now >= saved.refreshedAt + interval(id) * 1000;
+    return { saved, stale };
+  }
+  /** The stored structure the policy shows, without reading the database. */
+  function detail(id: string, policyRevision: number) {
+    const found = saved(id, policyRevision);
+    if (!found) return null;
     return {
-      tables: saved.current.tables.length - views,
-      views,
-      refreshedAt: saved.refreshedAt,
-      stale:
-        saved.failed === true ||
-        now < saved.refreshedAt ||
-        now >= saved.refreshedAt + interval(id) * 1000,
+      structure: found.saved.current,
+      refreshedAt: found.saved.refreshedAt,
+      stale: found.stale,
     };
   }
-  return { inspect, guard, invalidate, configure, interval, summary };
+  function summary(id: string, policyRevision: number) {
+    const found = saved(id, policyRevision);
+    if (!found) return null;
+    const saved_ = found.saved;
+    const views = saved_.current.tables.filter((t) => t.kind === 'view').length;
+    return {
+      tables: saved_.current.tables.length - views,
+      views,
+      refreshedAt: saved_.refreshedAt,
+      stale: found.stale,
+    };
+  }
+  return { inspect, guard, invalidate, configure, interval, summary, detail };
 }

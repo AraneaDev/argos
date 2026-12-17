@@ -3,6 +3,7 @@ import { isAbsolute } from 'node:path';
 import { connectLocal } from '../service/lifecycle.js';
 import { request } from '../service/router.js';
 import type { PaneOverview } from '../service/overview.js';
+import type { PaneDetail } from '../service/detail.js';
 
 /** Explicit projection of the pane overview, nested records included. No future fields. */
 export function projectOverview(reply: PaneOverview): PaneOverview {
@@ -13,6 +14,7 @@ export function projectOverview(reply: PaneOverview): PaneOverview {
       key: q.key,
       at: q.at,
       connection: q.connection,
+      connectionId: q.connectionId,
       client: q.client,
       operation: q.operation,
       tables: q.tables.map(String),
@@ -43,6 +45,48 @@ export function projectOverview(reply: PaneOverview): PaneOverview {
       decision: e.decision,
       ...(e.connection ? { connection: e.connection } : {}),
     })),
+  };
+}
+
+/** Explicit projection of one detail reply. No future fields. */
+export function projectDetail(reply: PaneDetail): PaneDetail {
+  if (reply === null) return null;
+  if ('strict' in reply) return { strict: true };
+  if (reply.kind === 'query')
+    return {
+      kind: 'query',
+      sql: reply.sql === null ? null : String(reply.sql),
+      columns: reply.columns.map(String),
+      rows: reply.rows.map((r) => r.map(String)),
+      rowCount: reply.rowCount,
+      transformed: reply.transformed.map(String),
+    };
+  return {
+    kind: 'schema',
+    refreshedAt: reply.refreshedAt,
+    stale: reply.stale,
+    tables: reply.tables.map((t) => ({
+      schema: String(t.schema),
+      name: String(t.name),
+      kind: t.kind === 'view' ? 'view' : 'table',
+      columns: t.columns,
+    })),
+    ...(reply.table
+      ? {
+          table: {
+            schema: String(reply.table.schema),
+            name: String(reply.table.name),
+            columns: reply.table.columns.map((c) => ({
+              name: String(c.name),
+              type: String(c.type),
+              nullable: c.nullable === true,
+              key: c.key === 'PK' || c.key === 'FK' ? c.key : '',
+            })),
+            out: reply.table.out.map((x) => ({ from: String(x.from), to: String(x.to) })),
+            in: reply.table.in.map((x) => ({ from: String(x.from), to: String(x.to) })),
+          },
+        }
+      : {}),
   };
 }
 
@@ -87,6 +131,20 @@ async function answer(args: string[]) {
     const client = await connectLocal(home);
     try {
       return projectOverview(await request(client, 'pane.overview', null));
+    } finally {
+      client.close();
+    }
+  }
+  if (operation === 'detail' && home && isAbsolute(home) && args.length === 3) {
+    let input: unknown;
+    try {
+      input = JSON.parse(args[2]);
+    } catch {
+      throw Error('Unsupported pane request');
+    }
+    const client = await connectLocal(home);
+    try {
+      return projectDetail(await request(client, 'pane.detail', input)) ?? { none: true };
     } finally {
       client.close();
     }

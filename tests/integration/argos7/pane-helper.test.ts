@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { openStores } from '../../../src/storage/stores.js';
-import { paneHelper, projectOverview } from '../../../src/cli/helper.js';
+import { paneHelper, projectDetail, projectOverview } from '../../../src/cli/helper.js';
 
 test.each([
   ['tool'],
@@ -148,4 +148,40 @@ test('the installed CLI proxy returns an empty overview for a fresh home', async
     await delay(700);
     rmSync(home, { recursive: true, force: true });
   }
+});
+
+test('the detail projection copies named fields only', () => {
+  const query = projectDetail({
+    kind: 'query',
+    sql: 'SELECT 1',
+    columns: ['a'],
+    rows: [['1']],
+    rowCount: 1,
+    transformed: [],
+    session: 'secret',
+  } as never);
+  expect(query).toEqual({
+    kind: 'query',
+    sql: 'SELECT 1',
+    columns: ['a'],
+    rows: [['1']],
+    rowCount: 1,
+    transformed: [],
+  });
+  const schema = projectDetail({
+    kind: 'schema',
+    refreshedAt: 1,
+    stale: false,
+    tables: [{ schema: 'main', name: 't', kind: 'table', columns: 1, extra: 'x' }],
+    table: {
+      schema: 'main',
+      name: 't',
+      columns: [{ name: 'c', type: 'INT', nullable: false, key: 'PK', ddl: 'x' }],
+      out: [],
+      in: [],
+    },
+  } as never);
+  expect(JSON.stringify(schema)).not.toMatch(/extra|ddl/);
+  expect(projectDetail({ strict: true, sql: 'x' } as never)).toEqual({ strict: true });
+  expect(projectDetail(null)).toBeNull();
 });

@@ -6,6 +6,8 @@ import type { SecurityEvent } from '../utils/audit-logger.js';
 
 export interface PaneQuery {
   key: string;
+  /** The connection's id, for asking `pane.detail` about this query. */
+  connectionId: string;
   at: number;
   connection: string;
   client: string;
@@ -46,7 +48,7 @@ export type PaneOverview =
 const LIMIT = 50;
 
 /** Strict unless the saved policy is explicitly Standard. Unconfigured means Standard. */
-function strict(stores: Stores) {
+export function strictPane(stores: Stores) {
   const saved = stores.config.get<{ settings?: { mode?: unknown } }>('security:management');
   return saved !== undefined && saved.settings?.mode !== 'standard';
 }
@@ -123,7 +125,7 @@ export function paneOverview(
   stores: Stores,
   service: ReturnType<typeof createDiagnostics>
 ): PaneOverview {
-  if (strict(stores)) return { strict: true };
+  if (strictPane(stores)) return { strict: true };
   const { recording, schemas, retention } = service;
   const enabled = enabledConnections(stores, service);
   const names = new Map(enabled.map((row) => [row.id, row.name]));
@@ -166,6 +168,7 @@ export function paneOverview(
     key: row.key,
     at: row.at,
     connection: row.name,
+    connectionId: row.id,
     client: row.client,
     operation: row.operation ?? 'OTHER',
     tables: [...(row.tables ?? [])],

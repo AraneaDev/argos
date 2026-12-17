@@ -9,6 +9,7 @@ import type { Stores } from '../storage/stores.js';
 import type { ToolDispatchFn } from '../tools/dispatcher.js';
 import type { MCPToolResponse } from '../types/index.js';
 import { paneOverview, type PaneOverview } from './overview.js';
+import { detailRequest, paneDetail, type PaneDetail } from './detail.js';
 import { RequestError, type LocalClient, type Session } from './protocol.js';
 
 interface Cursor {
@@ -35,6 +36,7 @@ export interface Operations extends Controls {
       );
   };
   'pane.overview': { input: null; result: PaneOverview };
+  'pane.detail': { input: unknown; result: PaneDetail };
   editor: { input: { id: string; revision: number; sql: string }; result: MCPToolResponse };
   tool: {
     input: { name: string; args: Record<string, unknown>; expectedRevision: number };
@@ -77,6 +79,11 @@ export function createRouter(
     if (op === 'doctor' && input === null && doctor) return doctor();
     if (op === 'pane.overview' && input === null && service)
       return paneOverview(stores, service) satisfies Operations['pane.overview']['result'];
+    if (op === 'pane.detail' && service) {
+      const request = detailRequest(input);
+      if (!request) throw Error('Invalid detail request');
+      return paneDetail(stores, service, request) satisfies Operations['pane.detail']['result'];
+    }
     if (op === 'status' && input === null)
       return {
         serviceId,

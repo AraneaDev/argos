@@ -68,6 +68,7 @@ test('recent queries show operation and tables, never SQL text, literals or valu
       key: expect.any(String),
       at: expect.any(Number),
       connection: 'Demo',
+      connectionId: id,
       client: expect.any(String),
       operation: 'SELECT',
       tables: ['sample'],
