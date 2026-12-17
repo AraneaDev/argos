@@ -276,3 +276,11 @@ test('revocation skips name checks on changed and unrelated legacy entries', asy
   expect(manager.get('legacy').name).toBe('token=legacy');
   expect(invalidate).toHaveBeenLastCalledWith(['legacy']);
 });
+test('MySQL form explains how to verify the endpoint when given an IP address', async () => {
+  const form = connectionForm(manager);
+  await form.dispatch({ type: 'new', adapter: 'mysql' });
+  const view = await form.dispatch({ type: 'set', field: 'host', value: '127.0.0.1' });
+  expect(view.notice).toMatch(/DNS/);
+  const updated = await form.dispatch({ type: 'set', field: 'host', value: 'db.example.test' });
+  expect(updated.notice).toBe('');
+});

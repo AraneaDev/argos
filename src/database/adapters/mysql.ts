@@ -2,6 +2,7 @@
  * MySQL Database Adapter
  */
 
+import { createConnection, isIP } from 'node:net';
 import * as mysql from 'mysql2/promise';
 import type {
   Connection as MySQLConnection,
@@ -61,9 +62,10 @@ export class MySQLAdapter extends DatabaseAdapter {
       const username = this.config.username as string;
       const password = this.config.password as string;
 
+      const port = this.parseConfigValue(this.config.port, 'number', 3306);
       const poolConfig: mysql.PoolOptions = {
         host,
-        port: this.parseConfigValue(this.config.port, 'number', 3306),
+        port,
         database,
         user: username,
         password,
@@ -73,7 +75,22 @@ export class MySQLAdapter extends DatabaseAdapter {
       };
 
       if (this.requiresTls()) {
-        poolConfig.ssl = { rejectUnauthorized: this.verifyServerCertificate() };
+        const verify = this.verifyServerCertificate();
+        const identity = this.config.tls_servername ?? host;
+        // mysql2 omits servername for IP literals. With its preconnected
+        // socket Node can then verify against localhost instead of the IP.
+        if (verify && (!identity || isIP(identity)))
+          throw Error('Use a DNS name for verified MySQL TLS');
+        poolConfig.ssl = verify
+          ? { rejectUnauthorized: true, verifyIdentity: true }
+          : { rejectUnauthorized: false };
+        if (identity !== host) {
+          // mysql2 derives both SNI and the verified name from host. Only
+          // the transport connects to the SSH tunnel's local address.
+          poolConfig.host = identity;
+          poolConfig.stream = () =>
+            createConnection({ host, port, noDelay: true, keepAlive: true });
+        }
       }
       const azureHost = this.azureHost();
       if (azureHost && !username.includes('@')) {

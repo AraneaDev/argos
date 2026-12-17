@@ -26,6 +26,8 @@ Choose **New connection**, select the adapter and set **Database credential**. F
 
 New network connections start with TLS and certificate verification enabled. Verify the hostname and trusted certificate chain before connecting. Review timeouts, row, batch and complexity limits in the form. Keep a database role with only the required grants. See [Permissions](./permissions.md#database-access) for the read-only role check.
 
+For verified MySQL TLS use a DNS name on the server certificate. Through SSH, enter the database DNS name reachable from the bastion. Argos checks that name while connecting to the local tunnel. The MySQL driver cannot reliably verify an IP address on its TLS socket, so Argos refuses verified MySQL connections to IP literals.
+
 ### Azure CLI
 
 For Azure Database for PostgreSQL and Azure SQL, install the Azure CLI in the service environment and sign in with `az login` as a dedicated reader mapped in the database. For a separate local profile, set `AZURE_CONFIG_DIR` before signing in. Select `azure-cli` as the credential provider, choose `postgresql` or `sqlserver` and supply the tenant GUID and absolute Azure directory where needed. Select that credential on the matching connection and check **authentication**, tenant and directory agree. Use the mapped PostgreSQL username for PostgreSQL. Azure authentication requires verified TLS. Check the effective database identity before allowing agent access.

@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import {
   adapterFields,
   boolFields,
@@ -120,7 +121,13 @@ export function connectionForm(manager: Connections, catalog: () => Catalog = ()
       revision: expected,
       review,
       outcomes,
-      notice,
+      notice:
+        fields.type === 'mysql' &&
+        fields.ssl === 'true' &&
+        fields.ssl_verify !== 'false' &&
+        isIP(fields.host ?? '')
+          ? 'Use a DNS name for verified MySQL TLS.'
+          : notice,
       adapters,
       actions: review
         ? ['confirm', 'cancel']
