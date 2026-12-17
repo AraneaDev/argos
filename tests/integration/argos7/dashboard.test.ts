@@ -75,7 +75,7 @@ test('wide list keeps the selected record anchored while entering details', () =
   expect(list.join(' ')).toContain('Enabled connections');
   expect(list.join(' ')).toContain('› Orders');
   const detail = lines(reduce(view, { type: 'enter' }));
-  expect(detail.join(' ')).toContain('› Details');
+  expect(detail.join(' ')).toContain('▸ Details');
   expect(detail.join(' ')).toContain('Revision 4');
   expect(detail.join(' ')).toContain('Esc Back');
   expect(detail).toHaveLength(14);

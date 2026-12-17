@@ -1,4 +1,11 @@
-import { layoutFrame, type Binding, type Frame, type Surface } from './frame.js';
+import {
+  layoutFrame,
+  type Binding,
+  type DetailLine,
+  type Frame,
+  type Surface,
+  type Tile,
+} from './frame.js';
 // Plain values only. Adapters keep transport, credentials and protected views outside this model.
 export const tabs = {
   queries: 'Queries',
@@ -75,6 +82,12 @@ export interface ViewState extends Position {
   overviewError?: string;
   /** The pane's service is running with its encrypted storage still locked. */
   locked?: boolean;
+  /** Stat tiles per tab, set by the pane from its overview. */
+  tiles?: Partial<Record<Screen, Tile[]>>;
+  /** Rich details for one item (a query's statement and result, a table's columns), by item id. */
+  detail?: { id: string; lines: DetailLine[] };
+  /** The connection whose schema the Schema tab shows in the pane. */
+  schemaConnection?: string;
 }
 export type Action =
   | { type: 'dismiss'; id: string }
@@ -231,7 +244,8 @@ function bindings(v: ViewState, surface: Surface, workspace: boolean): Binding[]
   if (v.focus === 'detail' || v.returnTo) add('escape', 'Back');
   // The pane hands every private tab to the local terminal with o, rows or not.
   if (workspace && surface === 'terminal') add('enter', 'Open');
-  if (surface === 'pane' && privateTab(v.screen)) add('o', workspace ? 'Open' : 'Open locally');
+  // Only a tab the pane cannot show yet offers the hand-off; a listed tab shows its data here.
+  if (surface === 'pane' && privateTab(v.screen) && workspace) add('o', 'Open');
   add('m', 'Manage');
   if (!workspace && v.selectedId && v.focus === 'list') add('enter', 'Details');
   add('left', '');
@@ -247,15 +261,29 @@ function bindings(v: ViewState, surface: Surface, workspace: boolean): Binding[]
     add('[', 'Prev');
     add(']', 'Next');
   }
+  if (surface === 'pane' && v.screen === 'schema' && (v.items.connections?.length ?? 0) > 1)
+    add('n', 'Next connection');
   if (v.screen === 'editor' && v.draft.trim()) add('r', 'Run');
   if (v.screen !== 'approvals') add('a', 'Approvals');
   if (surface === 'terminal') add('q', 'Quit');
   return out;
 }
 
-const listTitles: Partial<Record<Screen, string>> = {
-  connections: 'Enabled connections',
-  approvals: 'Pending approvals',
+const listTitles: Partial<Record<Screen, [string, string]>> = {
+  connections: ['Enabled connections', '◆'],
+  approvals: ['Waiting', '⚠'],
+  queries: ['History', '≡'],
+  results: ['Results', '◇'],
+  pins: ['Pinned', '★'],
+  activity: ['Connections', '◆'],
+  schema: ['Tables', '■'],
+  audit: ['Events', '⚑'],
+};
+/** The details column's title per tab: a query shows its statement first. */
+const detailTitles: Partial<Record<Screen, [string, string]>> = {
+  queries: ['Query', '›_'],
+  results: ['Query', '›_'],
+  pins: ['Query', '›_'],
 };
 
 /** What the pane says on a private tab whose overview has no rows. */
@@ -265,7 +293,7 @@ const nothing: Partial<Record<Screen, string>> = {
   editor: 'Ask Claude to run a query. It shows up under Queries.',
   pins: 'No pinned queries',
   activity: 'No enabled connections',
-  schema: 'No enabled connections',
+  schema: 'No schema snapshot yet. Ask Claude for the schema of this connection.',
   audit: 'No recent security events',
 };
 
@@ -292,8 +320,15 @@ export function screenFrame(v: ViewState, surface: Surface): Frame {
           ? guide(v)
           : details(v);
   const at = records.findIndex((i) => i.id === v.selectedId);
+  const rich =
+    v.detail && v.detail.id === v.selectedId && !workspace && !empty ? v.detail.lines : null;
+  const [detailTitle, detailIcon] = detailTitles[v.screen] ?? ['Details', '›'];
+  const tiles = v.tiles?.[v.screen];
+  const chips = (v.items.connections ?? []).map((c) => ({ label: c.name }));
   return {
     title: tabs[v.screen],
+    ...(chips.length ? { chips } : {}),
+    ...(tiles?.length && !v.locked ? { tiles } : {}),
     ...(records.length ? { count: records.length } : {}),
     status: 'Approvals (' + v.pendingCount + ')',
     statusPress: 'tab:approvals',
@@ -303,7 +338,9 @@ export function screenFrame(v: ViewState, surface: Surface): Frame {
       current: screen === v.screen,
       group: i < 6 ? 'WORK' : 'MANAGE',
     })),
-    ...(listTitles[v.screen] ? { listTitle: listTitles[v.screen] } : {}),
+    ...(listTitles[v.screen]
+      ? { listTitle: listTitles[v.screen]![0], listIcon: listTitles[v.screen]![1] }
+      : {}),
     ...(at >= 0 ? { position: at + 1 + ' of ' + records.length } : {}),
     list:
       workspace || empty || v.screen === 'editor'
@@ -314,10 +351,13 @@ export function screenFrame(v: ViewState, surface: Surface): Frame {
             selected: item.id === v.selectedId,
           })),
     scroll: v.scroll,
-    ...(records.length && v.screen !== 'editor'
-      ? { detailsTitle: v.focus === 'detail' ? '› Details' : 'Details' }
+    // A table's details carry their own section titles.
+    ...(records.length && v.screen !== 'editor' && !(rich && v.screen === 'schema')
+      ? { detailsTitle: detailTitle, detailsIcon: v.focus === 'detail' ? '▸' : detailIcon }
       : {}),
-    details: lines.map((value) => ({ value })),
+    details: rich ?? lines.map((value) => ({ value })),
+    // Too narrow for a details column: the selected query or table shows under the list.
+    ...(rich ? { detailsBelow: true } : {}),
     detailScroll: workspace || empty ? 0 : v.detailScroll,
     focus: v.focus === 'list' ? 'list' : 'detail',
     bindings: bindings(v, surface, workspace),

@@ -34,6 +34,14 @@ export function managedHandlers(io: Port, drawn: ViewState): Handlers {
         void launcherPress(io, drawn, target).catch(() => undefined)
         return
       }
+      if (target === 'key:n' && drawn.screen === 'schema') {
+        // The next connection's tables replace this one's on the next poll.
+        const ids = (drawn.items.connections ?? []).map(c => c.id)
+        const at = ids.indexOf(drawn.schemaConnection ?? '')
+        const next = ids[(at + 1) % Math.max(1, ids.length)]
+        if (next) void io.state.managed.update(v => ({ ...v, schemaConnection: next, detail: undefined })).catch(() => undefined)
+        return
+      }
       const command = target.startsWith('key:') ? screenCommand(drawn, target.slice(4)) : null
       if (command) {
         void Promise.resolve(io.ui.toast(unavailable(command))).catch(() => undefined)

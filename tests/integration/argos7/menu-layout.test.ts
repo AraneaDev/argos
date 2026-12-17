@@ -97,12 +97,12 @@ test('Knossos colors preserve the same controls and focus in every terminal mode
     delete process.env.NO_COLOR;
     delete process.env.COLORTERM;
     const basic = draw();
-    expect(basic).toContain('\x1b[1;92m◈ argos');
+    expect(basic).toContain('\x1b[1;92margos');
     expect(basic).toContain('\x1b[95m');
     for (const mode of ['truecolor', '24bit']) {
       process.env.COLORTERM = mode;
       const rich = draw();
-      expect(rich).toContain('38;2;59;255;158m◈ argos');
+      expect(rich).toContain('38;2;59;255;158margos');
       expect(rich).toContain('38;2;184;168;255m');
       expect(rich).toContain('48;2;22;53;45m› ');
       expect(stripVTControlCharacters(rich)).toBe(stripVTControlCharacters(basic));

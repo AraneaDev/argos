@@ -40,7 +40,8 @@ test.each([
     expect(lines.filter((l) => l.includes('› '))).toHaveLength(1);
     for (const line of lines) expect(cells(line)).toBeLessThanOrEqual(width);
     expect(frame).toContain(at >= 6 ? '› DB' + (at - 6) : '› Open');
-    if (width >= 56) for (const section of setupSections) expect(frame).toContain(section);
+    // The sections share one tab row: all of them from 120 columns, the current one always.
+    if (width >= 120) for (const section of setupSections) expect(frame).toContain(section);
   }
 });
 test('setup navigates between sections and stays on actual action keys within the current section', () => {
@@ -65,13 +66,12 @@ test('read-only connection information scrolls through all lines and escapes ter
   expect(stripVTControlCharacters(last.text)).toContain('Esc Back');
 });
 
-test('a wide setup screen lists the sections in a sidebar and the position in its header', () => {
+test('a wide setup screen lists the sections in its tab row and the position in its header', () => {
   const lines = stripVTControlCharacters(renderSetup(page, 8, 120, 30, '', 0, 'Standard')).split(
     '\r\n'
   );
-  const sidebar = lines.filter((l) => /│/.test(l)).map((l) => l.split('│')[0]);
-  for (const section of setupSections)
-    expect(sidebar.some((left) => left.includes(section))).toBe(true);
+  const tabs = lines.find((l) => setupSections.every((section) => l.includes(section)));
+  expect(tabs).toBeDefined();
   expect(lines.join('\n')).toContain('4 of 21');
 });
 

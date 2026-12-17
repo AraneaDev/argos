@@ -209,7 +209,9 @@ test('local handoff inspects sanitized history and pinned rows in both direction
   await ui.send('b', 'No entries');
   const key = 'connection:' + ui.id + ':probe';
   ui.runtime.stores.cache.set(key, 'probe');
-  await ui.send('c', 'Confirm');
+  // The review can span pages: read them all before the decision appears.
+  await ui.send('c', 'Review');
+  while (!ui.last().includes('Confirm')) await ui.send('\r', 'Review');
   await ui.send('y', 'Cache cleared');
   expect(ui.runtime.stores.cache.get(key)).toBeUndefined();
   await ui.send('h', 'History');
@@ -229,14 +231,20 @@ test('a wide terminal shows the history list beside the open page, a narrow one 
   await ui.send('h', 'History');
   await ui.send('d', 'SELECT title');
   const wide = ui.last().split('\n');
-  expect(wide.some((line) => /› .*│.*\S/.test(line))).toBe(true);
+  // The list column holds the selected row; the page runs beside it, past the list's width.
+  expect(wide.some((line) => line.includes('› ') && line.trimEnd().length > 80)).toBe(true);
   expect(ui.last()).toContain('p Pin');
   ui.output.columns = 70;
   ui.output.rows = 18;
   ui.output.emit('resize');
   await ui.send('h', 'History');
   await ui.send('d', 'SELECT title');
-  expect(ui.last()).not.toContain('│');
+  expect(
+    ui
+      .last()
+      .split('\n')
+      .some((line) => line.includes('› ') && line.trimEnd().length > 60)
+  ).toBe(false);
   expect(ui.last()).toContain('[ Prev');
 });
 

@@ -1,7 +1,7 @@
 import type { Port } from './port'
 import { approvalItem } from '../shared/model'
 import { mod } from './state'
-import type { Overview } from './overview'
+import type { Detail, Overview } from './overview'
 
 /** What a run gave: the value printed, parsed, or why there is none, as the pane says it. */
 export type CliAnswer<T> = { ok: true; value: T } | { ok: false; reason: string }
@@ -98,7 +98,8 @@ export async function readOverview(io: Port): Promise<Overview> {
     strict: false,
     queries: queries.flatMap(keep(q => {
       if (!isRecord(q) || !isString(q.key) || !isCount(q.at) || !isString(q.connection) || !isString(q.client) || !isString(q.operation) || !Array.isArray(q.tables) || !q.tables.every(isString) || (q.status !== 'ok' && q.status !== 'failed') || !isCount(q.rowCount) || !isCount(q.elapsedMs) || !isFlag(q.cached) || !isFlag(q.truncated) || !isFlag(q.pinned)) throw Error('Invalid query')
-      return { key: q.key, at: q.at, connection: q.connection, client: q.client, operation: q.operation, tables: [...q.tables], status: q.status, rowCount: q.rowCount, elapsedMs: q.elapsedMs, cached: q.cached, truncated: q.truncated, pinned: q.pinned }
+      if (q.connectionId !== undefined && !isString(q.connectionId)) throw Error('Invalid query')
+      return { key: q.key, at: q.at, connection: q.connection, ...(isString(q.connectionId) ? { connectionId: q.connectionId } : {}), client: q.client, operation: q.operation, tables: [...q.tables], status: q.status, rowCount: q.rowCount, elapsedMs: q.elapsedMs, cached: q.cached, truncated: q.truncated, pinned: q.pinned }
     })),
     connections: connections.flatMap(keep(c => {
       if (!isRecord(c) || !isString(c.id) || !isString(c.name) || !(c.lastAt === null || isCount(c.lastAt)) || !isCount(c.total) || !isCount(c.errors)) throw Error('Invalid connection')
@@ -111,4 +112,53 @@ export async function readOverview(io: Port): Promise<Overview> {
       return { key: e.key, at: e.at, action: e.action, decision: e.decision, ...(e.connection ? { connection: e.connection } : {}) }
     })),
   }
+}
+
+const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every(isString)
+
+/** One query's statement and result, or one schema, as `pane-helper detail` prints it. Null when there is nothing to show. */
+export async function readDetail(io: Port, request: { kind: 'query'; connection: string; key: string } | { kind: 'schema'; connection: string; table?: string; schema?: string }): Promise<Detail | null> {
+  const env = await cliEnv(io)
+  if (!env.ok || !env.value.home) throw Error(NOT_INSTALLED)
+  const { node, cli, home } = env.value
+  const result = await io.process.run([node, cli, 'pane-helper', 'detail', home, JSON.stringify(request)], { timeoutMs: 10000 })
+  if (result.exitCode === LOCKED_EXIT) throw Error(LOCKED)
+  if (result.exitCode !== 0 || result.isStdoutTruncated) throw Error('Unavailable')
+  const raw: unknown = JSON.parse(result.stdout)
+  if (!isRecord(raw)) throw Error('Invalid detail')
+  if (raw.none === true) return null
+  if (raw.strict === true) return { strict: true }
+  if (raw.kind === 'query') {
+    const { sql, columns, rows, rowCount, latest, transformed } = raw
+    if (!(sql === null || isString(sql)) || !strings(columns) || !Array.isArray(rows) || !rows.every(strings) || !isCount(rowCount) || !isFlag(latest) || !strings(transformed)) throw Error('Invalid detail')
+    return { kind: 'query', sql, columns: [...columns], rows: rows.map(r => [...(r as string[])]), rowCount, latest, transformed: [...transformed] }
+  }
+  if (raw.kind === 'schema') {
+    const { refreshedAt, stale, tables, table } = raw
+    if (!isCount(refreshedAt) || !isFlag(stale) || !Array.isArray(tables)) throw Error('Invalid detail')
+    const list = tables.flatMap(keep(t => {
+      if (!isRecord(t) || !isString(t.schema) || !isString(t.name) || (t.kind !== 'table' && t.kind !== 'view') || !isCount(t.columns)) throw Error('Invalid table')
+      return { schema: t.schema, name: t.name, kind: t.kind === 'view' ? ('view' as const) : ('table' as const), columns: t.columns }
+    }))
+    let picked: Extract<Detail, { kind: 'schema' }>['table']
+    if (table !== undefined) {
+      if (!isRecord(table) || !isString(table.schema) || !isString(table.name) || !Array.isArray(table.columns) || !Array.isArray(table.out) || !Array.isArray(table.in)) throw Error('Invalid detail')
+      const link = keep(x => {
+        if (!isRecord(x) || !isString(x.from) || !isString(x.to)) throw Error('Invalid relation')
+        return { from: x.from, to: x.to }
+      })
+      picked = {
+        schema: table.schema,
+        name: table.name,
+        columns: table.columns.flatMap(keep(c => {
+          if (!isRecord(c) || !isString(c.name) || !isString(c.type) || !isFlag(c.nullable) || (c.key !== 'PK' && c.key !== 'FK' && c.key !== '')) throw Error('Invalid column')
+          return { name: c.name, type: c.type, nullable: c.nullable, key: c.key }
+        })),
+        out: table.out.flatMap(link),
+        in: table.in.flatMap(link),
+      }
+    }
+    return { kind: 'schema', refreshedAt, stale, tables: list, ...(picked ? { table: picked } : {}) }
+  }
+  throw Error('Invalid detail')
 }

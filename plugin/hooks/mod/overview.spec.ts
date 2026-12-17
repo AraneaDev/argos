@@ -105,7 +105,8 @@ it('loads the overview only while a private tab is open', async () => {
   expect(view.items.activity?.map(i => i.name)).toEqual(['yci_acc', 'ydp'])
   const frame = screenFrame(view, 'pane')
   expect(frame.list.map(row => row.label)).toEqual(overviewItems(overview as never, Date.now()).activity.map(i => i.name + ' · ' + i.summary))
-  expect(frame.bindings.map(b => b.action)).toContain('o')
+  // A listed tab shows its data in the pane and offers no hand-off to a terminal.
+  expect(frame.bindings.map(b => b.action)).not.toContain('o')
   await port.advance(1000)
   expect(overviewRuns(port)).toBe(1)
   for (let i = 0; i < 4; i++) await port.advance(1000)
