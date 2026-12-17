@@ -175,6 +175,15 @@ test('SQL, binds, driver errors, nested logs, copy, export and audit never inclu
     parameters: [canary],
   };
   expect(sanitizeSql(stmt.sql, 'sqlite')).toBe('SELECT * FROM users WHERE email = ? AND id = ?');
+  // The statement keeps its own spacing and lines; a comment between tokens becomes a space.
+  expect(
+    sanitizeSql(
+      'SELECT user_email, tour_version\n  FROM dbo.user_onboarding\n WHERE id=4 /* x */ ORDER BY completed_at DESC;',
+      'mssql'
+    )
+  ).toBe(
+    'SELECT user_email, tour_version\n  FROM dbo.user_onboarding\n WHERE id=? ORDER BY completed_at DESC'
+  );
   for (const sql of [
     "SELECT 'unclosed",
     'SELECT $x$' + canary + '$x$',

@@ -130,7 +130,20 @@ export function sanitizeSql(sql: string, adapter: Adapter): string | null {
     if (tokens.some((t) => /^["`[]/.test(t))) return null;
     // Reject dialect-specific numeric forms and ambiguous adjacent tokens.
     if (/\d[a-z_]/i.test(sql.replace(/'(?:''|[^'\\])*'/g, '?'))) return null;
-    return tokens.map((t) => (/^('|\d|\?|\$|@|TRUE$|FALSE$|NULL$)/i.test(t) ? '?' : t)).join(' ');
+    const shown = tokens.map((t) => (/^('|\d|\?|\$|@|TRUE$|FALSE$|NULL$)/i.test(t) ? '?' : t));
+    // Keep the statement's own spacing and lines. Anything else between two tokens, such as a
+    // comment, becomes one space: it can hold a value.
+    let out = '';
+    let at = 0;
+    for (let i = 0; i < tokens.length; i++) {
+      const found = sql.indexOf(tokens[i], at);
+      if (found < 0) return shown.join(' ');
+      const gap = sql.slice(at, found);
+      if (i > 0) out += /^\s*$/.test(gap) ? gap : ' ';
+      out += shown[i];
+      at = found + tokens[i].length;
+    }
+    return out;
   } catch {
     return null;
   }
