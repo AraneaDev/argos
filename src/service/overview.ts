@@ -51,6 +51,73 @@ function strict(stores: Stores) {
   return saved !== undefined && saved.settings?.mode !== 'standard';
 }
 
+type Service = ReturnType<typeof createDiagnostics>;
+interface Listed {
+  id: string;
+  name: string;
+  policyId: string;
+}
+
+/**
+ * Enabled connections. The full record check refuses the whole list when one
+ * stored row is malformed, so fall back to the raw rows, one at a time.
+ */
+function enabledConnections(stores: Stores, service: Service): Listed[] {
+  try {
+    return service.connections.list().filter((row) => row.enabled);
+  } catch {
+    return stores.config
+      .entries<{ name?: unknown; enabled?: unknown; policyId?: unknown }>('connection:')
+      .flatMap(([key, row]) =>
+        row && row.enabled === true && typeof row.name === 'string'
+          ? [
+              {
+                id: key.slice('connection:'.length),
+                name: row.name,
+                policyId: typeof row.policyId === 'string' ? row.policyId : 'read-only',
+              },
+            ]
+          : []
+      );
+  }
+}
+
+/** The newest audit events still inside retention. An unreadable store gives none. */
+function recentEvents(stores: Stores, retention: Service['retention']) {
+  const recent: [string, SecurityEvent][] = [];
+  const days = new Map<string | undefined, number>();
+  const keep = (connection: string | undefined) => {
+    if (!days.has(connection)) {
+      let value = 90;
+      try {
+        value = retention.limits(connection).auditDays;
+      } catch {
+        try {
+          value = retention.limits().auditDays;
+        } catch {
+          // Keep the default.
+        }
+      }
+      days.set(connection, value);
+    }
+    return days.get(connection)!;
+  };
+  try {
+    for (const [key, event] of stores.config.rows<SecurityEvent>('audit:')) {
+      if (!event || !actions.has(event.action) || !decisions.has(event.decision)) continue;
+      if (!(Date.parse(event.at) + keep(event.connection) * 86400000 > Date.now())) continue;
+      recent.push([key, event]);
+      if (recent.length >= LIMIT * 2) {
+        recent.sort(([a], [b]) => (a < b ? 1 : -1));
+        recent.length = LIMIT;
+      }
+    }
+  } catch {
+    // Show what was read before the failure.
+  }
+  return recent.sort(([a], [b]) => (a < b ? 1 : -1));
+}
+
 /** Every field is copied by name, so a field added upstream never reaches the pane. */
 export function paneOverview(
   stores: Stores,
@@ -58,7 +125,7 @@ export function paneOverview(
 ): PaneOverview {
   if (strict(stores)) return { strict: true };
   const { recording, schemas, retention } = service;
-  const enabled = service.connections.list().filter((row) => row.enabled);
+  const enabled = enabledConnections(stores, service);
   const names = new Map(enabled.map((row) => [row.id, row.name]));
   // One connection that cannot be read (a broken import, a missing profile) must not empty the
   // whole overview: each is read on its own and skipped when it fails.
@@ -94,7 +161,7 @@ export function paneOverview(
       },
     });
   }
-  rows.sort((a, b) => b.at - a.at);
+  rows.sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
   const queries: PaneQuery[] = rows.slice(0, LIMIT).map((row) => ({
     key: row.key,
     at: row.at,
@@ -110,26 +177,7 @@ export function paneOverview(
     pinned: row.pinned,
   }));
   const audit: PaneAudit[] = [];
-  const days = new Map<string | undefined, number>();
-  const events = stores.config.rows<SecurityEvent>('audit:');
-  const recent: [string, SecurityEvent][] = [];
-  for (const [key, event] of events) {
-    if (!event || !actions.has(event.action) || !decisions.has(event.decision)) continue;
-    if (!days.has(event.connection)) {
-      try {
-        days.set(event.connection, retention.limits(event.connection).auditDays);
-      } catch {
-        days.set(event.connection, retention.limits().auditDays);
-      }
-    }
-    if (!(Date.parse(event.at) + days.get(event.connection)! * 86400000 > Date.now())) continue;
-    recent.push([key, event]);
-    if (recent.length >= LIMIT * 2) {
-      recent.sort(([a], [b]) => (a < b ? 1 : -1));
-      recent.length = LIMIT;
-    }
-  }
-  recent.sort(([a], [b]) => (a < b ? 1 : -1));
+  const recent = recentEvents(stores, retention);
   for (const [key, event] of recent.slice(0, LIMIT)) {
     const connection = event.connection ? names.get(event.connection) : undefined;
     audit.push({

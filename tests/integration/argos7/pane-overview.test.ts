@@ -169,3 +169,30 @@ test('one unreadable connection does not empty the overview', async () => {
   expect(o.connections.map((c) => c.name).sort()).toEqual(['Broken', 'Demo']);
   expect(o.audit.length).toBeGreaterThan(0);
 });
+
+test('a connection list or audit read that throws still answers with what it can', async () => {
+  await query();
+  jest.spyOn(service.connections, 'list').mockImplementation(() => {
+    throw Error('Invalid identifier');
+  });
+  const rows = runtime.stores.config.rows.bind(runtime.stores.config);
+  jest.spyOn(runtime.stores.config, 'rows').mockImplementation(((prefix: string) => {
+    if (prefix === 'audit:') throw Error('corrupt');
+    return rows(prefix);
+  }) as never);
+  const o = await overview();
+  if (o.strict) throw Error('Expected Standard');
+  expect(o.connections.map((c) => c.name)).toEqual(['Demo']);
+  expect(o.audit).toEqual([]);
+  jest.restoreAllMocks();
+});
+
+test('a malformed stored connection row hides only itself', async () => {
+  await query();
+  runtime.stores.config.set('connection:leftover', { name: 'Leftover', enabled: true });
+  expect(service.connections.list().map((row) => row.name)).toEqual(['Demo']);
+  const o = await overview();
+  if (o.strict) throw Error('Expected Standard');
+  expect(o.queries.map((q) => q.connection)).toEqual(['Demo']);
+  expect(o.connections.map((c) => c.name)).toEqual(['Demo']);
+});

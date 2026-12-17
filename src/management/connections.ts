@@ -295,7 +295,19 @@ export function createConnections(runtime: Runtime, hooks: Hooks) {
       policyId: row.policyId ?? (row.config.select_only === false ? 'legacy' : 'read-only'),
     };
   }
-  const list = () => store.entries('connection:').map(([key]) => get(key.slice(11)));
+  /**
+   * Every readable connection. A stored row without its config (a leftover from an
+   * interrupted write or import) is left out, so one bad row cannot hide the rest.
+   */
+  const list = () =>
+    store.entries<Partial<ConnectionRecord>>('connection:').flatMap(([key, row]) => {
+      if (!row || typeof row.config !== 'object' || row.config === null) return [];
+      try {
+        return [get(key.slice(11))];
+      } catch {
+        return [];
+      }
+    });
   const groups = () =>
     store.entries<Group>('group:').map(([key, row]) => ({ id: key.slice(6), name: row.name }));
   function execution(key: string) {
