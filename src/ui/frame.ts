@@ -23,6 +23,8 @@ export interface DetailLine {
   value: string;
   /** Makes the line a button with this press id. */
   press?: string;
+  /** Overrides the default: a heading for the first unlabelled line, plain after. */
+  role?: Role;
 }
 export interface Binding {
   /** The press key: `up`, `enter`, `escape`, `m` and so on. */
@@ -59,6 +61,7 @@ const terminalKeys: Record<string, string> = {
   right: '→',
   enter: 'Enter',
   escape: 'Esc',
+  'ctrl+u': 'Ctrl+U',
 };
 // Claude Code keeps arrows, Enter and Escape for itself.
 const paneKeys: Record<string, string> = {
@@ -245,9 +248,12 @@ function detailLines(frame: Frame, width: number, rows: number): ScreenSegment[]
     const value = cell(printable(d.value), width - cells(label));
     if (d.press) return [[seg(cell(label + value, width), 'accent', d.press)]];
     if (!label)
-      return wrapText(printable(d.value), width).map((part) => [
-        seg(cell(part, width), first ? 'heading' : 'plain'),
-      ]);
+      return wrapText(printable(d.value), width).map((part) => {
+        const text = fit(part, width);
+        const pad = width - cells(text);
+        const role = d.role ?? (first ? 'heading' : 'plain');
+        return pad ? [seg(text, role), seg(' '.repeat(pad), 'plain')] : [seg(text, role)];
+      });
     return [[seg(label, 'muted'), seg(value, 'plain')]];
   });
   return [...title, ...lines];
@@ -376,4 +382,10 @@ export function layoutFrame(
   if (rule) rows.push({ key: 'rule-bottom', segments: [seg('─'.repeat(width), 'divider')] });
   keys.forEach((segments, i) => rows.push({ key: i ? 'keys-' + i : 'keys', segments }));
   return rows.slice(Math.max(0, rows.length - height));
+}
+
+/** How many body rows `layoutFrame` gives a frame with no sidebar: for pagers that must show every line. */
+export function frameRoom(frame: Frame, width: number, height: number, surface: Surface) {
+  const probe = { ...frame, list: [], details: [], sidebarFrom: Infinity };
+  return layoutFrame(probe, width, height, surface).filter((r) => r.key.startsWith('body:')).length;
 }

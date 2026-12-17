@@ -306,3 +306,23 @@ export function alertLines(view: ViewState, item: ScreenItem) {
     'Later keeps this request pending.',
   ];
 }
+
+/** The approval alert as a shared frame: the same decision keys on both surfaces. */
+export function alertFrame(view: ViewState, item: ScreenItem): Frame {
+  const [title, ...lines] = alertLines(view, item);
+  return {
+    title,
+    nav: [],
+    list: [],
+    scroll: 0,
+    details: lines.filter((line) => line).map((value) => ({ value })),
+    detailScroll: 0,
+    focus: 'detail',
+    bindings: [
+      { action: 'v', label: 'Review' },
+      { action: 'n', label: 'Deny' },
+      { action: 'escape', label: 'Later' },
+      { action: 'a', label: 'Queue' },
+    ],
+  };
+}

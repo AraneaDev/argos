@@ -1,4 +1,10 @@
-import { frameColumns, keyName, layoutFrame, type Frame } from '../../../src/ui/frame.js';
+import {
+  frameColumns,
+  frameRoom,
+  keyName,
+  layoutFrame,
+  type Frame,
+} from '../../../src/ui/frame.js';
 import { cells, type ScreenRow } from '../../../src/ui/model.js';
 
 const work = ['Queries', 'Schema', 'Editor', 'Connections', 'Pins', 'Results'];
@@ -303,6 +309,54 @@ describe('tight frames', () => {
     expect(footer).toContain('g Approvals (1)');
     expect(rows).toHaveLength(20);
     for (const row of rows) expect(width(row)).toBe(60);
+  });
+});
+
+describe('frameRoom', () => {
+  it('counts the body rows layoutFrame will draw', () => {
+    for (const [w, h] of [
+      [40, 9],
+      [80, 20],
+      [30, 5],
+      [140, 40],
+    ]) {
+      const f = frame({
+        nav: [],
+        list: [],
+        details: [],
+        notice: { text: 'Read all pages', warning: false },
+      });
+      const rows = layoutFrame(f, w, h, 'terminal');
+      expect(frameRoom(f, w, h, 'terminal')).toBe(
+        rows.filter((r) => r.key.startsWith('body:')).length
+      );
+    }
+  });
+});
+
+describe('detail roles', () => {
+  it('lets a detail line keep its own role instead of the heading', () => {
+    const rows = layoutFrame(
+      frame({ nav: [], list: [], details: [{ value: 'decision', role: 'plain' }] }),
+      40,
+      9,
+      'terminal'
+    );
+    const seg = rows.flatMap((r) => r.segments).find((s) => s.text.startsWith('decision'));
+    expect(seg?.role).toBe('plain');
+  });
+});
+
+describe('padding', () => {
+  it('pads an unlabelled detail line with a separate all-space segment', () => {
+    const rows = layoutFrame(
+      frame({ nav: [], list: [], details: [{ value: 'end ', role: 'plain' }] }),
+      40,
+      9,
+      'terminal'
+    );
+    const row = rows.find((r) => r.segments.some((s) => s.text === 'end '))!;
+    expect(row.segments[row.segments.length - 1].text).toMatch(/^ +$/);
   });
 });
 

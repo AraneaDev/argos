@@ -1,8 +1,8 @@
 import { terminalLayout } from './layout.js';
+import { frameRoom, layoutFrame, type Frame } from '../ui/frame.js';
 import { reviewLines } from '../ui/menu.js';
 import { cells, fit, printable } from '../ui/model.js';
-import { heading, keyHint, header, divider } from './theme.js';
-
+import { paintBody } from './paint.js';
 interface Prompt {
   label: string;
   value: string;
@@ -13,22 +13,6 @@ interface Review {
   lines: string[];
   page: number;
   last: number;
-}
-
-function layout(width: number, height: number) {
-  const full = width >= 36 && height >= 10;
-  const { inset, width: w } = terminalLayout(width);
-  const rule = divider('─'.repeat(w));
-  function title(text: string, badge: string) {
-    return header(text, w, cells(text + badge) + (w >= 52 ? 10 : 0) + 3 <= w ? badge : '');
-  }
-  return {
-    full,
-    w,
-    rule,
-    title,
-    frame: (lines: string[]) => lines.map((line) => inset + line).join('\r\n'),
-  };
 }
 
 /** Keep the caret visible as the viewport moves. Masked input never enters the layout. */
@@ -45,31 +29,38 @@ function inputLines(prompt: Prompt, width: number, height: number) {
 /** Keep input controls adjacent to the field, even on a tall terminal. */
 export function renderPrompt(prompt: Prompt, width: number, height: number) {
   if (width < 16 || height < 5) return fit('Enlarge terminal', width);
-  const { full, w, rule, title, frame } = layout(width, height);
-  const label = printable(prompt.label);
-  const hint = prompt.masked ? 'Private input' : 'Edit field';
-  const lines = full
-    ? [title(hint, prompt.masked ? 'Hidden' : 'Single line'), rule, '', heading(fit(label, w))]
-    : [heading(fit(label, w))];
-  const footer =
-    w >= 36
-      ? 'Enter OK · Esc Cancel · Ctrl+U Clear'
-      : w >= 21
-        ? 'Enter OK · Esc Cancel'
-        : 'Enter OK · Esc';
-  const showClear = w < 36 && height >= 6;
-  const room = height - lines.length - (full ? 3 : 1) - Number(showClear);
-  const body = inputLines(prompt, w - 3, room);
-  lines.push(...body.map((line, i) => (i === 0 ? keyHint('› ') : '  ') + line));
-  if (full) {
-    lines.push(rule);
-    lines.push(keyHint(fit(footer, w)));
-    lines.push(
-      fit(prompt.masked ? 'Typed characters stay hidden.' : '← → Move cursor · Home / End', w)
-    );
-  } else lines.push(keyHint(footer));
-  if (showClear) lines.push(keyHint('Ctrl+U Clear'));
-  return frame(lines);
+  const { width: w } = terminalLayout(width);
+  const frame: Frame = {
+    title: prompt.masked ? 'Private input' : 'Edit field',
+    status: prompt.masked ? 'Hidden' : 'Single line',
+    nav: [],
+    list: [],
+    scroll: 0,
+    details: [],
+    detailScroll: 0,
+    focus: 'detail',
+    // The hint shows only when the field keeps its room.
+    ...(height >= 10
+      ? {
+          notice: {
+            text: prompt.masked ? 'Typed characters stay hidden.' : '← → Move cursor · Home / End',
+            warning: false,
+          },
+        }
+      : {}),
+    bindings: [
+      { action: 'enter', label: 'OK' },
+      { action: 'escape', label: 'Cancel' },
+      { action: 'ctrl+u', label: 'Clear' },
+    ],
+  };
+  const room = frameRoom(frame, w, height, 'terminal');
+  const input = inputLines(prompt, w - 3, Math.max(1, room - 1));
+  frame.details = [
+    { value: fit(printable(prompt.label), w) },
+    ...input.map((line, i) => ({ value: (i === 0 ? '› ' : '  ') + line, role: 'plain' as const })),
+  ];
+  return paintBody(layoutFrame(frame, w, height, 'terminal'), width);
 }
 
 // Break prose at spaces while preserving every character, including indentation.
@@ -107,32 +98,40 @@ export function renderReview(review: Review, width: number, height: number) {
     review.last = Infinity;
     return fit('Enlarge terminal', width);
   }
-  const { full, w, rule, title, frame } = layout(width, height);
+  const { width: w } = terminalLayout(width);
   const body = decisionLines(review.lines, w - 1);
-  const size = height - (full ? 4 : 2);
+  const base = (final: boolean): Frame => ({
+    title: 'Review ' + (review.page + 1) + '/' + (review.last + 1),
+    status: final ? 'Your decision' : 'Read all pages',
+    nav: [],
+    list: [],
+    scroll: 0,
+    details: [],
+    detailScroll: 0,
+    focus: 'detail',
+    bindings: final
+      ? [
+          { action: 'y', label: 'Confirm' },
+          { action: 'n', label: 'Cancel' },
+          ...(review.page > 0 ? [{ action: 'up', label: 'Previous' }] : []),
+        ]
+      : [
+          { action: 'enter', label: 'Next' },
+          { action: 'up', label: 'Previous' },
+          { action: 'escape', label: 'Cancel' },
+        ],
+  });
+  // Both footers must leave the same room, so a page never depends on which one shows.
+  const size = Math.max(
+    1,
+    Math.min(
+      frameRoom(base(true), w, height, 'terminal'),
+      frameRoom(base(false), w, height, 'terminal')
+    )
+  );
   review.last = Math.max(0, Math.ceil(body.length / size) - 1);
   const first = review.page * size;
-  const final = review.page === review.last;
-  const lines = [
-    title(
-      'Review ' + (review.page + 1) + '/' + (review.last + 1),
-      final ? 'Your decision' : 'Read all pages'
-    ),
-  ];
-  if (full) lines.push(rule);
-  lines.push(...body.slice(first, first + size));
-  if (full) lines.push(rule);
-  const hint = final
-    ? w >= 38 && review.page > 0
-      ? 'y Confirm · n Cancel · ↑ Previous'
-      : w >= 20
-        ? 'y Confirm · n Cancel'
-        : 'y Confirm · n No'
-    : w >= 38
-      ? 'Enter Next · ↑ Previous · Esc Cancel'
-      : w >= 26
-        ? 'j Next · k Prev · n Cancel'
-        : '↓ Next ↑ Prev n';
-  lines.push(keyHint(hint));
-  return frame(lines);
+  const frame = base(review.page === review.last);
+  frame.details = body.slice(first, first + size).map((value) => ({ value, role: 'plain' }));
+  return paintBody(layoutFrame(frame, w, height, 'terminal'), width);
 }

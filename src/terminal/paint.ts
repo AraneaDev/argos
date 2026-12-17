@@ -19,7 +19,10 @@ const styles: Record<Role, (text: string) => string> = {
 export function paintRows(rows: ScreenRow[]): string[] {
   return rows.map((row) => {
     const runs: { role: Role; text: string }[] = [];
-    for (const { text, role = 'plain' } of row.segments) {
+    // A row's closing padding is its own all-space segment: leave it out. Spaces in text stay.
+    const tail = row.segments[row.segments.length - 1];
+    const padded = (tail?.role ?? 'plain') === 'plain' && /^ +$/.test(tail?.text ?? '');
+    for (const { text, role = 'plain' } of padded ? row.segments.slice(0, -1) : row.segments) {
       const last = runs[runs.length - 1];
       if (last?.role === role) last.text += text;
       else runs.push({ role, text });

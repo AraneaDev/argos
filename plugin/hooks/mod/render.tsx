@@ -12,7 +12,8 @@ import { cells } from '../lib/text'
 import type { Row, Segment } from '../lib/types'
 import { managedHandlers, type Handlers } from './actions'
 import { paneRows } from '../lib/roles'
-import { alertLines, approvalAlert, fit, privateTab, screenRows, screens } from '../shared/model'
+import { alertFrame, approvalAlert, screenRows, screens } from '../shared/model'
+import { layoutFrame } from '../shared/frame'
 import { reduce, screenCommand } from '../shared/reduce'
 import type { Port } from './port'
 import { initialView } from '../shared/model'
@@ -197,24 +198,11 @@ export async function drawManaged(io: Port, ui: Elements[RenderSurface], surface
   const act = managedHandlers(io, view)
   const alert = approvalAlert(view)
   if (alert) {
-    const buttons = [['v', 'Review'], ['n', 'Deny'], ['b', 'Later'], ['a', 'Queue']] as const
-    const compact = view.width < 36 && view.height >= 4
-    const count = compact ? 2 : 1
-    const rows: Row[] = alertLines(view, alert).slice(0, Math.max(1, view.height - count)).map((line, i) => ({
-      key: 'alert-' + i,
-      segments: [{ text: fit(line, view.width), bold: i === 0, ...(i === 0 ? { bg: 'userMessageBackground' as const } : {}) }],
-    }))
-    for (let i = 0; i < count; i++) {
-      const row: Row = { key: 'actions-' + i, segments: [] }
-      const perRow = buttons.length / count
-      const size = Math.floor(view.width / perRow)
-      for (const [key, name] of buttons.slice(i * perRow, (i + 1) * perRow)) {
-        const text = fit(key + ' ' + name + ' ', size)
-        row.segments.push({ text, press: { id: 'key:' + key, label: text } })
-        row.segments.push({ text: '', hidden: true, press: { id: 'hotkey:' + key, label: key, hotkey: key } })
-      }
-      rows.push(row)
-    }
+    const rows = paneRows(layoutFrame(alertFrame(view, alert), view.width, view.height, 'pane'))
+    // Hidden hotkeys: v, n, b (Later) and a work without a visible prefix on each button.
+    rows[0]?.segments.push(...([['v', 'v'], ['n', 'n'], ['escape', 'b'], ['a', 'a']] as const).map(([key, hotkey]) => ({
+      text: '', hidden: true as const, press: { id: 'hotkey:' + key, label: hotkey, hotkey },
+    })))
     return <Box key="approval" flexDirection="column">{rows.map(row => drawRow(act, ui, row, view.width, surface === 'terminal'))}</Box>
   }
   if (view.launcher) {

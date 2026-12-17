@@ -122,7 +122,9 @@ export async function launcherPress(io: Port, view: ViewState, id: string) {
 }
 
 // Bind each button to the request that was drawn, even if polling replaces it mid-press.
-export async function alertPress(io: Port, id: string, key: string) {
+export async function alertPress(io: Port, id: string, pressed: string) {
+  // The shared alert names Later by its action, escape; the pane shows it as b.
+  const key = pressed === 'escape' ? 'b' : pressed
   if (!['v', 'n', 'b', 'a'].includes(key)) return
   let accepted = false
   const next = await io.state.managed.update(current => {

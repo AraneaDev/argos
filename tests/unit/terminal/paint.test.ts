@@ -58,3 +58,21 @@ describe('paintBody', () => {
     expect(body.split('\r\n')[0]).toBe('  Connections');
   });
 });
+
+describe('trailing padding', () => {
+  it('trims plain padding at the end of a row but keeps a selected bar', () => {
+    process.env.NO_COLOR = '1';
+    const [plain, selected] = paintRows([
+      {
+        key: 'a',
+        segments: [
+          { text: 'text ', role: 'plain' },
+          { text: '   ', role: 'plain' },
+        ],
+      },
+      { key: 'b', segments: [{ text: '› item  ', role: 'selected' }] },
+    ]);
+    expect(plain).toBe('text ');
+    expect(selected).toBe('› item  ');
+  });
+});

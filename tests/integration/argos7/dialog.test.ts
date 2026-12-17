@@ -79,3 +79,32 @@ test('a short review wraps prose between words, with confirmation gated when too
   expect(renderReview(review, 15, 4)).not.toContain('Confirm');
   expect(review.last).toBe(Infinity);
 });
+
+test.each([
+  [80, 20],
+  [140, 40],
+  [40, 9],
+])(
+  'every line of a long review is shown exactly once across its pages at %ix%i',
+  (width, height) => {
+    const lines = Array.from({ length: 60 }, (_, i) => 'line ' + i);
+    const review = { lines, page: 0, last: Infinity };
+    const seen: string[] = [];
+    do {
+      const text = checked(renderReview(review, width, height), width, height);
+      seen.push(...(text.match(/line \d+/g) ?? []));
+      review.page++;
+    } while (review.page <= review.last);
+    expect(seen).toEqual(lines);
+  }
+);
+
+test('a masked prompt never draws the typed value', () => {
+  const text = checked(
+    renderPrompt({ label: 'Passphrase', value: 'hunter2', suffix: '', masked: true }, 80, 20),
+    80,
+    20
+  );
+  expect(text).not.toContain('hunter2');
+  expect(text).toContain('••••');
+});
