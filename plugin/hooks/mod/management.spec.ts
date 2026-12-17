@@ -104,3 +104,26 @@ it.each(['queries', 'editor', 'pins', 'results', 'schema', 'activity', 'audit'] 
   expect(run).toHaveBeenCalledWith(['/node', '/cli', 'pane-helper', 'manage', '/private', screen], { terminal: true, env: { ARGOS_PUBLIC_DRAFT: '{}' } })
   expect(JSON.stringify([...port.values])).not.toContain('private-value')
 })
+
+it('reaches every management target through the sidebar sections and their lists', async () => {
+  const port = fakePort({ files: { [ENV_PATH]: JSON.stringify({ node: '/node', cli: '/cli', home: '/private' }) } })
+  const view = reduce(initialView(120, 30), { type: 'refresh', screen: 'connections', items: [{ id: 'abc', name: 'Demo', revision: 4 }] })
+  await port.io.state.managed.update(() => view)
+  managedHandlers(port.io, view).press('hotkey:m')
+  await port.advance()
+  const ui = { Box: 'Box', Button: 'Button', Text: 'Text' } as never
+  const draw = async () => JSON.stringify(await drawManaged(port.io, ui, 'terminal', { bodyColumns: 120, scroll: { bodyRows: 30 } }))
+  const first = await draw()
+  const sections = [...first.matchAll(/"section:([A-Za-z]+)"/g)].map(m => m[1]!)
+  expect(new Set(sections)).toEqual(new Set(['Connections', 'Groups', 'Security', 'Redaction', 'Files', 'Activity']))
+  const seen = new Set<string>()
+  for (const section of new Set(sections)) {
+    managedHandlers(port.io, await port.io.state.managed.read()).press('section:' + section)
+    await port.advance()
+    for (const m of (await draw()).matchAll(/"manage:([a-z-]+)"/g)) seen.add(m[1]!)
+  }
+  const expected = ['home', 'sqlite', 'mysql', 'mssql', 'postgresql', 'edit', 'duplicate', 'test', 'disable', 'clear-cache',
+    'groups', 'credentials', 'policies', 'redaction', 'security', 'import', 'uri', 'export', 'restore', 'recording', 'activity', 'audit', 'schema']
+  for (const key of expected) expect(seen, key).toContain(key)
+  expect(seen).not.toContain('enable')
+})

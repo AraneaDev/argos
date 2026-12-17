@@ -1,46 +1,92 @@
 import { reduce } from '../shared/reduce'
-import { adapterNames, launchTarget, menuRows, ordinaryDraft, ordinaryFields, quickActions, sections, type Menu } from '../shared/menu'
+import { adapterNames, launchTarget, ordinaryDraft, ordinaryFields, quickActions, sections, setupHelp, setupSections, type SetupSection } from '../shared/menu'
+import { layoutFrame, type Frame } from '../shared/frame'
+import { paneRows } from '../lib/roles'
 import { approvalAlert, fit, printable, privateTab, selectedItem, type ViewState } from '../shared/model'
 import type { Row } from '../lib/types'
 import type { Port } from './port'
 import { cliEnv } from './cli'
 
+/** Where each management entry sits in the six sections the terminal's setup screen uses. */
+const sectionOf: Record<string, SetupSection> = {
+  groups: 'Groups',
+  credentials: 'Security',
+  policies: 'Security',
+  security: 'Security',
+  redaction: 'Redaction',
+  import: 'Files',
+  uri: 'Files',
+  export: 'Files',
+  restore: 'Files',
+  recording: 'Activity',
+  activity: 'Activity',
+  audit: 'Activity',
+  schema: 'Connections',
+}
+type Item = { key: string; label: string; section: SetupSection }
+
 /** Persist public, validated suggestions only. Local review always uses a new socket. */
-function choices(view: ViewState): Menu {
+function choices(view: ViewState): { title: string; hint: string; items: Item[] } {
   const { target, fields } = view.launcher!
   if (target) {
     const { kind, id } = launchTarget(target)
     // The public list omits the adapter. Only the name is common to every connection.
     const available = id ? ['name'] : ordinaryFields.filter(key => key === 'name' || (kind === 'sqlite') === (key === 'file'))
-    return {
-      title: 'Manage · ' + kind,
-      hint: 'Public fields only · no secrets',
-      items: [...available.map(key => ({ key, label: key + ' · ' + (fields?.[key] ?? 'unchanged') })), { key: 'local', label: 'Continue in local terminal' }],
-    }
+    const items: Item[] = [
+      ...available.map(key => ({ key, label: key + ' · ' + (fields?.[key] ?? 'unchanged'), section: 'Connections' as const })),
+      { key: 'local', label: 'Continue in local terminal', section: 'Connections' },
+    ]
+    return { title: 'Manage · ' + kind, hint: 'Public fields only · no secrets', items }
   }
   const row = selectedItem(view)
+  const all: Item[] = [
+    { key: 'home', label: 'Manage all · including disabled', section: 'Connections' },
+    ...(view.screen === 'connections' && row?.revision !== undefined
+      ? Object.entries(quickActions)
+          .filter(([key]) => key !== 'enable')
+          .map(([key, label]) => ({ key, label: label + ' · ' + row.name, section: 'Connections' as const }))
+      : []),
+    ...adapterNames.map(key => ({ key, label: 'New ' + key, section: 'Connections' as const })),
+    ...Object.entries(sections)
+      .slice(1)
+      .map(([key, label]) => ({ key, label, section: sectionOf[key] ?? 'Connections' })),
+  ]
+  // In section order, so moving down walks one section after the next.
+  const items = setupSections.flatMap(section => all.filter(item => item.section === section))
+  return { title: 'Manage Argos', hint: 'Local sign-in and review required', items }
+}
+
+/** The launcher as a shared frame: the sections beside the current section's entries. */
+export function launcherFrame(view: ViewState): Frame {
+  const { title, hint, items } = choices(view)
+  const at = Math.max(0, Math.min(items.length - 1, view.launcher!.at))
+  const current = items[at]!
+  const present = setupSections.filter(section => items.some(item => item.section === section))
+  const list = items.filter(item => item.section === current.section)
   return {
-    title: 'Manage Argos',
-    hint: 'Local sign-in and review required',
-    items: [
-      { key: 'home', label: 'Manage all · including disabled' },
-      ...(view.screen === 'connections' && row?.revision !== undefined
-        ? Object.entries(quickActions)
-            .filter(([key]) => key !== 'enable')
-            .map(([key, label]) => ({ key, label: label + ' · ' + row.name }))
-        : []),
-      ...adapterNames.map(key => ({ key, label: 'New ' + key })),
-      ...Object.entries(sections)
-        .slice(1)
-        .map(([key, label]) => ({ key, label })),
+    title,
+    nav: present.length > 1 ? present.map(section => ({ id: 'section:' + section, label: section, current: section === current.section, group: 'MANAGE' })) : [],
+    sidebarFrom: 52,
+    listTitle: current.section,
+    position: list.indexOf(current) + 1 + ' of ' + list.length,
+    list: list.map(item => ({ id: 'manage:' + item.key, label: item.label, selected: item === current })),
+    scroll: 0,
+    details: [{ value: current.section }, { value: setupHelp[current.section] }],
+    detailScroll: 0,
+    focus: 'list',
+    notice: { text: hint, warning: false },
+    bindings: [
+      { action: 'up', label: '' },
+      { action: 'down', label: 'Move' },
+      { action: 'enter', label: 'Select' },
+      { action: 'escape', label: 'Back' },
+      ...(view.pendingCount ? [{ action: 'a', label: 'Approvals (' + view.pendingCount + ')' }] : []),
     ],
   }
 }
 
 export function launcherRows(view: ViewState): Row[] {
-  const { at, editing, fields } = view.launcher!
-  const badge = 'a Approvals (' + view.pendingCount + ')'
-  const rows: Row[] = menuRows(choices(view), at, view.width, view.height, (view.pendingCount ? badge + ' · ' : '') + 'k↑ j↓ d Select b Back')
+  const { editing, fields } = view.launcher!
   if (editing) {
     return [
       { key: 'title', segments: [{ text: fit('Public field · ' + editing, view.width), bold: true }] },
@@ -49,7 +95,7 @@ export function launcherRows(view: ViewState): Row[] {
       { key: 'cancel', segments: [{ text: 'Cancel', press: { id: 'key:escape', label: 'Cancel' } }] },
     ]
   }
-  return rows
+  return paneRows(layoutFrame(launcherFrame(view), view.width, view.height, 'pane'))
 }
 
 export async function submitOrdinary(io: Port, view: ViewState, field: string, value: string) {
@@ -101,6 +147,11 @@ export async function launcherPress(io: Port, view: ViewState, id: string) {
   }
   if (editing) return
   const { items } = choices(view)
+  if (id.startsWith('section:')) {
+    const first = items.findIndex(item => 'section:' + item.section === id)
+    if (first >= 0) await set({ ...launcher, at: first })
+    return
+  }
   if (key === 'up' || key === 'down') {
     await set({ ...launcher, at: Math.max(0, Math.min(items.length - 1, at + (key === 'up' ? -1 : 1))) })
     return
