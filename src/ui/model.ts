@@ -73,6 +73,8 @@ export interface ViewState extends Position {
   strict?: boolean;
   /** Why the pane's overview could not load, shown instead of the rows. */
   overviewError?: string;
+  /** The pane's service is running with its encrypted storage still locked. */
+  locked?: boolean;
 }
 export type Action =
   | { type: 'dismiss'; id: string }
@@ -263,16 +265,19 @@ export function screenFrame(v: ViewState, surface: Surface): Frame {
   const empty = !records.length && !v.draft;
   const loaded = v.items[v.screen] !== undefined && Object.hasOwn(nothing, v.screen);
   // The pane never sends you elsewhere: it shows rows, says it is loading, or says what failed.
+  // The one exception is a locked store: its passphrase must not be typed where Claude can read it.
   const lines =
-    workspace && surface === 'pane'
-      ? v.overviewError
-        ? [tabs[v.screen], 'Could not load · ' + v.overviewError]
-        : loaded || v.screen === 'editor'
-          ? [tabs[v.screen], v.strict ? 'Hidden in Strict mode' : nothing[v.screen]!]
-          : [tabs[v.screen], 'Loading…']
-      : empty || workspace
-        ? guide(v)
-        : details(v);
+    surface === 'pane' && v.locked
+      ? ['Storage locked', 'Run argos tui in a terminal to unlock it. The pane fills in by itself.']
+      : workspace && surface === 'pane'
+        ? v.overviewError
+          ? [tabs[v.screen], 'Could not load · ' + v.overviewError]
+          : loaded || v.screen === 'editor'
+            ? [tabs[v.screen], v.strict ? 'Hidden in Strict mode' : nothing[v.screen]!]
+            : [tabs[v.screen], 'Loading…']
+        : empty || workspace
+          ? guide(v)
+          : details(v);
   const at = records.findIndex((i) => i.id === v.selectedId);
   return {
     title: tabs[v.screen],

@@ -53,9 +53,11 @@ switch (command.kind) {
       const { paneHelper } = await import('./cli/helper.js');
       const reply = await paneHelper(command.args);
       if (reply) process.stdout.write(JSON.stringify(reply) + '\n');
-    } catch {
-      process.stderr.write('Argos pane unavailable.\n');
-      process.exitCode = 1;
+    } catch (error) {
+      const { PaneLocked, LOCKED_EXIT } = await import('./cli/helper.js');
+      const locked = error instanceof PaneLocked;
+      process.stderr.write(locked ? 'Argos storage locked.\n' : 'Argos pane unavailable.\n');
+      process.exitCode = locked ? LOCKED_EXIT : 1;
     }
     break;
   }

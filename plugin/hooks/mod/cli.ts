@@ -8,6 +8,11 @@ export type CliAnswer<T> = { ok: true; value: T } | { ok: false; reason: string 
 
 export type CliEnv = { node: string; cli: string; home: string }
 
+/** The service is running but its encrypted storage waits for the passphrase. */
+export const LOCKED = 'Storage locked'
+/** The helper's exit code for that state (src/cli/helper.ts). It prints nothing. */
+const LOCKED_EXIT = 75
+
 /** Why nothing runs when the install's paths are missing or unreadable. */
 export const NOT_INSTALLED = 'Argos needs a managed installation. Run argos install-plugin --execute and reload plugins.'
 
@@ -44,6 +49,7 @@ export async function readChanges(io: Port, owner: string | null, since: number)
   const { node, cli, home } = env.value
   const args = owner ? [owner, String(since)] : []
   const result = await io.process.run([node, cli, 'pane-helper', 'changes', home, ...args], { timeoutMs: 10000 })
+  if (result.exitCode === LOCKED_EXIT) throw Error(LOCKED)
   if (result.exitCode !== 0 || result.isStdoutTruncated) throw Error('Unavailable')
   const { serviceId, sequence, kind, pendingCount, connections, approvals = [] } = JSON.parse(result.stdout)
   const valid = (value: number) => Number.isSafeInteger(value) && value >= 0
@@ -81,6 +87,7 @@ export async function readOverview(io: Port): Promise<Overview> {
   if (!env.ok || !env.value.home) throw Error(NOT_INSTALLED)
   const { node, cli, home } = env.value
   const result = await io.process.run([node, cli, 'pane-helper', 'overview', home], { timeoutMs: 10000 })
+  if (result.exitCode === LOCKED_EXIT) throw Error(LOCKED)
   if (result.exitCode !== 0 || result.isStdoutTruncated) throw Error('Unavailable')
   const raw: unknown = JSON.parse(result.stdout)
   if (!isRecord(raw)) throw Error('Invalid overview')

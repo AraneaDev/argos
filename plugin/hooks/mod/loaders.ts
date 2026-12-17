@@ -1,7 +1,7 @@
 import type { Port } from './port'
 import { PANE } from './state'
 import { reduce } from '../shared/reduce'
-import { NOT_INSTALLED, readChanges, readOverview } from './cli'
+import { LOCKED, NOT_INSTALLED, readChanges, readOverview } from './cli'
 import { overviewItems, overviewScreen } from './overview'
 import type { Timer } from 'claude-code'
 
@@ -92,11 +92,19 @@ export function startPolling(io: Port) {
     try {
       await refreshView(io, cursor?.sequence ?? 0)
       unavailable = false
+      if ((await io.state.managed.read()).locked) await io.state.managed.update(v => (gen === generation ? { ...v, locked: false } : v))
       // refreshOverview reports its own failures on the tab. Nothing here may stop the poll.
       await refreshOverview(io).catch(() => undefined)
-    } catch {
+    } catch (error) {
       if (gen !== generation) return
       cursor = null
+      if (error instanceof Error && error.message === LOCKED) {
+        // Locked is a state, not an outage: say it on every tab and keep polling for the unlock.
+        await io.state.managed.update(v => (gen === generation ? { ...v, items: {}, alerts: [], pendingCount: 0, locked: true } : v)).catch(() => undefined)
+        unavailable = false
+        if (gen === generation) pollTimer = io.clock.after(1000, () => void tick().catch(() => undefined))
+        return
+      }
       if (!unavailable) {
         unavailable = true
         await io.state.managed.update(v => gen === generation ? { ...v, items: {}, alerts: [], pendingCount: 0 } : v).catch(() => undefined)

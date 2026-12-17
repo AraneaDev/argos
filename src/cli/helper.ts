@@ -46,8 +46,28 @@ export function projectOverview(reply: PaneOverview): PaneOverview {
   };
 }
 
-/** Polls are public. Management always requires a fresh interactive terminal and socket. */
+/** The exit code that tells the pane the store is locked. Stdout stays empty. */
+export const LOCKED_EXIT = 75;
+/** Thrown when the service's encrypted store still waits for its passphrase. */
+export class PaneLocked extends Error {}
+
+/**
+ * A locked store is a state the pane shows, not a failure: the passphrase can
+ * only be entered in a local terminal, so the pane says so instead of loading.
+ * It prints nothing, as every other refusal does.
+ */
 export async function paneHelper(args: string[]) {
+  try {
+    return await answer(args);
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('Storage locked'))
+      throw new PaneLocked('Storage locked');
+    throw error;
+  }
+}
+
+/** Polls are public. Management always requires a fresh interactive terminal and socket. */
+async function answer(args: string[]) {
   const [operation, home, owner, revision] = args;
   if (operation === 'manage' && home && isAbsolute(home) && owner && args.length === 3) {
     if (!process.stdin.isTTY || !process.stdout.isTTY) throw Error('Interactive terminal required');

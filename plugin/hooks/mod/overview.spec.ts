@@ -124,3 +124,28 @@ it('o hands a private tab with rows over to the local terminal', async () => {
   await port.advance()
   expect(port.runs.find(run => run.argv[3] === 'manage')?.argv.slice(3)).toEqual(['manage', '/private', 'queries'])
 })
+
+it('says the storage is locked on every tab, and recovers once it is unlocked', async () => {
+  let locked = true
+  const changes = { serviceId: 'o', sequence: 1, kind: 'snapshot', pendingCount: 0, connections: [{ id: 'c1', name: 'yci_acc', revision: 1 }] }
+  const port = fakePort({
+    files: { [ENV_PATH]: JSON.stringify({ node: '/node', cli: '/cli', home: '/private' }) },
+    run: argv => (locked ? { exitCode: 75, stdout: '' } : { exitCode: 0, stdout: JSON.stringify(argv[3] === 'overview' ? overview : changes) }),
+  })
+  await port.io.ui.open({ id: PANE, title: 'Argos' })
+  startPolling(port.io)
+  await port.advance()
+  for (const screen of ['connections', 'queries', 'activity', 'approvals'] as const) {
+    await port.io.state.managed.update(v => ({ ...v, screen }))
+    await port.advance(1000)
+    const text = JSON.stringify(screenFrame(await port.io.state.managed.read(), 'pane').details)
+    expect(text, screen).toContain('Storage locked')
+    expect(text, screen).toContain('argos tui')
+  }
+  locked = false
+  await port.io.state.managed.update(v => ({ ...v, screen: 'connections' }))
+  await port.advance(1000)
+  const view = await port.io.state.managed.read()
+  expect(view.locked).toBeFalsy()
+  expect(screenFrame(view, 'pane').list.map(row => row.label)).toEqual(['yci_acc'])
+})
