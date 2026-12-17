@@ -11,6 +11,7 @@ import { dimRow, pressLabel, textStyle } from '../lib/rows'
 import { cells } from '../lib/text'
 import type { Row, Segment } from '../lib/types'
 import { managedHandlers, type Handlers } from './actions'
+import { paneRows } from '../lib/roles'
 import { alertLines, approvalAlert, fit, privateTab, screenRows, screens } from '../shared/model'
 import { reduce, screenCommand } from '../shared/reduce'
 import type { Port } from './port'
@@ -223,30 +224,15 @@ export async function drawManaged(io: Port, ui: Elements[RenderSurface], surface
     })))
     return <Box key="pane" flexDirection="column">{menu.map(row => drawRow(act, ui, row, view.width, surface === 'terminal'))}</Box>
   }
-  const rows: Row[] = screenRows(view)
-  const badge = rows[0]?.segments[1]?.press
+  const rows: Row[] = paneRows(screenRows(view, 'pane'))
+  const badge = rows[0]?.segments.find(s => s.press?.id === 'tab:approvals')?.press
   if (badge) badge.id = 'pending'
-  // Claude reserves arrows, Escape and Enter for host navigation.
-  const commands = [
-    ['p', 'p', 'p Pin '], ['[', '[', '[ Prev '], [']', ']', '] Next '], ['r', 'r', 'r Run '],
+  // Claude reserves arrows, Escape and Enter for host navigation: the footer names k, j, d and b.
+  const keys = [
+    ['v', 'v'], ['p', 'p'], ['[', '['], [']', ']'], ['r', 'r'], ['m', 'm'],
+    ['left', 'h'], ['right', 'l'], ['up', 'k'], ['down', 'j'], ['escape', 'b'], ['enter', 'd'], ['a', 'a'],
   ] as const
-  const bindings = [
-    ['v', 'v', 'v Review '],
-    ...commands.filter(([key]) => screenCommand(view, key)),
-    ['m', 'm', 'm Manage '], ['left', 'h', 'h← '], ['right', 'l', 'l→ '], ['up', 'k', 'k↑ '], ['down', 'j', 'j↓ '],
-    ['escape', 'b', 'b Back '], ['enter', 'd', privateTab(view.screen) && !view.selectedId ? 'd Open ' : 'd Details '], ['a', 'a', 'a Approvals'],
-  ] as const
-  const footer = rows.find(row => row.key === 'keys')
-  if (footer) {
-    let room = view.width
-    footer.segments = footer.segments.flatMap(segment => {
-      const binding = bindings.find(([key]) => segment.press?.id === 'key:' + key)
-      if (!binding || !segment.press || binding[2].length > room) return []
-      const text = binding[2]
-      room -= text.length
-      return [{ text, press: { id: segment.press.id, label: text } }]
-    })
-  }
+  const bindings = keys.filter(([key]) => !['p', '[', ']', 'r'].includes(key) || screenCommand(view, key))
   // Hidden hotkeys avoid Claude adding a visible prefix to each button.
   const digits = screens.slice(0, 9).map((_, i) => [String(i + 1), String(i + 1)] as const)
   rows[0]?.segments.push(...[...digits, ...bindings].map(([key, hotkey]) => ({

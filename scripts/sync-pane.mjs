@@ -5,5 +5,5 @@ mkdirSync(dir, { recursive: true });
 for (const name of ['model', 'reduce', 'menu', 'frame']) {
   const source = readFileSync(new URL('../src/ui/' + name + '.ts', import.meta.url), 'utf8');
   // Claude resolves portable sources directly, before any Node transpilation.
-  writeFileSync(new URL(name + '.ts', dir), source.replaceAll("'./model.js'", "'./model'"));
+  writeFileSync(new URL(name + '.ts', dir), source.replace(/from '\.\/([\w-]+)\.js'/g, "from './$1'"));
 }

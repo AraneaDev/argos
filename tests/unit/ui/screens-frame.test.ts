@@ -1,0 +1,58 @@
+import {
+  initialView,
+  screenFrame,
+  screenRows,
+  screens,
+  type ViewState,
+} from '../../../src/ui/model.js';
+import { reduce } from '../../../src/ui/reduce.js';
+
+const connections = (v: ViewState) =>
+  reduce(reduce(v, { type: 'open', screen: 'connections' }), {
+    type: 'refresh',
+    screen: 'connections',
+    items: ['analytics', 'catalog', 'inventory'].map((name, i) => ({
+      id: name,
+      name,
+      revision: i + 1,
+    })),
+  });
+const presses = (v: ViewState, key: string) =>
+  screenRows(v)
+    .filter((r) => r.key === key || (key === 'body' && r.key.startsWith('body:')))
+    .flatMap((r) => r.segments.flatMap((s) => (s.press ? [s.press.id] : [])));
+
+test('the nav lists all twelve screens in order, grouped into work and manage', () => {
+  const frame = screenFrame(connections(initialView(120, 30)), 'pane');
+  expect(frame.nav.map((n) => n.id)).toEqual(screens.map((s) => 'tab:' + s));
+  expect(frame.nav.map((n) => n.group)).toEqual([
+    ...Array(6).fill('WORK'),
+    ...Array(6).fill('MANAGE'),
+  ]);
+  expect(frame.nav.filter((n) => n.current).map((n) => n.id)).toEqual(['tab:connections']);
+});
+
+test('bindings offer the same actions the old footer did', () => {
+  const view = connections(initialView(120, 30));
+  const actions = screenFrame(view, 'pane').bindings.map((b) => b.action);
+  expect(actions).toEqual(
+    expect.arrayContaining(['m', 'left', 'right', 'up', 'down', 'enter', 'a'])
+  );
+  expect(screenFrame(view, 'terminal').bindings.map((b) => b.action)).toContain('q');
+  expect(actions).not.toContain('q');
+});
+
+test('the views sit in the sidebar when wide and in the nav row when narrower', () => {
+  expect(presses(connections(initialView(120, 30)), 'body')).toContain('tab:schema');
+  expect(presses(connections(initialView(80, 30)), 'nav')).toContain('tab:schema');
+});
+
+test('a private tab without a selection says where to open it', () => {
+  const view = reduce(initialView(80, 24), { type: 'open', screen: 'activity' });
+  const text = (surface: 'pane' | 'terminal') =>
+    screenRows(view, surface)
+      .map((r) => r.segments.map((s) => s.text).join(''))
+      .join('\n');
+  expect(text('pane')).toContain('Open in the local terminal');
+  expect(text('terminal')).toContain('Inspect recent activity.');
+});

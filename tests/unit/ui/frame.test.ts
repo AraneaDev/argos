@@ -123,14 +123,61 @@ describe('layoutFrame', () => {
     expect(text(footer('pane'))).toContain('d Open');
     const key = footer('pane').segments.find((s) => s.press?.id === 'key:enter');
     expect(key?.role).toBe('accent');
-    expect(key?.text).toBe('d');
+    expect(key?.text).toBe('d Open');
+    const terminalKey = footer('terminal').segments.find((s) => s.press?.id === 'key:enter');
+    expect(terminalKey?.text).toBe('Enter');
   });
   it('drops bindings from the end to fit a narrow footer', () => {
-    const rows = layoutFrame(frame(), 30, 24, 'terminal');
+    const rows = layoutFrame(frame(), 40, 24, 'terminal');
     const footer = rows.find((r) => r.key === 'keys')!;
-    expect(width(footer)).toBe(30);
+    expect(width(footer)).toBe(40);
     expect(text(footer)).toContain('↑ Move');
     expect(text(footer)).not.toContain('Approvals');
+  });
+  it('shows keys without labels below 32 columns so every key stays reachable', () => {
+    const rows = layoutFrame(frame(), 18, 24, 'pane');
+    const footer = rows.find((r) => r.key === 'keys')!;
+    expect(width(footer)).toBe(18);
+    const keys = footer.segments.flatMap((s) => (s.press ? [s.press.id] : []));
+    expect(keys).toEqual(['key:up', 'key:enter', 'key:m', 'key:a']);
+    expect(text(footer).trim()).toBe('k Move  d  m  a');
+  });
+  it('joins a binding without a label to the next one', () => {
+    const rows = layoutFrame(
+      frame({
+        bindings: [
+          { action: 'left', label: '' },
+          { action: 'right', label: 'Tabs' },
+        ],
+      }),
+      80,
+      24,
+      'terminal'
+    );
+    const footer = rows.find((r) => r.key === 'keys')!;
+    expect(text(footer).trim()).toBe('←→ Tabs');
+    expect(footer.segments.filter((s) => s.press).map((s) => s.press!.id)).toEqual([
+      'key:left',
+      'key:right',
+    ]);
+  });
+  it('brackets the current tab in the terminal nav row', () => {
+    const rows = layoutFrame(frame(), 80, 24, 'terminal');
+    expect(text(rows.find((r) => r.key === 'nav')!)).toContain('[4 Connections]');
+  });
+  it('heads the details column with its title', () => {
+    const rows = layoutFrame(frame({ detailsTitle: '› Details' }), 90, 24, 'terminal');
+    const heading = all(rows).find((s) => s.text.trim() === '› Details');
+    expect(heading?.role).toBe('heading');
+  });
+  it('keeps the selected entry visible whatever the scroll says', () => {
+    const list = Array.from({ length: 50 }, (_, i) => ({
+      id: 'row:' + i,
+      label: 'item' + i,
+      selected: i === 49,
+    }));
+    const rows = layoutFrame(frame({ list, scroll: 0 }), 60, 10, 'pane');
+    expect(rows.some((r) => text(r).includes('› item49'))).toBe(true);
   });
   it('shows details in place of the list when a narrow frame focuses them', () => {
     const rows = layoutFrame(frame({ focus: 'detail' }), 60, 24, 'pane');

@@ -1,3 +1,4 @@
+import { layoutFrame, type Binding, type Frame, type Surface } from './frame.js';
 // Plain values only. Adapters keep transport, credentials and protected views outside this model.
 export const tabs = {
   queries: 'Queries',
@@ -169,116 +170,122 @@ export function details(v: ViewState) {
   ];
 }
 
-function button(text: string, id: string, active = false): ScreenSegment {
-  return {
-    text,
-    press: { id, label: text },
-    ...(active ? { color: 'suggestion', bold: true, bg: 'userMessageBackground' } : {}),
-  };
-}
-function navigation(v: ViewState) {
-  const buttons = screens.map((screen, i) =>
-    button(
-      ' ' + (i < 9 ? i + 1 + ' ' : '') + tabs[screen] + ' ',
-      'tab:' + screen,
-      screen === v.screen
-    )
-  );
-  const current = screens.indexOf(v.screen);
-  let first = 0,
-    last = buttons.length;
-  const span = () => buttons.slice(first, last).reduce((sum, b) => sum + b.text.length, 0);
-  while (last - first > 1 && span() > v.width) {
-    if (current - first > last - 1 - current) first++;
-    else last--;
+/** What an empty tab says. Keys live in the footer, so the text names no key. */
+function guide({ screen, items }: ViewState): string[] {
+  if (queryTab(screen)) return [queryTabs[screen], 'Choose a connection to continue.'];
+  switch (screen) {
+    case 'connections':
+      return items.connections === undefined
+        ? ['Loading connections…']
+        : [
+            'No enabled connections',
+            'Add or enable a connection in Manage.',
+            'Moving from Argos 6? Choose Import INI in Manage.',
+          ];
+    case 'approvals':
+      return items.approvals === undefined
+        ? ['Loading approvals…']
+        : ['No entries awaiting approval', 'New requests appear here automatically.'];
+    case 'settings':
+      return [
+        'Connection settings',
+        'Edit connections, permissions and redaction rules in Manage.',
+      ];
+    case 'credentials':
+      return ['Credentials and SSH', 'Set up database and SSH credentials in Manage.'];
+    case 'security':
+      return ['Security and vault', 'Change sign-in settings or unlock the vault in Manage.'];
+    case 'schema':
+      return ['Schema explorer', 'Browse tables, columns and relationships.'];
+    case 'activity':
+      return ['Activity', 'Inspect recent activity.'];
+    case 'audit':
+      return ['Security audit', 'Review security events.'];
+    default:
+      return [tabs[screen]];
   }
-  if (span() > v.width) return [button(fit(tabs[v.screen], v.width), 'tab:' + v.screen, true)];
-  return buttons.slice(first, last);
 }
 
-/** Shared row layout for the terminal and Claude pane. */
-export function screenRows(v: ViewState): ScreenRow[] {
-  const { width, height } = v;
-  if (!height || !width) return [];
-  const rows: ScreenRow[] = [];
-  const add = (key: string, ...segments: ScreenSegment[]) => rows.push({ key, segments });
-  const badge = 'Approvals (' + v.pendingCount + ')';
-  const label = fit(width >= badge.length + 6 ? badge : 'A ' + v.pendingCount, width);
-  const left = width - label.length;
-  add(
-    'title',
-    { text: fit('Argos', left).padEnd(left), color: 'claude', bold: true },
-    button(label, 'tab:approvals', v.pendingCount > 0)
-  );
-  add('tabs', ...navigation(v));
+function bindings(v: ViewState, surface: Surface, workspace: boolean): Binding[] {
+  const out: Binding[] = [];
+  const add = (action: string, label: string) => out.push({ action, label });
+  if (v.screen === 'approvals' && v.selectedId) add('v', 'Review');
+  if (v.focus === 'detail' || v.returnTo) add('escape', 'Back');
+  if (workspace) add('enter', 'Open');
+  add('m', 'Manage');
+  if (!workspace && v.selectedId && v.focus === 'list') add('enter', 'Details');
+  add('left', '');
+  add('right', 'Tabs');
+  if (!workspace && v.focus !== 'draft' && (v.selectedId || v.focus === 'detail')) {
+    add('up', '');
+    add('down', v.focus === 'detail' ? 'Scroll' : 'Move');
+  }
+  if (v.selectedId && (v.screen === 'queries' || v.screen === 'pins')) add('p', 'Pin');
+  if (v.selectedId && (v.screen === 'queries' || v.screen === 'results')) {
+    add('[', 'Prev');
+    add(']', 'Next');
+  }
+  if (v.screen === 'editor' && v.draft.trim()) add('r', 'Run');
+  if (v.screen !== 'approvals') add('a', 'Approvals');
+  if (surface === 'terminal') add('q', 'Quit');
+  return out;
+}
+
+const listTitles: Partial<Record<Screen, string>> = {
+  connections: 'Enabled connections',
+  approvals: 'Pending approvals',
+};
+
+/** One tab screen as a shared frame. */
+export function screenFrame(v: ViewState, surface: Surface): Frame {
   const workspace = privateTab(v.screen) && !v.selectedId && !v.draft;
   const records = visibleItems(v);
-  const split = splitView(v);
-  const listWidth = split ? Math.floor(width * 0.42) : width;
-  const detail = details(v);
-  const empty = v.items[v.screen] === undefined ? 'Not loaded' : 'No entries';
-  for (let i = 0; i < bodyHeight(v); i++) {
-    if (workspace) {
-      const lines = queryTab(v.screen)
+  const empty = !records.length && !v.draft;
+  const lines =
+    workspace && surface === 'pane'
+      ? queryTab(v.screen)
         ? [queryTabs[v.screen], 'Choose a connection in the local terminal']
-        : [tabs[v.screen], 'Open in the local terminal'];
-      add('body:' + i, { text: fit(lines[i] ?? '', width), bold: i === 0 });
-      continue;
-    }
-    const parts: ScreenSegment[] = [];
-    if (split || v.focus === 'list') {
-      const index = v.scroll + i;
-      const item = records[index];
-      const active = !!item && item.id === v.selectedId;
-      const title = item
-        ? (active ? '› ' : '  ') +
-          printable(item.name) +
-          (item.summary ? ' · ' + printable(item.summary) : '')
-        : i === 0
-          ? empty
-          : '';
-      const text = fit(title, listWidth);
-      parts.push(item ? button(text, 'row:' + index, active) : { text, dim: true });
-      if (split) parts.push({ text: ' '.repeat(listWidth - cells(text)) + ' │ ', dim: true });
-    }
-    if (split || v.focus !== 'list') {
-      const line = i + v.detailScroll;
-      const text = detail[line] ?? '';
-      parts.push({
-        text: fit(printable(text), split ? width - listWidth - 3 : width),
-        bold: line === 0,
-      });
-    }
-    add('body:' + i, ...parts);
-  }
-  const controls: ScreenSegment[] = [];
-  let remaining = width;
-  function control(label: string, key: string) {
-    if (label.length > remaining) return;
-    controls.push(button(label, 'key:' + key));
-    remaining -= label.length;
-  }
-  if (v.screen === 'approvals' && v.selectedId) control('v Review ', 'v');
-  if (workspace) control('↵ Open ', 'enter');
-  else control('m Manage ', 'm');
-  control('← ', 'left');
-  control('→ ', 'right');
-  if (v.focus === 'detail' || v.returnTo) control('Esc Back ', 'escape');
-  if (workspace) control('m Manage ', 'm');
-  if (!workspace && v.focus !== 'draft') {
-    control('↑ ', 'up');
-    control('↓ ', 'down');
-    if (v.focus === 'list') control('Enter Details ', 'enter');
-  }
-  if (v.selectedId && (v.screen === 'queries' || v.screen === 'pins')) control('p Pin ', 'p');
-  if (v.selectedId && (v.screen === 'queries' || v.screen === 'results')) {
-    control('[ Prev ', '[');
-    control('] Next ', ']');
-  }
-  if (v.screen === 'editor' && v.draft.trim()) control('r Run ', 'r');
-  control('A Approvals', 'a');
-  add('keys', ...controls);
-  return rows.slice(0, height);
+        : [tabs[v.screen], 'Open in the local terminal']
+      : empty || workspace
+        ? guide(v)
+        : details(v);
+  const at = records.findIndex((i) => i.id === v.selectedId);
+  return {
+    title: tabs[v.screen],
+    ...(records.length ? { count: records.length } : {}),
+    status: 'Approvals (' + v.pendingCount + ')',
+    statusPress: 'tab:approvals',
+    nav: screens.map((screen, i) => ({
+      id: 'tab:' + screen,
+      label: (i < 9 ? i + 1 + ' ' : '') + tabs[screen],
+      current: screen === v.screen,
+      group: i < 6 ? 'WORK' : 'MANAGE',
+    })),
+    ...(listTitles[v.screen] ? { listTitle: listTitles[v.screen] } : {}),
+    ...(at >= 0 ? { position: at + 1 + ' of ' + records.length } : {}),
+    list:
+      workspace || empty || v.screen === 'editor'
+        ? []
+        : records.map((item, index) => ({
+            id: 'row:' + index,
+            label: item.name + (item.summary ? ' · ' + item.summary : ''),
+            selected: item.id === v.selectedId,
+          })),
+    scroll: v.scroll,
+    ...(records.length && v.screen !== 'editor'
+      ? { detailsTitle: v.focus === 'detail' ? '› Details' : 'Details' }
+      : {}),
+    details: lines.map((value) => ({ value })),
+    detailScroll: workspace || empty ? 0 : v.detailScroll,
+    focus: v.focus === 'list' ? 'list' : 'detail',
+    bindings: bindings(v, surface, workspace),
+  };
+}
+
+/** Shared rows for the terminal and Claude pane. */
+export function screenRows(v: ViewState, surface: Surface = 'pane'): ScreenRow[] {
+  if (!v.height || !v.width) return [];
+  return layoutFrame(screenFrame(v, surface), v.width, v.height, surface);
 }
 
 /** Public notification data only. Review and denial always go to a private terminal. */

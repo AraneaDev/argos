@@ -38,6 +38,7 @@ export interface Frame {
   statusPress?: string;
   nav: NavEntry[];
   listTitle?: string;
+  detailsTitle?: string;
   position?: string;
   list: ListEntry[];
   scroll: number;
@@ -124,8 +125,13 @@ function titleRow(frame: Frame, width: number): ScreenSegment[] {
 }
 
 /** One row of tabs; slides so the current one stays visible. */
-function navRow(entries: NavEntry[], width: number): ScreenSegment[] {
-  const texts = entries.map((e) => ' ' + printable(e.label) + ' ');
+function navRow(entries: NavEntry[], width: number, surface: Surface): ScreenSegment[] {
+  // Brackets mark the current tab where colour may be missing.
+  const texts = entries.map((e) =>
+    e.current && surface === 'terminal'
+      ? '[' + printable(e.label) + ']'
+      : ' ' + printable(e.label) + ' '
+  );
   const current = Math.max(
     0,
     entries.findIndex((e) => e.current)
@@ -167,7 +173,13 @@ function listLines(frame: Frame, width: number, rows: number): ScreenSegment[][]
     lines.push([seg(spread(printable(frame.listTitle), position, width), 'heading')]);
   }
   if (!frame.list.length && frame.empty) lines.push([seg(cell(frame.empty, width), 'muted')]);
-  for (const item of frame.list.slice(frame.scroll)) {
+  // Keep the selection in view even when the caller's scroll assumed another height.
+  const visible = Math.max(1, rows - lines.length);
+  const at = frame.list.findIndex((item) => item.selected);
+  let scroll = Math.max(0, Math.min(frame.scroll, frame.list.length - visible));
+  if (at >= 0 && at < scroll) scroll = at;
+  if (at >= scroll + visible) scroll = at - visible + 1;
+  for (const item of frame.list.slice(scroll, scroll + visible)) {
     const label = (item.selected ? '› ' : '  ') + printable(item.label);
     const text = spread(label, item.tag ? printable(item.tag) : '', width);
     lines.push([seg(text, item.selected ? 'selected' : 'plain', item.id)]);
@@ -175,12 +187,16 @@ function listLines(frame: Frame, width: number, rows: number): ScreenSegment[][]
   return lines;
 }
 
-function detailLines(frame: Frame, width: number): ScreenSegment[][] {
+function detailLines(frame: Frame, width: number, rows: number): ScreenSegment[][] {
+  const title =
+    frame.detailsTitle && rows > frame.details.length
+      ? [[seg(cell(printable(frame.detailsTitle), width), 'heading')]]
+      : [];
   const labelWidth = Math.min(
     14,
     Math.max(0, ...frame.details.map((d) => (d.label ? cells(d.label) + 2 : 0)))
   );
-  return frame.details.slice(frame.detailScroll).map((d, i) => {
+  const lines = frame.details.slice(frame.detailScroll).map((d, i) => {
     const first = i + frame.detailScroll === 0 && !d.label;
     const label = d.label ? cell(printable(d.label), labelWidth) : '';
     const value = cell(printable(d.value), width - cells(label));
@@ -188,27 +204,51 @@ function detailLines(frame: Frame, width: number): ScreenSegment[][] {
     if (!label) return [seg(value, first ? 'heading' : 'plain')];
     return [seg(label, 'muted'), seg(value, 'plain')];
   });
+  return [...title, ...lines];
 }
 
+/** Bindings without a label join the next one: `←` and `→ Tabs` read as `←→ Tabs`. */
 function footer(bindings: Binding[], width: number, surface: Surface): ScreenSegment[] {
-  const parts = bindings.map((b) => ({
-    key: keyName(b.action, surface),
-    label: ' ' + b.label,
-    action: b.action,
-  }));
-  const size = (n: number) =>
-    parts.slice(0, n).reduce((sum, p) => sum + cells(p.key + p.label), 0) + 3 * (n - 1);
-  let count = parts.length;
-  while (count > 1 && size(count) > width) count--;
+  const groups: { actions: string[]; label: string }[] = [];
+  let pending: string[] = [];
+  for (const b of bindings) {
+    pending.push(b.action);
+    if (b.label) {
+      groups.push({ actions: pending, label: b.label });
+      pending = [];
+    }
+  }
+  if (pending.length) groups.push({ actions: pending, label: '' });
+  // Below 32 columns the other keys lose their labels, so every key stays reachable.
+  const compact = width < 32;
+  const gap = compact ? '  ' : '   ';
+  const keys = (g: (typeof groups)[number]) => g.actions.map((a) => keyName(a, surface));
+  // Compact keeps only the first label: the main action stays named.
+  const named = (g: (typeof groups)[number]) => !!g.label && (!compact || g === groups[0]);
+  const size = (g: (typeof groups)[number]) =>
+    cells(keys(g).join('')) + (named(g) ? 1 + cells(g.label) : 0);
+  let count = groups.length;
+  const total = (n: number) =>
+    groups.slice(0, n).reduce((sum, g) => sum + size(g), 0) + gap.length * (n - 1);
+  while (count > 1 && total(count) > width) count--;
   const out: ScreenSegment[] = [];
   let used = 0;
-  for (const [i, p] of parts.slice(0, count).entries()) {
-    if (i) out.push(seg('   ', 'plain'));
-    const key = fit(p.key, width - used - (i ? 3 : 0));
-    const label = fit(p.label, width - used - (i ? 3 : 0) - cells(key));
-    out.push(seg(key, 'accent', 'key:' + p.action));
-    if (label) out.push(seg(label, 'muted'));
-    used = out.reduce((n, s) => n + cells(s.text), 0);
+  const add = (text: string, role: Role, press?: string) => {
+    const clipped = fit(text, width - used);
+    if (!clipped) return;
+    out.push(seg(clipped, role, press));
+    used += cells(clipped);
+  };
+  for (const [i, g] of groups.slice(0, count).entries()) {
+    if (i) add(gap, 'plain');
+    const label = named(g) ? ' ' + g.label : '';
+    g.actions.forEach((action, k) => {
+      const last = k === g.actions.length - 1;
+      // A pane button reads as one control, its label included.
+      if (surface === 'pane' && last) add(keys(g)[k] + label, 'accent', 'key:' + action);
+      else add(keys(g)[k], 'accent', 'key:' + action);
+    });
+    if (surface === 'terminal' && label) add(label, 'muted');
   }
   if (used < width) out.push(seg(' '.repeat(width - used), 'plain'));
   return out;
@@ -225,7 +265,7 @@ export function layoutFrame(
   const columns = frameColumns(width, height, frame.details.length > 0 && frame.list.length > 0);
   const rows: ScreenRow[] = [{ key: 'title', segments: titleRow(frame, width) }];
   if (!columns.sidebar && frame.nav.length)
-    rows.push({ key: 'nav', segments: navRow(frame.nav, width) });
+    rows.push({ key: 'nav', segments: navRow(frame.nav, width, surface) });
   const rule = ruled(height);
   if (rule) rows.push({ key: 'rule-top', segments: [seg('─'.repeat(width), 'divider')] });
   const body = Math.max(0, height - rows.length - 1 - (rule ? 1 : 0));
@@ -234,8 +274,8 @@ export function layoutFrame(
   const main =
     columns.details || !showDetails
       ? listLines(frame, columns.list, body)
-      : detailLines(frame, columns.list);
-  const side = columns.details ? detailLines(frame, columns.details) : [];
+      : detailLines(frame, columns.list, body);
+  const side = columns.details ? detailLines(frame, columns.details, body) : [];
   const notice = frame.notice
     ? seg(cell(printable(frame.notice.text), width), frame.notice.warning ? 'warning' : 'muted')
     : undefined;
