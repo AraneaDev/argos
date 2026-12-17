@@ -1,4 +1,12 @@
-import { heading, secondary, keyHint, highlight } from './theme.js';
+import { paintRows } from './paint.js';
+import {
+  frameColumns,
+  frameRoom,
+  layoutFrame,
+  type Binding,
+  type Frame,
+  type SidebarNeed,
+} from '../ui/frame.js';
 import { isDeepStrictEqual } from 'node:util';
 import type {
   Cursor,
@@ -30,6 +38,9 @@ interface Host {
   close(): void;
   revoke(reason: string): void;
 }
+/** Content columns from which an open page sits beside its list: a 140-column terminal. */
+const WIDE = 136;
+const NO_SIDEBAR: SidebarNeed = { from: Infinity, rows: 0, width: 0 };
 const names = { live: 'Live', history: 'History', pins: 'Pins', editor: 'Read-only SQL' };
 const modeOf: Record<QueryTab, Mode> = {
   queries: 'history',
@@ -457,10 +468,7 @@ export function queryWorkspace(client: LocalClient, host: Host) {
     move(key);
   }
   function render(width: number, height: number, count: number, notice: string) {
-    const w = width - 1;
-    const label = (text: string) => fit(printable(text), w);
-    if (w < 16 || height < 5) return label('Enlarge terminal');
-    body = height - 3;
+    if (width < 17 || height < 5) return fit('Enlarge terminal', width);
     const badge = count ? 'a Approvals (' + count + ') · ' : '';
     const level = feed ? recordingLabels[feed.level] : '';
     const header = selected
@@ -468,7 +476,15 @@ export function queryWorkspace(client: LocalClient, host: Host) {
       : 'Choose connection';
     let title =
       message || badge + (selected ? 'Revision ' + selected.revision : 'Enabled connections');
-    let footer = '↑↓ Enter · b Back · r Refresh · q Close';
+    const key = (action: string, label: string): Binding => ({ action, label });
+    let bindings: Binding[] = [
+      key('up', ''),
+      key('down', ''),
+      key('enter', ''),
+      key('b', 'Back'),
+      key('r', 'Refresh'),
+      key('q', 'Close'),
+    ];
     let lines: string[];
     const nav =
       'e Editor · l Live' +
@@ -493,74 +509,108 @@ export function queryWorkspace(client: LocalClient, host: Host) {
           ...(draftAllowed() ? ['e Edit sanitized SQL'] : []),
           'v Reveal eligible live cells once'
         );
+      bindings = [key('b', 'Back'), key('q', 'Close')];
     } else if (!selected) {
       lines = connections.map((row) => row.name + ' · revision ' + row.revision);
       if (!lines.length) lines = ['No enabled connections'];
       const focus = connections[at];
-      if (focus && cells(printable(focus.name)) + 2 > w)
-        title = '…' + reviewLines([focus.name], w - 1).at(-1);
+      if (focus && cells(printable(focus.name)) + 2 > width - 2)
+        title = '…' + reviewLines([focus.name], width - 3).at(-1);
     } else if (pending) {
       lines = ['Running read-only query…', 'a Approvals · b Cancel'];
+      bindings = [key('a', 'Approvals'), key('b', 'Cancel')];
     } else if (originals) {
       title = 'Original cells · temporary';
       lines = originals.cells.map(
         (c) => c.row + 1 + '  ' + JSON.stringify(c.label) + ' = ' + JSON.stringify(c.value)
       );
-      footer = 'b Clear · ↑↓ Scroll · q Close';
+      bindings = [key('b', 'Clear'), key('up', ''), key('down', 'Scroll'), key('q', 'Close')];
     } else if (page || delivery) {
       const row = page ?? delivery!;
       const summary = badge + (page?.pinned ? 'Pinned · ' : '') + status(row);
       title = message || summary;
       lines = resultLines(row, offset);
-      if (message || cells(summary) > w) lines.unshift(status(row));
-      footer =
-        (page?.canReveal ? 'v Reveal · ' : '') +
-        (page && pinsAllowed() ? (page.pinned ? 'p Unpin · ' : 'p Pin · ') : '') +
-        '[ Prev · ] Next · ↑↓ Scroll · b Back' +
-        (page?.sql && draftAllowed() ? ' · e Edit SQL' : '');
+      if (message || cells(summary) > width) lines.unshift(status(row));
+      bindings = [
+        ...(page?.canReveal ? [key('v', 'Reveal')] : []),
+        ...(page && pinsAllowed() ? [key('p', page.pinned ? 'Unpin' : 'Pin')] : []),
+        key('[', 'Prev'),
+        key(']', 'Next'),
+        key('up', ''),
+        key('down', 'Scroll'),
+        key('b', 'Back'),
+        ...(page?.sql && draftAllowed() ? [key('e', 'Edit SQL')] : []),
+      ];
     } else if (mode === 'editor') {
       title =
         message ||
         badge + 'i Edit · r Run' + (draftAllowed() ? ' · s Save draft · o Open draft' : '');
       lines = [sql || 'Enter a query with i', '', nav];
-      if (cells(printable(header)) > w) lines.unshift(selected.name);
-      footer = 'i Edit · r Run · a Approvals · q Close';
+      // A clipped title can hide which connection this is: name it in full.
+      if (cells(printable(header)) > width - (width >= 52 ? 10 : 0)) lines.unshift(selected.name);
+      bindings = [key('i', 'Edit'), key('r', 'Run'), key('a', 'Approvals'), key('q', 'Close')];
     } else {
-      const items = feed?.entries ?? [];
       title = message || badge + nav;
-      lines = items.map(
-        (row) =>
-          (row.pinned ? '★ ' : '') + row.path + ' · ' + status(row) + ' · ' + stamp(row.at) + ' UTC'
-      );
-      if (!items.length) lines = [feed?.level === 'off' ? 'Inspection off' : 'No entries'];
-      footer =
-        'Enter Details' +
-        (cursors.length ? ' · [ Prev' : '') +
-        (feed?.next ? ' · ] Next' : '') +
-        ' · r Refresh · b Back · q Close';
+      bindings = [
+        key('enter', 'Details'),
+        ...(cursors.length ? [key('[', 'Prev')] : []),
+        ...(feed?.next ? [key(']', 'Next')] : []),
+        key('r', 'Refresh'),
+        key('b', 'Back'),
+        key('q', 'Close'),
+      ];
+      lines = [];
     }
-    const list = !help && !page && !delivery && (!selected || mode !== 'editor');
-    let visible: string[];
-    if (list) {
-      const start = Math.max(0, at - body + 1);
-      visible = lines
-        .slice(start, start + body)
-        .map((text, index) =>
-          start + index === at ? highlight(label('› ' + text)) : label('  ' + text)
-        );
-    } else {
-      const wrapped = reviewLines(lines, w);
+    bindings.push(key('?', 'Keys'));
+    const entries = feed?.entries ?? [];
+    const listed = !help && !page && !delivery && (!selected || mode !== 'editor');
+    // A wide terminal keeps the history beside the page it opened.
+    const beside =
+      !!page && !help && !originals && mode !== 'editor' && entries.length > 0 && width >= WIDE;
+    const listRows = !selected
+      ? lines.map((label, i) => ({ id: 'row:' + i, label, selected: i === at }))
+      : listed || beside
+        ? entries.map((row, i) => ({
+            id: 'row:' + i,
+            label:
+              (row.pinned ? '★ ' : '') +
+              row.path +
+              ' · ' +
+              status(row) +
+              ' · ' +
+              stamp(row.at) +
+              ' UTC',
+            selected: i === at,
+          }))
+        : [];
+    const frame: Frame = {
+      title: header,
+      nav: [],
+      listTitle: selected ? names[mode] : 'Connections',
+      list: listRows,
+      scroll: 0,
+      details: [],
+      detailScroll: 0,
+      focus: listed ? 'list' : 'detail',
+      notice: { text: notice || title, warning: !!notice },
+      ...(listed && selected && !entries.length
+        ? { empty: feed?.level === 'off' ? 'Inspection off' : 'No entries' }
+        : {}),
+      bindings,
+    };
+    if (!listed) {
+      const room = frameRoom({ ...frame, list: [] }, width, height, 'terminal');
+      const column = beside ? frameColumns(width, height, true, NO_SIDEBAR).details : width;
+      const wrapped = reviewLines(lines, column - 1);
+      body = Math.max(1, room);
       limit = Math.max(0, wrapped.length - body);
       scroll = Math.min(scroll, limit);
-      visible = wrapped.slice(scroll, scroll + body);
-      if (limit) footer = scroll + 1 + '/' + (limit + 1) + ' · ' + footer;
-    }
-    return [
-      heading(label(header)),
-      secondary(label(notice || title)),
-      ...visible,
-      keyHint(label('? ' + footer)),
-    ].join('\r\n');
+      if (limit) frame.status = scroll + 1 + '/' + (limit + 1);
+      frame.details = wrapped
+        .slice(scroll, scroll + body)
+        .map((value) => ({ value, role: 'plain' as const }));
+    } else body = Math.max(1, frameRoom(frame, width, height, 'terminal') - 1);
+    return paintRows(layoutFrame(frame, width, height, 'terminal')).join('\r\n');
   }
   return {
     active: () => !!tab,

@@ -219,6 +219,27 @@ test('local handoff inspects sanitized history and pinned rows in both direction
   expect(ui.last()).not.toMatch(/sample-visible|SELECT/);
 });
 
+test('a wide terminal shows the history list beside the open page, a narrow one shows the page alone', async () => {
+  const ui = await fixture('full', 'queries');
+  await ui.query();
+  await ui.open();
+  ui.output.columns = 140;
+  ui.output.rows = 30;
+  ui.output.emit('resize');
+  await ui.send('h', 'History');
+  await ui.send('d', 'SELECT title');
+  const wide = ui.last().split('\n');
+  expect(wide.some((line) => /› .*│.*\S/.test(line))).toBe(true);
+  expect(ui.last()).toContain('p Pin');
+  ui.output.columns = 70;
+  ui.output.rows = 18;
+  ui.output.emit('resize');
+  await ui.send('h', 'History');
+  await ui.send('d', 'SELECT title');
+  expect(ui.last()).not.toContain('│');
+  expect(ui.last()).toContain('[ Prev');
+});
+
 test('local handoff authenticates reveal separately, clears on origin exit and never hands off a password', async () => {
   const ui = await fixture('ephemeral', 'results');
   await ui.query();

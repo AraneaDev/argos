@@ -360,6 +360,18 @@ describe('padding', () => {
   });
 });
 
+describe('empty lists', () => {
+  it('shows the empty text when there is neither a list nor details', () => {
+    const rows = layoutFrame(
+      frame({ nav: [], list: [], details: [], empty: 'No entries' }),
+      80,
+      12,
+      'terminal'
+    );
+    expect(rows.map(text).join('\n')).toContain('No entries');
+  });
+});
+
 describe('keyName', () => {
   it('maps reserved keys for the pane and arrows for the terminal', () => {
     expect(keyName('down', 'terminal')).toBe('↓');

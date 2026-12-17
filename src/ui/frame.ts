@@ -357,7 +357,9 @@ export function layoutFrame(
   if (columns.sidebar && sidebarNeed(frame).rows > room)
     return layoutFrame({ ...frame, sidebarFrom: Infinity }, width, height, surface);
   const sidebar = columns.sidebar ? sidebarLines(frame.nav, columns.sidebar, room) : [];
-  const showDetails = columns.details > 0 || frame.focus === 'detail' || !frame.list.length;
+  const bare = !frame.list.length && !frame.details.length && !!frame.empty;
+  const showDetails =
+    !bare && (columns.details > 0 || frame.focus === 'detail' || !frame.list.length);
   const main =
     columns.details || !showDetails
       ? listLines(frame, columns.list, room)
