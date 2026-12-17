@@ -605,3 +605,44 @@ test('withdrawal during a password prompt discards the rest of the input before 
     await ui.stop();
   }
 });
+
+test('concurrent requests in one session retain their own review ID through decision and execution', async () => {
+  const { a, b, service, row, origin, inspect, pending, approve, runtime } = await fixture();
+  const submit = (table: string) =>
+    service.execution.execute(
+      service.execution.prepare(row.id, {
+        session: 'origin',
+        client: 'Claude Code',
+        path: 'query',
+        statements: [{ sql: 'CREATE TABLE ' + table + ' (id INTEGER)' }],
+        options: {},
+      }),
+      origin.signal
+    );
+  const outcomes = Promise.allSettled([submit('first_table'), submit('second_table')]);
+  const [first, second] = await pending();
+  expect(first.id).not.toBe(second.id);
+  const review = await inspect(a, first.id);
+  expect(review.lines.join(' ')).toContain(first.id);
+  expect(review.lines.join(' ')).toContain('first_table');
+  await interactive(b, 'approval-deny', { id: second.id }, async () => ({}));
+  await approve(a, first.id, review.token);
+  expect((await outcomes).map((o) => o.status)).toEqual(['fulfilled', 'rejected']);
+  const events = runtime.stores.config.entries<{
+    action: string;
+    decision: string;
+    request: string;
+  }>('audit:');
+  const decisions = (id: string) =>
+    events
+      .filter(([, event]) => event.request === id)
+      .map(([, event]) => event.action + ' ' + event.decision)
+      .sort();
+  expect(decisions(first.id)).toEqual([
+    'approval approved',
+    'execution authorized',
+    'execution completed',
+  ]);
+  expect(decisions(second.id)).toEqual(['approval denied', 'execution refused']);
+  expect(JSON.stringify(events)).not.toMatch(/first_table|second_table/);
+});

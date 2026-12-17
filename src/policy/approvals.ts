@@ -76,12 +76,15 @@ export function createApprovals(
     }
     throw Error('Stale approval');
   }
-  async function awaitDecision(request: QueryRequest, signal: AbortSignal): Promise<boolean> {
-    if (closed || signal.aborted || pending.size >= 64) return false;
+  async function awaitDecision(
+    request: QueryRequest,
+    signal: AbortSignal,
+    id = randomUUID()
+  ): Promise<boolean> {
+    if (closed || signal.aborted || pending.size >= 64 || pending.has(id)) return false;
     try {
       const { mode, frozen } = current(request);
-      const id = randomUUID(),
-        deadline = Date.now() + timeoutMs,
+      const deadline = Date.now() + timeoutMs,
         until = performance.now() + timeoutMs;
       return await new Promise<boolean>((resolve) => {
         const controller = new AbortController();

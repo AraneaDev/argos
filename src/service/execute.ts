@@ -299,7 +299,8 @@ export function createExecution(
       const decision = evaluate(q);
       if (decision === 'deny') refuse();
       bindings(q);
-      if (decision === 'approve' && !(await service.approvals.awaitDecision(q, live))) refuse();
+      if (decision === 'approve' && !(await service.approvals.awaitDecision(q, live, auditId)))
+        refuse();
       check();
       audit(q, auditId, 'authorized');
       async function dispatch(): Promise<PublicResult> {
