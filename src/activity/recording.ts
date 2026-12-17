@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { activityMetrics } from '../classes/MetricsManager.js';
 import { eventId } from '../utils/audit-logger.js';
 import { createRetention } from './retention.js';
+import { queryShape } from './shape.js';
 import type { Connections } from '../management/connections.js';
 import {
   loadRedaction,
@@ -32,6 +33,9 @@ export interface Summary extends Cursor, RecordingTarget {
   truncated: boolean;
   pinned: boolean;
   available: number;
+  /** Statement keyword and table names only (see queryShape). Absent on older entries. */
+  operation?: string;
+  tables?: string[];
 }
 export interface RecordingEntry {
   guard: string;
@@ -279,6 +283,7 @@ export function createRecording(
         truncated: result.truncated,
         pinned: false,
         available: 0,
+        ...queryShape(q.statements[index].sql, adapter),
       },
     };
     if (savesText(ceiling) || ceiling === 'ephemeral')

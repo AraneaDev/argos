@@ -247,5 +247,29 @@ export function createSchemaCache(
     if (!current) throw Error('Unknown view');
     return current();
   }
-  return { inspect, guard, invalidate, configure, interval };
+  /**
+   * Counts and freshness of the saved snapshot, for the pane. No object names.
+   * Null when there is none, or when it was taken under another configuration
+   * or permission profile: its counts could then include objects now hidden.
+   */
+  function summary(id: string, policyRevision: number) {
+    const saved = cache.get<Snapshot>(storageKey(id));
+    if (!saved || saved.policyRevision !== policyRevision) return null;
+    const identity = createHash('sha256')
+      .update(JSON.stringify(connections.execution(id)))
+      .digest('hex');
+    if (saved.identity !== identity) return null;
+    const now = Date.now();
+    const views = saved.current.tables.filter((t) => t.kind === 'view').length;
+    return {
+      tables: saved.current.tables.length - views,
+      views,
+      refreshedAt: saved.refreshedAt,
+      stale:
+        saved.failed === true ||
+        now < saved.refreshedAt ||
+        now >= saved.refreshedAt + interval(id) * 1000,
+    };
+  }
+  return { inspect, guard, invalidate, configure, interval, summary };
 }

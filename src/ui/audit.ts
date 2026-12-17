@@ -4,7 +4,7 @@ import type { createRetention } from '../activity/retention.js';
 import { eventId, type SecurityEvent } from '../utils/audit-logger.js';
 import { reviewLines } from './menu.js';
 
-const actions = new Set<SecurityEvent['action']>([
+export const actions = new Set<SecurityEvent['action']>([
   'storage-setup',
   'storage-unlock',
   'storage-backup',
@@ -34,7 +34,7 @@ const actions = new Set<SecurityEvent['action']>([
   'approval',
   'execution',
 ]);
-const decisions = new Set<SecurityEvent['decision']>([
+export const decisions = new Set<SecurityEvent['decision']>([
   'authorized',
   'denied',
   'revoked',

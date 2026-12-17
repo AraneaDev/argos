@@ -8,6 +8,7 @@ import type { installationChecks } from '../management/diagnostics.js';
 import type { Stores } from '../storage/stores.js';
 import type { ToolDispatchFn } from '../tools/dispatcher.js';
 import type { MCPToolResponse } from '../types/index.js';
+import { paneOverview, type PaneOverview } from './overview.js';
 import { RequestError, type LocalClient, type Session } from './protocol.js';
 
 interface Cursor {
@@ -33,6 +34,7 @@ export interface Operations extends Controls {
         { kind: 'unchanged' } | { kind: 'snapshot'; connections: Listing }
       );
   };
+  'pane.overview': { input: null; result: PaneOverview };
   editor: { input: { id: string; revision: number; sql: string }; result: MCPToolResponse };
   tool: {
     input: { name: string; args: Record<string, unknown>; expectedRevision: number };
@@ -73,6 +75,8 @@ export function createRouter(
     if (op === 'migration.mapped' && typeof input === 'string')
       return isMapped(stores.config, input);
     if (op === 'doctor' && input === null && doctor) return doctor();
+    if (op === 'pane.overview' && input === null && service)
+      return paneOverview(stores, service) satisfies Operations['pane.overview']['result'];
     if (op === 'status' && input === null)
       return {
         serviceId,

@@ -2,6 +2,49 @@ import { launchTarget, ordinaryDraft } from '../ui/menu.js';
 import { isAbsolute } from 'node:path';
 import { connectLocal } from '../service/lifecycle.js';
 import { request } from '../service/router.js';
+import type { PaneOverview } from '../service/overview.js';
+
+/** Explicit projection of the pane overview, nested records included. No future fields. */
+export function projectOverview(reply: PaneOverview): PaneOverview {
+  if (reply.strict !== false) return { strict: true };
+  return {
+    strict: false,
+    queries: reply.queries.map((q) => ({
+      key: q.key,
+      at: q.at,
+      connection: q.connection,
+      client: q.client,
+      operation: q.operation,
+      tables: q.tables.map(String),
+      status: q.status,
+      rowCount: q.rowCount,
+      elapsedMs: q.elapsedMs,
+      cached: q.cached,
+      truncated: q.truncated,
+      pinned: q.pinned,
+    })),
+    connections: reply.connections.map((c) => ({
+      id: c.id,
+      name: c.name,
+      lastAt: c.lastAt,
+      total: c.total,
+      errors: c.errors,
+      schema: c.schema && {
+        tables: c.schema.tables,
+        views: c.schema.views,
+        refreshedAt: c.schema.refreshedAt,
+        stale: c.schema.stale,
+      },
+    })),
+    audit: reply.audit.map((e) => ({
+      key: e.key,
+      at: e.at,
+      action: e.action,
+      decision: e.decision,
+      ...(e.connection ? { connection: e.connection } : {}),
+    })),
+  };
+}
 
 /** Polls are public. Management always requires a fresh interactive terminal and socket. */
 export async function paneHelper(args: string[]) {
@@ -16,6 +59,14 @@ export async function paneHelper(args: string[]) {
     try {
       await runManagedTerminal(client, undefined, { target: owner, draft });
       return;
+    } finally {
+      client.close();
+    }
+  }
+  if (operation === 'overview' && home && isAbsolute(home) && args.length === 2) {
+    const client = await connectLocal(home);
+    try {
+      return projectOverview(await request(client, 'pane.overview', null));
     } finally {
       client.close();
     }
