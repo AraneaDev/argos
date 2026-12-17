@@ -307,6 +307,26 @@ export function parseDatabaseConfig(name: string, config: Record<string, string>
     dbConfig.redaction = parseRedactionConfig(name, config);
   }
 
+  // Argos 6 allowed per-database row and query-time limits. Unset, they inherit [extension].
+  if (config.max_rows !== undefined) {
+    const rows = parseInt(config.max_rows);
+    if (!(rows >= 1 && rows <= 50000))
+      throw new ConfigValidationError(
+        `Database '${name}' has invalid max_rows. It must be between 1 and 50000`,
+        'max_rows'
+      );
+    dbConfig.max_rows = rows;
+  }
+  if (config.query_timeout !== undefined) {
+    const ms = parseInt(config.query_timeout);
+    if (!(ms >= 1))
+      throw new ConfigValidationError(
+        `Database '${name}' has invalid query_timeout. It must be a positive number of milliseconds`,
+        'query_timeout'
+      );
+    dbConfig.query_timeout = ms;
+  }
+
   return dbConfig;
 }
 

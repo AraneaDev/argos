@@ -253,3 +253,33 @@ test('unsafe legacy SSH listeners block import with a loopback explanation', asy
   expect(p.conflicts.join(' ')).toMatch(/loopback/);
   await expect(importer.commitImport(p, p.confirmationIds)).rejects.toThrow('conflicts');
 });
+
+test('per-connection row and timeout limits from Argos 6 carry over and override [extension]', async () => {
+  const file = join(home, 'limits.ini');
+  writeFileSync(
+    file,
+    '[database.own]\ntype=sqlite\nfile=:memory:\nmax_rows=250\nquery_timeout=5000\n' +
+      '[database.inherit]\ntype=sqlite\nfile=:memory:\n' +
+      '[extension]\nmax_rows=17\nquery_timeout=1234\n',
+    { mode: 0o600 }
+  );
+  const p = await importer.previewImport(file);
+  expect(p.unsupported).toEqual([]);
+  await importer.commitImport(p, p.confirmationIds);
+  const rows = runtime.stores.config
+    .entries<{ name: string; extension: { max_rows: number; query_timeout: number } }>(
+      'connection:'
+    )
+    .map(([, row]) => row);
+  const row = (name: string) => rows.find((r) => r.name === name)!;
+  expect(row('own').extension).toMatchObject({ max_rows: 250, query_timeout: 5000 });
+  expect(row('inherit').extension).toMatchObject({ max_rows: 17, query_timeout: 1234 });
+});
+
+test('a per-connection row limit outside 1–50000 blocks the import', async () => {
+  const file = join(home, 'bad.ini');
+  writeFileSync(file, '[database.own]\ntype=sqlite\nfile=:memory:\nmax_rows=999999\n', {
+    mode: 0o600,
+  });
+  await expect(importer.previewImport(file)).rejects.toThrow('Cannot read legacy configuration');
+});

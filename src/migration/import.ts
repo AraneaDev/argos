@@ -61,6 +61,8 @@ const databaseFields = new Set([
   'ssl',
   'ssl_verify',
   'timeout',
+  'max_rows',
+  'query_timeout',
   'select_only',
   'name_check',
   'require_readonly_role',
@@ -340,7 +342,12 @@ export function createImporter(runtime: Runtime, destination: Destination, legac
               config,
               credentials,
               security: p.security,
-              extension: p.extension,
+              // A connection's own Argos 6 limits win over the file's [extension] defaults.
+              extension: {
+                ...p.extension,
+                max_rows: config.max_rows ?? p.extension.max_rows,
+                query_timeout: config.query_timeout ?? p.extension.query_timeout,
+              },
             })
           );
         }
