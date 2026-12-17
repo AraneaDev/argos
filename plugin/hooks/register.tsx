@@ -7,7 +7,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import { managedHandlers } from './mod/actions'
+import { escapeIsBack, managedHandlers, paneKey } from './mod/actions'
 import { cliEnv } from './mod/cli'
 import { startPolling, stopPolling } from './mod/loaders'
 import type { Port } from './mod/port'
@@ -77,6 +77,18 @@ export const register: Register = (on, options) => {
     const io = portOf($)
     return { text: await runCommand(io, e.args) }
   }).catch(() => ({ text: 'argos: the command failed' }))
+
+  // Arrows, Enter and Escape in the focused pane act as in the terminal. Escape at the top is
+  // left to Claude Code, which hands the focus back to the prompt.
+  on('ui.key', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
+    const key = paneKey(e)
+    if (!key) return next(e)
+    const io = portOf($)
+    const drawn = await io.state.managed.read()
+    if (key === 'escape' && !escapeIsBack(drawn)) return next(e)
+    managedHandlers(io, drawn).press('hotkey:' + key)
+    return {}
+  }).catch(($, e, next) => next(e))
 
   // Nothing in drawing throws into the session: a draw that fails anyway is one dim line saying why.
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {

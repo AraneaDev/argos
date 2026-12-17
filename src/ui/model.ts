@@ -53,7 +53,6 @@ interface Position {
 }
 export interface ViewState extends Position {
   alerts?: string[];
-  launcher?: { at: number; target?: string; editing?: string; fields?: Record<string, string> };
   width: number;
   height: number;
   screen: Screen;
@@ -191,8 +190,8 @@ function guide({ screen, items }: ViewState): string[] {
         ? ['Loading connections…']
         : [
             'No enabled connections',
-            'Add or enable a connection in Manage.',
-            'Moving from Argos 6? Choose Import INI in Manage.',
+            'Add or enable one in Manage: run argos in a terminal, then press m.',
+            'Moving from Argos 6? Choose Import INI there.',
           ];
     case 'approvals':
       return items.approvals === undefined
@@ -208,7 +207,8 @@ function bindings(v: ViewState, surface: Surface): Binding[] {
   const add = (action: string, label: string) => out.push({ action, label });
   if (v.screen === 'approvals' && v.selectedId) add('v', 'Review');
   if (v.focus === 'detail' || v.returnTo) add('escape', 'Back');
-  add('m', 'Manage');
+  // Management needs a local sign-in, so only the terminal offers it.
+  if (surface === 'terminal') add('m', 'Manage');
   if (v.selectedId && v.focus === 'list') add('enter', 'Details');
   add('left', '');
   add('right', 'Tabs');
@@ -315,7 +315,7 @@ export function screenRows(v: ViewState, surface: Surface = 'pane'): ScreenRow[]
 /** Public notification data only. Review and denial always go to a private terminal. */
 export function approvalAlert(view: ViewState) {
   const id = view.alerts?.[0];
-  if (!id || view.launcher?.editing || !approvalId(id)) return;
+  if (!id || !approvalId(id)) return;
   return view.items.approvals?.find((item) => item.id === id);
 }
 

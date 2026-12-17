@@ -15,13 +15,13 @@ test('the approval alert is one shared frame with the decision keys', () => {
   expect(frame.nav).toEqual([]);
 });
 
-test('the alert names the pane keys in the pane and the terminal keys in the terminal', () => {
+test('the alert names the same keys in the pane and the terminal', () => {
   const text = (surface: 'pane' | 'terminal') =>
     layoutFrame(alertFrame(view, item), 80, 12, surface)
       .map((r) => r.segments.map((s) => s.text).join(''))
       .join('\n');
   expect(text('terminal')).toContain('Esc Later');
-  expect(text('pane')).toContain('b Later');
+  expect(text('pane')).toContain('Esc Later');
   expect(text('pane')).toContain('Approvals (1) · c80d4f16');
   expect(text('pane')).not.toContain('\x1b');
   expect(screenRows).toBeDefined();

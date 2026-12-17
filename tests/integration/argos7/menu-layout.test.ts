@@ -90,21 +90,21 @@ test.each([40, 46, 67, 120, 314])(
   }
 );
 
-test('Knossos colors preserve the same controls and focus in every terminal mode', () => {
+test('the pane colours preserve the same controls and focus in every terminal mode', () => {
   const saved = { ...process.env };
   try {
     const draw = () => renderMenu(page, 0, 80, 16, '', true, 0, false);
     delete process.env.NO_COLOR;
     delete process.env.COLORTERM;
     const basic = draw();
-    expect(basic).toContain('\x1b[1;92margos');
-    expect(basic).toContain('\x1b[95m');
+    expect(basic).toContain('\x1b[1;38;5;173margos');
+    expect(basic).toContain('\x1b[38;5;246m');
     for (const mode of ['truecolor', '24bit']) {
       process.env.COLORTERM = mode;
       const rich = draw();
-      expect(rich).toContain('38;2;59;255;158margos');
-      expect(rich).toContain('38;2;184;168;255m');
-      expect(rich).toContain('48;2;22;53;45m› ');
+      expect(rich).toContain('\x1b[1;38;2;215;119;87margos');
+      expect(rich).toContain('\x1b[38;2;153;153;153m');
+      expect(rich).toContain('48;2;55;55;55m› ');
       expect(stripVTControlCharacters(rich)).toBe(stripVTControlCharacters(basic));
     }
     process.env.NO_COLOR = '1';

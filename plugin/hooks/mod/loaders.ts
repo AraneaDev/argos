@@ -63,9 +63,8 @@ export async function refreshView(io: Port, since: number): Promise<void> {
   const old = previous.items.approvals
   const arrived = pending.some(item => !old?.some(row => row.id === item.id))
   if (items !== null || previous.pendingCount !== pendingCount || arrived || old?.length !== pending.length) {
-    const fresh = cursor === null && sequence === 0 && items?.length === 0 && !pendingCount
     await io.state.managed.update(v => generation !== gen ? v : reduce(
-      items === null ? v : reduce(fresh && !v.launcher ? { ...v, launcher: { at: 0 } } : v, { type: 'refresh', screen: 'connections', items }),
+      items === null ? v : reduce(v, { type: 'refresh', screen: 'connections', items }),
       { type: 'refresh', screen: 'approvals', items: pending, pendingCount },
     ))
   }
@@ -73,7 +72,7 @@ export async function refreshView(io: Port, since: number): Promise<void> {
   cursor = { serviceId, sequence }
   if (arrived || pendingCount > previous.pendingCount) {
     await Promise.resolve(io.ui.toast('Argos approval pending. Ctrl+X Tab to focus the pane.')).catch(() => undefined)
-    if (generation === gen && !previous.launcher?.editing) await io.ui.focus({ requestId: PANE, key: arrived ? 'key:v' : 'pending' }).catch(() => undefined)
+    if (generation === gen) await io.ui.focus({ requestId: PANE, key: arrived ? 'key:v' : 'pending' }).catch(() => undefined)
   }
 }
 

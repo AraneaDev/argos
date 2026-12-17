@@ -1,7 +1,7 @@
 /**
- * The shared frame's roles as the pane's theme colours: the terminal
- * picks its own for the same roles (`src/terminal/theme.ts`), so both draw
- * one layout in the colours that suit them.
+ * The shared frame's roles as the pane's theme colours. The pane leads: the
+ * terminal (`src/terminal/theme.ts`) draws each role in the same Claude
+ * theme colour, so both look alike.
  */
 import type { ScreenRow, ScreenSegment } from '../shared/model'
 import { ACCENT, CHIP_BG, FAINT, ON_FILL, SECONDARY, SELECTED_BG, STAT_HUES, STATUS_COLOURS, TITLE } from './palette'

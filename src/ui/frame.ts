@@ -88,19 +88,9 @@ const terminalKeys: Record<string, string> = {
   escape: 'Esc',
   'ctrl+u': 'Ctrl+U',
 };
-// Claude Code keeps arrows, Enter and Escape for itself.
-const paneKeys: Record<string, string> = {
-  up: 'k',
-  down: 'j',
-  left: 'h',
-  right: 'l',
-  enter: 'd',
-  escape: 'b',
-};
-/** The key a person presses for `action` on `surface`. */
-export function keyName(action: string, surface: Surface) {
-  const names = surface === 'pane' ? paneKeys : terminalKeys;
-  return Object.hasOwn(names, action) ? names[action] : action;
+/** The key a person presses for `action`: the pane takes arrows, Enter and Escape as the terminal does. */
+export function keyName(action: string, _surface?: Surface) {
+  return Object.hasOwn(terminalKeys, action) ? terminalKeys[action] : action;
 }
 
 /** Break text at spaces into lines no wider than `width`, at most `limit` of them. */

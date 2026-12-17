@@ -140,16 +140,15 @@ describe('layoutFrame', () => {
       expect(text(row)).not.toMatch(/[\x1b\u202e]/);
     }
   });
-  it('names keys per surface and makes each key pressable', () => {
+  it('names keys the same on both surfaces and makes each key pressable', () => {
     const footer = (surface: 'terminal' | 'pane') =>
       layoutFrame(frame(), 140, 24, surface).find((r) => r.key === 'keys')!;
     expect(text(footer('terminal'))).toContain('↑ Move');
     expect(text(footer('terminal'))).toContain('Enter Open');
-    expect(text(footer('pane'))).toContain('k Move');
-    expect(text(footer('pane'))).toContain('d Open');
+    expect(text(footer('pane'))).toContain('↑ Move');
+    expect(text(footer('pane'))).toContain('Enter Open');
     const key = footer('pane').segments.find((s) => s.press?.id === 'key:enter');
     expect(key?.role).toBe('accent');
-    expect(key?.text).toBe('d Open');
     const terminalKey = footer('terminal').segments.find((s) => s.press?.id === 'key:enter');
     expect(terminalKey?.text).toBe('Enter');
   });
@@ -161,12 +160,13 @@ describe('layoutFrame', () => {
     expect(text(footer)).not.toContain('Approvals');
   });
   it('shows keys without labels below 32 columns so every key stays reachable', () => {
-    const rows = layoutFrame(frame(), 18, 24, 'pane');
+    // The arrow and Enter names need one column more than the old k and d: 19 fits every key.
+    const rows = layoutFrame(frame(), 19, 24, 'pane');
     const footer = rows.find((r) => r.key === 'keys')!;
-    expect(width(footer)).toBe(18);
+    expect(width(footer)).toBe(19);
     const keys = footer.segments.flatMap((s) => (s.press ? [s.press.id] : []));
     expect(keys).toEqual(['key:up', 'key:enter', 'key:m', 'key:a']);
-    expect(text(footer).trim()).toMatch(/^k Move +d {2}m {2}a$/);
+    expect(text(footer).trim()).toMatch(/^↑ Move +Enter {2}m {2}a$/);
   });
   it('joins a binding without a label to the next one', () => {
     const rows = layoutFrame(
@@ -409,11 +409,11 @@ describe('details below the list', () => {
 });
 
 describe('keyName', () => {
-  it('maps reserved keys for the pane and arrows for the terminal', () => {
+  it('names arrows, Enter and Escape alike in the pane and the terminal', () => {
     expect(keyName('down', 'terminal')).toBe('↓');
     expect(keyName('escape', 'terminal')).toBe('Esc');
-    expect(keyName('down', 'pane')).toBe('j');
-    expect(keyName('escape', 'pane')).toBe('b');
+    expect(keyName('down', 'pane')).toBe('↓');
+    expect(keyName('escape', 'pane')).toBe('Esc');
     expect(keyName('m', 'pane')).toBe('m');
   });
 });

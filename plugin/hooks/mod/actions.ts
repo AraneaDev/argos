@@ -4,7 +4,7 @@
  * Each handler swallows its own failure, as one that outlives the session (a
  * teardown under it) must.
  */
-import { alertPress, launcherPress, submitOrdinary } from './management'
+import { alertPress, reviewApproval } from './management'
 import { approvalAlert, type ViewState } from '../shared/model'
 import { pressAction as sharedPress, reduce } from '../shared/reduce'
 import { nextSchemaConnection } from '../shared/insight'
@@ -31,8 +31,8 @@ export function managedHandlers(io: Port, drawn: ViewState): Handlers {
         void alertPress(io, alert.id, target.replace(/^key:/, '')).catch(() => undefined)
         return
       }
-      if (drawn.launcher || target === 'key:m' || (target === 'key:v' && drawn.screen === 'approvals' && drawn.selectedId)) {
-        void launcherPress(io, drawn, target).catch(() => undefined)
+      if (target === 'key:v' && drawn.screen === 'approvals' && drawn.selectedId) {
+        void reviewApproval(io, drawn.selectedId).catch(() => undefined)
         return
       }
       if (target === 'key:n' && drawn.screen === 'schema') {
@@ -49,8 +49,18 @@ export function managedHandlers(io: Port, drawn: ViewState): Handlers {
       }).catch(() => undefined)
     },
     type() {},
-    submit(field, value) {
-      void submitOrdinary(io, drawn, field, value).catch(() => undefined)
-    },
+    submit() {},
   }
+}
+
+/** The pane's name for a key `ui.key` hands over, when the pane acts on it: arrows, Enter and Escape. */
+export function paneKey(event: { key: string; ctrl?: true; meta?: true; shift?: true }): 'up' | 'down' | 'left' | 'right' | 'enter' | 'escape' | null {
+  if (event.ctrl || event.meta || event.shift) return null
+  if (event.key === 'return' || event.key === 'enter') return 'enter'
+  return (['up', 'down', 'left', 'right', 'escape'] as const).find(k => k === event.key) ?? null
+}
+
+/** Whether Escape means Back here. At the top it is left to Claude Code, which returns the focus to the prompt. */
+export function escapeIsBack(view: ViewState): boolean {
+  return !!approvalAlert(view) || view.focus === 'detail' || !!view.returnTo
 }

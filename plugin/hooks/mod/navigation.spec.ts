@@ -56,19 +56,16 @@ it('offers no query actions on any tab', async () => {
   expect(port.runs).toEqual([])
 })
 
-it('offers private review, denial and later from an automatic prompt without leaking input or losing a draft', async () => {
+it('offers private review, denial and later from an automatic prompt without leaking input', async () => {
   const port = fakePort({ run: () => ({ exitCode: 0, stdout: '' }) })
   const ui = { Box: 'Box', Button: 'Button', Text: 'Text' } as never
   const draw = () => drawManaged(port.io, ui, 'terminal', { bodyColumns: 54, scroll: { bodyRows: 10 } })
-  const launcher = { at: 1, target: 'sqlite', fields: { name: 'unsaved' } }
-  await port.io.state.managed.update(v => ({ ...v, launcher }))
   const receive = (id: string) => port.io.state.managed.update(v => shared.reduce(v, { type: 'refresh', screen: 'approvals', pendingCount: 1, items: [{ id, name: 'Pending' }] }))
   const first = '11111111-2222-4333-8444-555555555555'
   const second = '22222222-2222-4333-8444-555555555555'
   await receive(first)
   const alert = await draw()
   expect(JSON.stringify(alert)).toContain('Approval required')
-  expect(JSON.stringify(alert)).not.toContain('unsaved')
   expect(press(alert, 'y')).toBe(false)
   expect(press(alert, 'b')).toBe(true)
   await port.advance()
@@ -85,5 +82,4 @@ it('offers private review, denial and later from an automatic prompt without lea
   expect(press(await draw(), 'n')).toBe(true)
   await port.advance()
   expect(port.runs.at(-1)?.argv.at(-1)).toBe('approval-deny:' + first)
-  expect((await port.io.state.managed.read()).launcher).toEqual(launcher)
 })

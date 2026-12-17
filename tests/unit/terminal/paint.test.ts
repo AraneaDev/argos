@@ -23,7 +23,7 @@ describe('paintRows', () => {
     process.env.COLORTERM = 'truecolor';
     delete process.env.NO_COLOR;
     const [, body] = paintRows(rows);
-    expect(body).toContain('\x1b[1;38;2;237;243;246;48;2;22;53;45m› analytics\x1b[0m');
+    expect(body).toContain('\x1b[1;38;2;177;185;249;48;2;55;55;55m› analytics\x1b[0m');
   });
 
   it('draws plain text under NO_COLOR and keeps the selection marker', () => {

@@ -4,7 +4,6 @@
  * ({@link Handlers}), and nothing it reads is started from here (the loaders
  * run on timers).
  */
-import { launcherRows } from './management'
 import type { Elements, RenderElement, RenderNode, RenderSurface, UiPressArgument } from 'claude-code'
 
 import { dimRow, pressLabel, textStyle } from '../lib/rows'
@@ -205,19 +204,13 @@ export async function drawManaged(io: Port, ui: Elements[RenderSurface], surface
     })))
     return <Box key="approval" flexDirection="column">{rows.map(row => drawRow(act, ui, row, view.width, surface === 'terminal'))}</Box>
   }
-  if (view.launcher) {
-    const menu = launcherRows(view)
-    if (!view.launcher.editing) menu[0]?.segments.push(...([['up', 'k'], ['down', 'j'], ['enter', 'd'], ['escape', 'b'], ['a', 'a']] as const).map(([key, hotkey]) => ({
-      text: '', hidden: true as const, press: { id: 'hotkey:' + key, label: hotkey, hotkey },
-    })))
-    return <Box key="pane" flexDirection="column">{menu.map(row => drawRow(act, ui, row, view.width, surface === 'terminal'))}</Box>
-  }
   const rows: Row[] = paneRows(screenRows(view, 'pane'))
   const badge = rows[0]?.segments.find(s => s.press?.id === 'tab:approvals')?.press
   if (badge) badge.id = 'pending'
-  // Claude reserves arrows, Escape and Enter for host navigation: the footer names k, j, d and b.
+  // The ui.key hook takes arrows, Enter and Escape. h, l, k, j, d and b stay as hidden
+  // fallbacks for a pane seated full, where that hook is not raised.
   const keys = [
-    ['v', 'v'], ['n', 'n'], ['m', 'm'],
+    ['v', 'v'], ['n', 'n'],
     ['left', 'h'], ['right', 'l'], ['up', 'k'], ['down', 'j'], ['escape', 'b'], ['enter', 'd'], ['a', 'a'],
   ] as const
   const bindings = keys

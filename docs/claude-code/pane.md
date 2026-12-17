@@ -27,23 +27,24 @@ Open `/argos` and focus the pane, or run `argos tui` in a terminal. Both show th
 
 The title, the connections and the pending approvals count sit on top, the tabs below them, then a row of figures for the current tab. The list fills the middle, with details beside it from 72 columns and under it on a narrower screen. The bottom row names the keys, in the pane's letters or the terminal's arrows.
 
-The standalone TUI uses the same Knossos colors as Nekyia. Terminals advertising `COLORTERM=truecolor` or `COLORTERM=24bit` show the full palette. Other terminals use ANSI colors. Your terminal controls the background. Run `NO_COLOR=1 argos tui` to turn off colors.
+The terminal uses the colours the pane takes from Claude Code's default dark theme, so both look alike. Terminals advertising `COLORTERM=truecolor` or `COLORTERM=24bit` show the exact colours, other terminals the nearest of 256. Your terminal controls the background. Run `NO_COLOR=1 argos tui` to turn off colours.
 
-With the pane open, a new request brings up **Approval required** on any tab. Use Ctrl+X Tab to focus the pane if needed. Press `v` to review, `n` to start a denial, or `b` to return to your work and leave the request pending. Both decisions require confirmation in a private local terminal. [Review a request](../permissions.md#review-a-request)
+With the pane open, a new request brings up **Approval required** on any tab. Use Ctrl+X Tab to focus the pane if needed. Press `v` to review, `n` to start a denial, or Esc to return to your work and leave the request pending. Both decisions require confirmation in a private local terminal. [Review a request](../permissions.md#review-a-request)
 
-On an empty installation you may see **Manage Argos** first. Choose **Manage all · including disabled** to continue in a local terminal. In a standalone terminal, `argos setup` opens management directly.
+The pane and the terminal take the same keys once the pane has the focus:
 
-| Action | Claude pane | Terminal |
-| --- | --- | --- |
-| Change tab | `h` / `l` | Left / Right or Tab |
-| Select an item | `k` / `j` | Up / Down |
-| Show details | `d` | Enter |
-| Go back | `b` | Esc |
-| Next connection on Schema | `n` | `n` |
-| Manage connections | `m` | `m` |
-| Review an approval | `a` then select and press `v` | `a` then select and press `v` |
+| Action | Keys |
+| --- | --- |
+| Change tab | Left / Right, or the tab's number |
+| Select an item | Up / Down |
+| Show details | Enter |
+| Go back | Esc |
+| Next connection on Schema | `n` |
+| Review an approval | `a`, then select it and press `v` |
 
-The pane uses letters because Claude reserves some navigation keys. It accepts public form suggestions such as a connection name. Choose **Continue in local terminal** to finish. Keep secrets, URIs and SQL out of pane fields and chat. Passwords, confirmation and exact approval review use a local terminal session. If the handoff cannot open, run `argos tui` with the same managed home and follow the terminal keys. [Approval procedure](../permissions.md#review-a-request)
+Esc on a tab's list hands the focus back to the prompt. In a pane seated full screen, where Claude Code keeps the arrows for itself, `h` / `l`, `k` / `j`, `d` and `b` do the same.
+
+Management lives in the terminal only: run `argos` and press `m`, or `argos setup` for setup. Passwords, confirmation and exact approval review also use a local terminal session. If the pane cannot open one for an approval, run `argos tui` with the same managed home and press `a`, then `v`. [Approval procedure](../permissions.md#review-a-request)
 
 ## What the tabs show
 

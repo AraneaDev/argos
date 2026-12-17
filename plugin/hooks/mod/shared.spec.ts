@@ -51,8 +51,10 @@ it('replaces a missed revision, renders safe text and captures the pressed ident
   const ui = { Box: 'Box', Text: 'Text', Button: 'Button', Input: 'Input' } as never
   const tree = await drawManaged(port.io, ui, 'terminal', { bodyColumns: 80 })
   expect(JSON.stringify(tree)).toContain('DB')
-  expect(JSON.stringify(tree)).toContain('d Details')
-  expect(JSON.stringify(tree)).not.toContain('Enter Details')
+  // The pane names the same keys as the terminal, and offers no Manage.
+  expect(JSON.stringify(tree)).toContain('Enter Details')
+  expect(JSON.stringify(tree)).not.toContain('d Details')
+  expect(JSON.stringify(tree)).not.toContain('Manage')
   expect(JSON.stringify(tree)).not.toContain('Input')
   port.snapshot.sequence = 12
   port.snapshot.connections[0]!.id = 'two'
@@ -122,7 +124,7 @@ it('announces an outage once, drops stale data and recovers with a snapshot', as
   expect((await port.io.state.managed.read()).items.connections).toHaveLength(1)
 })
 
-it('projects only pending IDs and deadlines, reports replacement and keeps a public draft across review', async () => {
+it('projects only pending IDs and deadlines and reports replacement', async () => {
   const port = fixture()
   await port.io.ui.open({ id: PANE, title: 'Argos' })
   const toast = vi.spyOn(port.io.ui, 'toast')
@@ -146,11 +148,6 @@ it('projects only pending IDs and deadlines, reports replacement and keeps a pub
   await press('a')
   await press('v')
   expect(port.runs.at(-1)?.argv.slice(-2)).toEqual(['/private', 'approval:' + id])
-  const launcher = { at: 1, target: 'sqlite', fields: { name: 'unsaved' } }
-  await port.io.state.managed.update(v => ({ ...v, launcher }))
-  await press('a')
-  expect(port.runs.at(-1)?.argv.at(-1)).toBe('approvals')
-  expect((await port.io.state.managed.read()).launcher).toEqual(launcher)
 })
 
 it('rejects a stale install with an INI, including mixed environment metadata', async () => {
@@ -163,12 +160,12 @@ it('rejects a stale install with an INI, including mixed environment metadata', 
   }
 })
 
-it('opens setup on a fresh empty snapshot without launching a privileged session', async () => {
+it('shows the empty connections tab on a fresh snapshot without launching a privileged session', async () => {
   const port = fixture()
   port.snapshot.connections = []
   port.snapshot.sequence = 0
   await port.io.ui.open({id:PANE,title:'Argos'})
   await refreshView(port.io,0)
-  expect((await port.io.state.managed.read()).launcher).toEqual({at:0})
+  expect((await port.io.state.managed.read()).items.connections).toEqual([])
   expect(port.runs).toHaveLength(1)
 })

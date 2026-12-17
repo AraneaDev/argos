@@ -32,14 +32,15 @@ test('the nav lists all six screens in order, grouped into work and manage', () 
   expect(frame.nav.filter((n) => n.current).map((n) => n.id)).toEqual(['tab:connections']);
 });
 
-test('bindings offer the same actions the old footer did', () => {
+test('bindings offer the same actions the old footer did, with Manage and Quit in the terminal only', () => {
   const view = connections(initialView(120, 30));
   const actions = screenFrame(view, 'pane').bindings.map((b) => b.action);
-  expect(actions).toEqual(
-    expect.arrayContaining(['m', 'left', 'right', 'up', 'down', 'enter', 'a'])
+  expect(actions).toEqual(expect.arrayContaining(['left', 'right', 'up', 'down', 'enter', 'a']));
+  expect(screenFrame(view, 'terminal').bindings.map((b) => b.action)).toEqual(
+    expect.arrayContaining(['m', 'q'])
   );
-  expect(screenFrame(view, 'terminal').bindings.map((b) => b.action)).toContain('q');
   expect(actions).not.toContain('q');
+  expect(actions).not.toContain('m');
 });
 
 test('the views sit in the tab row at every width', () => {
@@ -80,7 +81,7 @@ test('the pane and the terminal offer the same tabs, and the keys follow that ro
   expect(screens).toHaveLength(6);
 });
 
-test('a screen differs between pane and terminal only in its key names', () => {
+test('a screen differs between pane and terminal only in Manage and Quit', () => {
   let v = reduce(initialView(120, 30), {
     type: 'refresh',
     screen: 'queries',
@@ -90,5 +91,9 @@ test('a screen differs between pane and terminal only in its key names', () => {
   const { bindings: pane, ...paneFrame } = screenFrame(v, 'pane');
   const { bindings: terminal, ...terminalFrame } = screenFrame(v, 'terminal');
   expect(terminalFrame).toEqual(paneFrame);
-  expect(terminal.map((b) => b.action)).toEqual([...pane.map((b) => b.action), 'q']);
+  expect(terminal.map((b) => b.action).filter((a) => a !== 'm' && a !== 'q')).toEqual(
+    pane.map((b) => b.action)
+  );
+  // The keys carry the same names on both surfaces.
+  expect(terminal.filter((b) => b.action !== 'm' && b.action !== 'q')).toEqual(pane);
 });
