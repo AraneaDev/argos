@@ -77,7 +77,6 @@ test('recent queries show operation and tables, never SQL text, literals or valu
       elapsedMs: expect.any(Number),
       cached: false,
       truncated: false,
-      pinned: false,
     },
   ]);
   expect(JSON.stringify(o)).not.toMatch(/private_|marker_alias|pinned_visible_text|socket|req\b/);
@@ -106,14 +105,12 @@ test('connections report last use, counts and schema freshness without object na
   expect(JSON.stringify(o.connections)).not.toMatch(/sample|recent/);
 });
 
-test('pins are marked and recording off leaves nothing to show', async () => {
+test('recording off leaves nothing to show', async () => {
   await query();
   const rec = service.recording;
-  const target = { id, revision: service.connections.get(id).revision };
-  rec.pin(target, rec.list(target, 'history').entries[0].key, true);
   let o = await overview();
   if (o.strict) throw Error('Expected Standard');
-  expect(o.queries.map((q) => q.pinned)).toEqual([true]);
+  expect(o.queries).toHaveLength(1);
   await rec.applyRecording(id, 'off');
   await query();
   o = await overview();

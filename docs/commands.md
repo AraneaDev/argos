@@ -17,7 +17,7 @@ The examples use the [installed executable](./install.md) on your path. Each man
 
 In `argos setup`, use Left and Right or Tab to change sections. Use Up and Down to select an action and Enter to open it. Short terminals show the active section above the action list. Select a section directly with `1` Connections, `2` Groups, `3` Security, `4` Redaction, `5` Files or `6` Activity. Press `i` to import an INI file or `p` to open redaction profiles from the setup home screen.
 
-The JSON inspection commands follow [MCP policy](./api/mcp-tools-reference.md), including discovery approvals. The old `query`, `history`, `result`, `pin`, `unpin` and `pins` commands are retired. Use the [private query screens](./claude-code/pane.md). There is no unattended approval, password or settings command.
+The JSON inspection commands follow [MCP policy](./api/mcp-tools-reference.md), including discovery approvals. The old `query`, `history`, `result`, `pin`, `unpin` and `pins` commands are retired. To see what Claude ran, use the [pane](./claude-code/pane.md) or `argos`. There is no unattended approval, password or settings command.
 
 ## Import an existing INI
 

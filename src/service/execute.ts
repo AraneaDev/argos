@@ -155,7 +155,6 @@ export function createExecution(
     const auditId = randomUUID();
     let dispatched = false;
     const origin = disconnected ? AbortSignal.any([signal, disconnected]) : signal;
-    const reveals: (string | undefined)[] = [];
     const began = performance.now();
     let statementIndex = 0;
     function record(
@@ -164,11 +163,10 @@ export function createExecution(
       result: Pick<ReadResult, 'elapsedMs' | 'truncated' | 'rowCount'> & Partial<ReadResult>
     ) {
       try {
-        service.recording.record(request, index, status, result, origin, reveals[index]);
+        service.recording.record(request, index, status, result, origin);
       } catch {
         // Optional history must never turn a committed operation into an apparent failure.
         service.retention.failed();
-        if (reveals[index]) service.disclosure.forget(reveals[index]);
       }
     }
     try {
@@ -364,16 +362,7 @@ export function createExecution(
               const elapsedMs = Math.round(performance.now() - start);
               if (restricted) await verifyCatalog();
               check();
-              const level = service.recording.level(id);
               const projected = service.disclosure.protectResult(id, raw.rows, {
-                ...(path !== 'analysis' && (level === 'full' || level === 'ephemeral')
-                  ? {
-                      origin,
-                      live: (key: string) => {
-                        reveals[statementIndex] = key;
-                      },
-                    }
-                  : {}),
                 revision,
                 sql: statement.sql,
               });
@@ -411,7 +400,6 @@ export function createExecution(
       else if ('rowCount' in result) record(0, 'ok', result);
       return result;
     } catch (error) {
-      for (const key of reveals) if (key) service.disclosure.forget(key);
       if (dispatched)
         record(statementIndex, 'failed', {
           rowCount: 0,

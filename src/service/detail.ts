@@ -98,7 +98,7 @@ export function paneDetail(
     const target = { id: row.id, revision: connections.execution(row.id).revision };
     let page: ReturnType<typeof recording.page>;
     try {
-      page = recording.page(target, request.key, 'history', 0);
+      page = recording.page(target, request.key, 0);
     } catch {
       return null;
     }

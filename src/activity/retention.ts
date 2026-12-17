@@ -13,7 +13,6 @@ export const defaults = Object.freeze({
   resultMB: 5,
 });
 export type Limits = Record<keyof typeof defaults, number>;
-type Draft = { at: number; guard: string; sql: string };
 const day = 86400000;
 const mb = 1024 * 1024;
 const setting = (id: string | null) => 'retention:' + (id === null ? 'default' : 'override:' + id);
@@ -106,18 +105,23 @@ export function createRetention(
     const changes = new Map<string, number>();
     const results: { key: string; id: string; at: number }[] = [];
     // The store iterator decrypts one row at a time. Never gather result payloads in memory.
-    for (const [key, value] of activity.rows<RecordingEntry | Draft>('recording:')) {
+    for (const [key, value] of activity.rows<RecordingEntry>('recording:')) {
       const id = key.split(':')[1];
+      // Drafts from earlier versions: the editor that wrote them is gone.
+      if (!('summary' in value)) {
+        expired.push(key);
+        continue;
+      }
       if (!settings.has(id)) settings.set(id, limits(id));
       const cap = settings.get(id)!;
-      const at = 'summary' in value ? value.summary.at : value.at;
+      const at = value.summary.at;
       const until = at + cap.historyDays * day;
       if (until <= now) {
         expired.push(key);
         continue;
       }
       next.due = Math.min(next.due, until);
-      if ('summary' in value && value.result) {
+      if (value.result) {
         const deadline = at + cap.resultDays * day;
         const n = deadline <= now ? -1 : fit(value.result, cap);
         if (n < value.result.rows.length) {
@@ -183,7 +187,7 @@ export function createRetention(
     const ids = id === null ? connections.list().map((row) => row.id) : [connections.get(id).id];
     const value = change && validateLimits({ ...saved(id), ...change });
     // Expire under the old settings first. Raising a limit between timer ticks
-    // must not make an expired draft, result, history entry or audit event visible.
+    // must not make an expired result, history entry or audit event visible.
     usage = refresh(undefined, (now) => {
       if (now >= usage.due || cleanupFailed) sweep(now);
       else pruneAudit(now);
@@ -193,21 +197,7 @@ export function createRetention(
     });
     invalidate(ids);
   }
-  function pin(key: string, guard: string, pinned: boolean) {
-    let found = false;
-    usage = refresh(undefined, (now) => {
-      // A lookup before acquiring the write lock may include expired rows.
-      // Commit due cleanup even when there is no longer an entry to pin.
-      if (now >= usage.due || cleanupFailed) sweep(now);
-      const entry = activity.get<RecordingEntry>(key);
-      if (entry?.guard !== guard) return;
-      entry.summary.pinned = pinned;
-      activity.set(key, entry);
-      found = true;
-    });
-    if (!found) throw Error('Recording unavailable');
-  }
-  function write(key: string, value: RecordingEntry | Draft | null) {
+  function write(key: string, value: RecordingEntry | null) {
     ensure();
     const id = key.split(':')[1];
     const cap = limits(id);
@@ -260,7 +250,6 @@ export function createRetention(
     limits,
     saved,
     ensure,
-    pin,
     write,
     fit: (id: string, result: PublicResult) => fit(result, limits(id)),
     async enforceRetention(nowMs: number): Promise<void> {

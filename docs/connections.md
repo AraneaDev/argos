@@ -56,5 +56,5 @@ Argos preserves `name_check` when importing and editing a legacy connection. Aut
 
 - **New group** and the **group** field organize connections. Moving one preserves permissions. Under **Groups**, check the complete affected list before a bulk test, enable or disable. Inspect each outcome.
 - For rotation, create the replacement credential first. Select the old credential → **Replace**, review every dependent connection and SSH profile, then confirm. The old credential stays until separately removed. Reassign all uses before **Remove**.
-- A change can interrupt pending work and purge affected history, pins, drafts and caches. If another session changes settings, reopen the form and review again. Check the database outcome of interrupted writes before proceeding.
+- A change can interrupt pending work and purge affected history, results and caches. If another session changes settings, reopen the form and review again. Check the database outcome of interrupted writes before proceeding.
 - To move settings, see [export and encrypted backup](./operations/backup-recovery.md).

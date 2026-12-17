@@ -56,7 +56,7 @@ To return to a deferred request, press `a` in the main view, select the pending 
 
 The first valid decision wins. The default deadline is 120 seconds (service environment `ARGOS_APPROVAL_TIMEOUT_MS` in milliseconds). Expiry, caller disconnect, cancellation, service restart or relevant policy, target or credential changes invalidate pending work. Cached reads still require permission. If execution was already underway, check the database before retrying. No automatic replay occurs.
 
-## Redaction and reveal
+## Redaction
 
 In `argos setup`, press `p` to open **Redaction profiles**. The built-in profiles are **None**, **Secrets** (default), **Personal data** and **Strict**.
 
@@ -71,9 +71,9 @@ Rules match column labels case-insensitively. The first match wins. **Strict** c
 
 Both agents and humans receive the same projected results by default. Label rules cannot reliably identify transformed values, aliases, derived data or information inferred from counts and filters. A preview only checks the profile. Restrict access to sensitive data in the database itself. Avoid secrets in SQL, parameters and identifiers. SQL may be omitted when sanitization is ambiguous.
 
-**Allow temporary reveal** defaults to false. Enabling it does not grant access through MCP. For eligible live results in Full or Ephemeral, keep a private viewer connected before execution. Open **Results**, select the entry and use `v` if offered. Authenticate afresh with the management password or, in Standard, the vault password. Without a verifier, reveal is unavailable. Approving input grants no result reveal.
+Nothing in Argos reveals the original values of a redacted result: not the pane, the terminal, history, copy or export. Argos never reruns a query to recover them.
 
-Eligible original scalar cells stay in bounded service memory for up to 30 seconds from capture. The one-time view can end sooner on disconnect, lock or revocation. Cached, oversized or truncated results may have no originals. Reveal is audited without values. There is no reveal from history, copy or export, and Argos never reruns a query to recover expired values.
+**Allow temporary reveal** defaults to false. It only applies to an approval: when a pending request touches masked columns, the reviewer can inspect its exact input once, after authenticating afresh with the management password or, in Standard, the vault password. Without a verifier, that inspection is unavailable. Enabling it grants nothing through MCP.
 
 ## Recording and retention
 
@@ -81,15 +81,15 @@ Open **Manage connections** → **Recording**. Choose **Global default** or one 
 
 | Level | Available to inspection |
 | --- | --- |
-| Off | No live query inspection or query history. |
+| Off | No query history. |
 | Metadata only | Target, client, session, timing, outcome and counts. |
 | SQL only (default) | Metadata plus sanitized SQL. No stored result rows. The Claude Code pane shows the rows of Claude's newest query from memory. |
 | Full | Metadata, sanitized SQL and bounded redacted results. Eligible reads can use the in-memory result cache. |
-| Ephemeral | Live inspection only for up to 60 seconds while the originating session lasts. No history, pins, drafts or query cache. |
+| Ephemeral | Nothing is kept: no history, results or query cache. |
 
-Recording limits apply to Argos-managed copies. They do not prevent delivery to the requesting client, private approval review, separate schema snapshots or minimal security events. External clients, transcripts and database servers control their own logging. Bound values are omitted from history. Even Full can omit stored results when they might echo input. For example, double-quoted SQLite or SQL Server expressions can cause the entire stored result to be omitted. Changing effective levels discards affected history, results, pins, drafts and caches and can interrupt pending work. Edits to connections, credentials and profiles may also purge these records.
+Recording limits apply to Argos-managed copies. They do not prevent delivery to the requesting client, private approval review, separate schema snapshots or minimal security events. External clients, transcripts and database servers control their own logging. Bound values are omitted from history. Even Full can omit stored results when they might echo input. For example, double-quoted SQLite or SQL Server expressions can cause the entire stored result to be omitted. Changing effective levels discards affected history, results and caches and can interrupt pending work. Edits to connections, credentials and profiles may also purge these records.
 
-Use **Activity** → **Retention** → **Global defaults** or a connection, then **Save limits**. History, pins and drafts default to 30 days, results to 7 days and audit events to 90 days. Pins do not exempt entries. Each saved result is limited to 1,000 rows or 5 MiB, whichever comes first. The [response budget](./api/mcp-tools-reference.md#responses-and-limits) can truncate sooner.
+Use **Activity** → **Retention** → **Global defaults** or a connection, then **Save limits**. History defaults to 30 days, results to 7 days and audit events to 90 days. Each saved result is limited to 1,000 rows or 5 MiB, whichever comes first. The [response budget](./api/mcp-tools-reference.md#responses-and-limits) can truncate sooner.
 
 The default 500 MiB activity budget counts encoded records. Connection budgets fit within it. SQLite overhead, free space, audit events, schema cache and live memory are separate. Cleanup runs on use, startup and periodically while running. Expired data and oldest results go first. If metadata alone exceeds the budget, further recording can stop. Check Activity for warnings. Missing history does not prove a query failed.
 

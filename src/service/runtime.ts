@@ -53,12 +53,11 @@ export function createManagedRuntime(
   const connections = createConnections(runtime, { invalidate, test });
   const disclosure = createDisclosure(runtime.stores.config, connections);
   const schemas = createSchemaCache(runtime.stores, connections, disclosure);
-  const recording = createRecording(runtime.stores, connections, disclosure, invalidate);
+  const recording = createRecording(runtime.stores, connections, invalidate);
   const approvals = createApprovals(runtime.stores.config, connections, disclosure);
   const references = createReferences(runtime, connections, invalidate);
   function invalidate(ids: string[]) {
     approvals.invalidate(ids);
-    disclosure.clear(ids);
     recording.clear(ids);
     onInvalidate?.(ids);
     for (const id of ids) {

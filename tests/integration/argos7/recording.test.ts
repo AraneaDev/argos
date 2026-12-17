@@ -1,4 +1,5 @@
 jest.unmock('sqlite3');
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { createConnection, createServer } from 'node:net';
@@ -20,8 +21,9 @@ let home: string, file: string, id: string, origin: AbortController;
 let runtime: Awaited<ReturnType<typeof openRuntime>>, service: ReturnType<typeof createDiagnostics>;
 const pinnedCanary = 'pinned_visible_text';
 const sql = "SELECT title AS marker_alias, password FROM sample WHERE ? != 'private_literal'";
-const draft = "SELECT draft_marker FROM sample WHERE title = 'private_draft'";
 const target = () => ({ id, revision: service.connections.get(id).revision });
+/** The stored history of the test connection, newest first. */
+const history = () => service.recording.overview({ id }).entries;
 const session = () => ({
   id: 'socket',
   channel: 'local' as const,
@@ -90,39 +92,32 @@ afterEach(async () => {
 });
 
 test.each([
-  ['off', false, false, false, false, false],
-  ['metadata', true, true, false, false, false],
-  ['sql', true, true, true, false, false],
-  ['full', true, true, true, true, true],
-  ['ephemeral', true, false, true, true, false],
+  ['off', false, false, false, false],
+  ['metadata', true, false, false, false],
+  ['sql', true, true, false, false],
+  ['full', true, true, true, true],
+  ['ephemeral', false, false, false, false],
 ] as const)(
-  '%s limits live inspection, pins, cache, drafts, spool and restart without limiting delivery',
-  async (level, live, persist, text, rows, cache) => {
+  '%s limits history, statements, results, cache and restart without limiting delivery',
+  async (level, persist, text, rows, cache) => {
     const rec = service.recording;
     expect(rec.level(id)).toBe('sql');
     await rec.applyRecording(id, level);
     expect((await query()).rows[0].marker_alias).toBe(pinnedCanary);
     expect(!!(await query()).cached).toBe(cache);
-    const feed = rec.list(target(), 'live');
-    expect(feed.level).toBe(level);
-    expect(feed.entries).toHaveLength(live ? 2 : 0);
-    expect(rec.list(target(), 'history').entries).toHaveLength(persist ? 2 : 0);
-    if (live) {
-      const summary = feed.entries[0];
-      expect(summary).toMatchObject({ status: 'ok', rowCount: 1, elapsedMs: expect.any(Number) });
-      const page = rec.page(target(), summary.key, 'live', 0);
+    const entries = history();
+    expect(entries).toHaveLength(persist ? 2 : 0);
+    if (persist) {
+      expect(entries[0]).toMatchObject({
+        status: 'ok',
+        rowCount: 1,
+        elapsedMs: expect.any(Number),
+      });
+      const page = rec.page(target(), entries[0].key, 0);
       expect(page.sql?.includes('marker_alias') ?? false).toBe(text);
       expect(page.rows?.[0]?.marker_alias).toBe(rows ? pinnedCanary : undefined);
       expect(JSON.stringify(page)).not.toContain('private_');
     }
-    const key = feed.entries[0]?.key ?? 'absent';
-    const history = rec.list(target(), 'history').entries[0]?.key;
-    if (persist) {
-      rec.pin(target(), key, true);
-      expect(rec.list(target(), 'pins').entries).toHaveLength(1);
-    } else expect(() => rec.pin(target(), key, true)).toThrow();
-    if (persist && text) rec.saveDraft(target(), draft);
-    else expect(() => rec.saveDraft(target(), draft)).toThrow();
     expect(await findDurableCopies('private_')).toEqual([]);
     expect(!!(await findDurableCopies('marker_alias')).length).toBe(persist && text);
     expect(!!(await findDurableCopies(pinnedCanary)).length).toBe(cache);
@@ -131,50 +126,43 @@ test.each([
       /SELECT|marker_alias|private_/
     );
     origin.abort();
-    expect(rec.list(target(), 'live').entries).toEqual([]);
     await restart();
     expect(service.recording.level(id)).toBe(level);
-    expect(service.recording.list(target(), 'pins').entries).toHaveLength(persist ? 1 : 0);
-    expect(service.recording.draft(target())).toBe(
-      persist && text ? 'SELECT draft_marker FROM sample WHERE title = ?' : null
-    );
+    expect(history()).toHaveLength(persist ? 2 : 0);
     if (persist)
-      expect(service.recording.page(target(), history, 'history', 0).rows?.[0]?.marker_alias).toBe(
-        cache ? pinnedCanary : undefined
+      expect(service.recording.page(target(), entries[0].key, 0).rows?.[0]?.marker_alias).toBe(
+        rows ? pinnedCanary : undefined
       );
     expect((await query()).cached).toBeUndefined();
   }
 );
 
-test('global changes respect overrides and switching to Ephemeral securely removes every pinned copy', async () => {
+test('global changes respect overrides and switching to Ephemeral securely removes every stored copy', async () => {
   const rec = service.recording;
   await rec.applyRecording(null, 'full');
   await query();
-  const key = rec.list(target(), 'history').entries[0].key;
-  rec.pin(target(), key, true);
-  rec.saveDraft(target(), draft);
+  const key = history()[0].key;
   runtime.stores.backup(join(home, 'backup'));
   expect(await findDurableCopies(pinnedCanary)).toEqual(['activity.db']);
   runtime.stores.cache.set('connection:' + id + ':results', pinnedCanary);
   const old = target();
   await rec.applyRecording(null, 'ephemeral');
-  expect(() => rec.page(old, key, 'history', 0)).toThrow();
-  expect(rec.list(target(), 'live').entries).toEqual([]);
+  expect(() => rec.page(old, key, 0)).toThrow();
+  expect(history()).toEqual([]);
   expect(await findDurableCopies(pinnedCanary)).toEqual([]);
-  expect(await findDurableCopies('draft_marker')).toEqual([]);
   expect(await findDurableCopies('marker_alias')).toEqual([]);
   await rec.applyRecording(id, 'sql');
   await query();
   await rec.applyRecording(null, 'off');
   expect(rec.level(id)).toBe('sql');
-  expect(rec.list(target(), 'history').entries).toHaveLength(1);
+  expect(history()).toHaveLength(1);
   await rec.applyRecording(id, null);
   await restart();
   expect(service.recording.level(id)).toBe('off');
   expect(await findDurableCopies('marker_alias')).toEqual([]);
 });
 
-test('a late driver cannot write history, publish live rows or refill a cache after tighter policy', async () => {
+test('a late driver cannot write history or refill a cache after tighter policy', async () => {
   await service.recording.applyRecording(id, 'full');
   const driver = jest
     .spyOn(SQLiteAdapter.prototype, 'executeQuery')
@@ -197,7 +185,7 @@ test('a late driver cannot write history, publish live rows or refill a cache af
   expect(JSON.stringify(result)).not.toContain(pinnedCanary);
   expect(await findDurableCopies(pinnedCanary)).toEqual([]);
   await service.recording.applyRecording(id, 'full');
-  expect(service.recording.list(target(), 'live').entries).toEqual([]);
+  expect(history()).toEqual([]);
   expect((await query()).cached).toBeUndefined();
 });
 
@@ -206,16 +194,16 @@ test('editing redaction, disabling and removing a target fences earlier records,
   await rec.applyRecording(id, 'full');
   await query();
   const stale = target();
-  const key = rec.list(stale, 'history').entries[0].key;
+  const key = history()[0].key;
   const previous = runtime.stores.activity.entries();
   await service.connections.saveConnection(
     { ...service.connections.get(id), redactionId: 'strict' },
     service.connections.revision()
   );
-  expect(() => rec.page(stale, key, 'history', 0)).toThrow();
+  expect(() => rec.page(stale, key, 0)).toThrow();
   expect(await findDurableCopies(pinnedCanary)).toEqual([]);
   for (const [k, v] of previous) runtime.stores.activity.set(k, v);
-  expect(rec.list(target(), 'history').entries).toEqual([]);
+  expect(history()).toEqual([]);
   await restart();
   expect(await findDurableCopies(pinnedCanary)).toEqual([]);
   await query();
@@ -228,19 +216,7 @@ test('editing redaction, disabling and removing a target fences earlier records,
   expect(await findDurableCopies(pinnedCanary)).toEqual([]);
 });
 
-test('live inspection expires even when the origin remains connected', async () => {
-  const rec = service.recording;
-  await rec.applyRecording(id, 'ephemeral');
-  jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
-  await query();
-  const entry = rec.list(target(), 'live').entries[0];
-  expect(rec.page(target(), entry.key, 'live', 0).rows).toHaveLength(1);
-  jest.advanceTimersByTime(60000);
-  expect(() => rec.page(target(), entry.key, 'live', 0)).toThrow();
-  expect(rec.list(target(), 'live').entries).toEqual([]);
-});
-
-test('only authenticated management can configure, inspect, pin and reveal an eligible live result once', async () => {
+test('only authenticated management changes recording, and nothing inspects, pins or reveals a query', async () => {
   const manager = createManagement(runtime, (signal) =>
     managementController(runtime, service, signal)
   );
@@ -279,12 +255,8 @@ test('only authenticated management can configure, inspect, pin and reveal an el
   const auth = async () => ({ password: 'local-viewer-password' });
   const read = (operation: string, input: unknown) =>
     request(viewer, 'management.read', { operation, input });
-  const list = (source: string) =>
-    read('activity-list', { ...target(), source }) as Promise<{ entries: { key: string }[] }>;
-  const reveal = (key: string) =>
-    interactive(viewer, 'activity-reveal', { ...target(), key }, auth);
   try {
-    await expect(list('history')).rejects.toThrow();
+    await expect(read('menu', 'home')).rejects.toThrow();
     await interactive(viewer, 'setup', { mode: 'protected', idleMs: 60000 }, async () => ({
       newPassword: 'local-viewer-password',
     }));
@@ -306,44 +278,14 @@ test('only authenticated management can configure, inspect, pin and reveal an el
     expect(result.isError).toBeFalsy();
     expect(JSON.stringify(result)).not.toContain('private_password');
     expect((await tool('activity-list')).isError).toBe(true);
-    await expect(
-      request(agent, 'management.read', {
-        operation: 'activity-list',
-        input: { ...target(), source: 'live' },
-      })
-    ).rejects.toThrow();
-    const { key } = (await list('live')).entries[0];
-    const history = (await list('history')).entries[0].key;
-    const page = (source: string) =>
-      read('activity-page', {
-        ...target(),
-        source,
-        key: source === 'live' ? key : history,
-        offset: 0,
-      });
-    expect(await page('live')).toMatchObject({
-      canReveal: true,
-      rows: [{ marker_alias: pinnedCanary, password: '[REDACTED]' }],
-    });
-    expect(await page('history')).toMatchObject({ canReveal: false });
-    await expect(reveal(history)).rejects.toThrow();
-    await interactive(viewer, 'activity-pin', { ...target(), key, pinned: true }, async () => ({}));
-    expect((await list('pins')).entries[0].key).toBe(history);
-    await interactive(viewer, 'activity-draft', { ...target(), sql: draft }, async (challenge) => {
-      expect(JSON.stringify(challenge)).not.toContain('private_draft');
-      return {};
-    });
-    expect(await read('activity-draft', target())).toContain('draft_marker');
-    await expect(
-      interactive(viewer, 'activity-reveal', { ...target(), key }, async () => ({}))
-    ).rejects.toThrow();
-    expect(await reveal(key)).toMatchObject({ cells: [{ value: 'private_password' }] });
-    await expect(reveal(key)).rejects.toThrow();
+    // The query inspection operations are gone, even for an authenticated session.
+    for (const operation of ['activity-list', 'activity-page', 'activity-draft'])
+      await expect(read(operation, { ...target(), source: 'history' })).rejects.toThrow();
+    for (const operation of ['activity-pin', 'activity-reveal', 'activity-draft'])
+      await expect(
+        interactive(viewer, operation, { ...target(), key: randomUUID(), pinned: true }, auth)
+      ).rejects.toThrow();
     expect(await findDurableCopies('private_')).toEqual([]);
-    revoke = true;
-    await expect(page('history')).rejects.toThrow();
-    await request(viewer, 'management.lock', null);
-    await expect(page('live')).rejects.toThrow();
   } finally {
     agent.close();
     viewer.close();
@@ -365,7 +307,7 @@ test.each([
     expect(result.isError).toBeFalsy();
     expect(result.content[0].text).toContain('private_');
     expect(await findDurableCopies('private_')).toEqual([]);
-    expect(service.recording.list(target(), 'history').entries[0]).toMatchObject({
+    expect(history()[0]).toMatchObject({
       truncated: true,
       available: 0,
     });
@@ -387,8 +329,8 @@ test('query and batch results are paged, and failures never echo raw driver text
     query: 'SELECT title,password FROM sample',
   });
   expect(result.isError).toBeFalsy();
-  const { key } = rec.list(target(), 'history').entries[0];
-  const page = (offset: number) => rec.page(target(), key, 'history', offset);
+  const { key } = history()[0];
+  const page = (offset: number) => rec.page(target(), key, offset);
   expect(page(0).next).toBe(50);
   expect(page(50).rows).toHaveLength(50);
   expect(page(100)).toMatchObject({
@@ -412,7 +354,7 @@ test('query and batch results are paged, and failures never echo raw driver text
       })
     ).isError
   ).toBeTruthy();
-  const entries = rec.list(target(), 'history').entries;
+  const entries = history();
   expect(entries.map((e) => e.path).sort()).toEqual(['batch', 'batch', 'query', 'query']);
   expect(entries.some((e) => e.status === 'failed')).toBe(true);
   expect(await findDurableCopies('private_')).toEqual([]);
@@ -428,19 +370,18 @@ test('a failed purge rolls back the setting and retains the old revision', async
   db.close();
   await expect(rec.applyRecording(id, 'off')).rejects.toThrow();
   expect(rec.level(id)).toBe('full');
-  expect(rec.list(old, 'history').entries).toHaveLength(1);
+  expect(history()).toHaveLength(1);
+  expect(history()[0].revision).toBe(old.revision);
 });
 
-test('making the current level explicit preserves pins and prevents later global changes from affecting them', async () => {
+test('making the current level explicit keeps history and prevents later global changes from affecting it', async () => {
   const rec = service.recording;
   await rec.applyRecording(null, 'full');
   await query();
-  const old = target();
-  const key = rec.list(old, 'history').entries[0].key;
-  rec.pin(old, key, true);
+  const key = history()[0].key;
   await rec.applyRecording(id, 'full');
   await rec.applyRecording(null, 'off');
-  expect(rec.list(old, 'pins').entries[0].key).toBe(key);
+  expect(history()[0].key).toBe(key);
   await rec.applyRecording(id, null);
   expect(await findDurableCopies(pinnedCanary)).toEqual([]);
 });

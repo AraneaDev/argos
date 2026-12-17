@@ -4,23 +4,15 @@ import { eventId } from '../utils/audit-logger.js';
 import { createRetention } from './retention.js';
 import { queryShape } from './shape.js';
 import type { Connections } from '../management/connections.js';
-import {
-  loadRedaction,
-  publicStatement,
-  sanitizeSql,
-  type createDisclosure,
-  type PublicResult,
-} from '../policy/disclosure.js';
+import { loadRedaction, publicStatement, type PublicResult } from '../policy/disclosure.js';
 import { loadProfile, type QueryRequest } from '../policy/evaluate.js';
 import { tokenize } from '../policy/objects.js';
-import type { Controller } from '../policy/session.js';
 import type { ReadResult } from '../service/execute.js';
 import type { Stores } from '../storage/stores.js';
 
 export const recordingLevels = ['off', 'metadata', 'sql', 'full', 'ephemeral'] as const;
 export type RecordingLevel = (typeof recordingLevels)[number];
 export type RecordingTarget = { id: string; revision: number };
-export type ListSource = 'live' | 'history' | 'pins';
 export type Cursor = { at: number; key: string };
 export interface Summary extends Cursor, RecordingTarget {
   session: string;
@@ -31,7 +23,6 @@ export interface Summary extends Cursor, RecordingTarget {
   elapsedMs: number;
   cached: boolean;
   truncated: boolean;
-  pinned: boolean;
   available: number;
   /** Statement keyword and table names only (see queryShape). Absent on older entries. */
   operation?: string;
@@ -43,14 +34,6 @@ export interface RecordingEntry {
   sql?: string;
   result?: PublicResult;
 }
-interface LiveEntry {
-  historyKey: string;
-  lifetime: AbortSignal;
-  entry: RecordingEntry;
-  until: number;
-  release: () => void;
-  reveal?: string;
-}
 export interface RecordingPage extends Summary {
   level: RecordingLevel;
   sql?: string;
@@ -58,8 +41,6 @@ export interface RecordingPage extends Summary {
   transformed?: PublicResult['transformed'];
   offset: number;
   next: number | null;
-  remainingMs?: number;
-  canReveal: boolean;
 }
 const prefix = (id: string) => 'recording:' + id + ':';
 const entryKey = (id: string, key: string) => prefix(id) + 'entry:' + key;
@@ -122,16 +103,13 @@ function echoesInput(q: QueryRequest, index: number, result: PublicResult) {
   );
 }
 
-/** One owner serializes publication, pinning and purge in synchronous SQLite transactions. */
+/** One owner serializes publication and purge in synchronous SQLite transactions. */
 export function createRecording(
   stores: Stores,
   connections: Connections,
-  disclosure: ReturnType<typeof createDisclosure>,
   invalidate: (ids: string[]) => void
 ) {
   const { activity, config } = stores;
-  const live = new Map<string, LiveEntry>();
-  const pending = new Map<string, WeakMap<object, string>>();
   let closed = false;
   function saved(id: string | null) {
     const value = config.get<RecordingLevel>(setting(id));
@@ -200,47 +178,9 @@ export function createRecording(
     rows: PublicResult['rows'];
     transformed: PublicResult['transformed'];
   } | null = null;
-  function forget(key: string) {
-    const item = live.get(key);
-    if (!item) return;
-    if (item.reveal) disclosure.forget(item.reveal);
-    item.release();
-    live.delete(key);
-  }
   function clear(ids?: string[]) {
     if (latest && (!ids || ids.includes(latest.id))) latest = null;
     if (!closed && ids) retention.invalidated(ids);
-    if (ids) for (const id of ids) pending.delete(id);
-    else pending.clear();
-    for (const [key, item] of live) if (!ids || ids.includes(item.entry.summary.id)) forget(key);
-  }
-  function publish(entry: RecordingEntry, origin: AbortSignal, reveal?: string) {
-    const historyKey = entry.summary.key;
-    // A pin or a recovered history identifier must never grant live access.
-    const key = randomUUID();
-    const lifetime = new AbortController();
-    if (live.size >= 64) forget(live.keys().next().value!);
-    const expire = () => forget(key);
-    const timer = setTimeout(expire, 60000).unref();
-    origin.addEventListener('abort', expire, { once: true });
-    live.set(key, {
-      entry: { ...entry, summary: { ...entry.summary, key } },
-      historyKey,
-      lifetime: lifetime.signal,
-      until: performance.now() + 60000,
-      reveal,
-      release() {
-        lifetime.abort();
-        clearTimeout(timer);
-        origin.removeEventListener('abort', expire);
-      },
-    });
-  }
-  function active(key: string) {
-    const item = live.get(key);
-    if (item && performance.now() < item.until) return item;
-    forget(key);
-    return undefined;
   }
   async function applyRecording(id: string | null, value: RecordingLevel | null): Promise<void> {
     if (closed || (value === null ? id === null : !recordingLevels.includes(value)))
@@ -268,8 +208,7 @@ export function createRecording(
     index: number,
     status: Summary['status'],
     result: Pick<ReadResult, 'elapsedMs' | 'truncated' | 'rowCount'> & Partial<ReadResult>,
-    origin: AbortSignal,
-    reveal?: string
+    origin: AbortSignal
   ) {
     const { id, revision, adapter } = q.target;
     const { guard, ceiling } = current(q.target);
@@ -283,19 +222,18 @@ export function createRecording(
         key,
         at: Date.now(),
         session: eventId(q.session),
-        client: q.client === 'Editor' || q.client === 'MCP' ? q.client : 'unknown',
+        client: q.client === 'MCP' ? q.client : 'unknown',
         path: q.path,
         status,
         rowCount: result.rowCount,
         elapsedMs: result.elapsedMs,
         cached: !!result.cached,
         truncated: result.truncated,
-        pinned: false,
         available: 0,
         ...queryShape(q.statements[index].sql, adapter),
       },
     };
-    if (savesText(ceiling) || ceiling === 'ephemeral')
+    if (savesText(ceiling))
       entry.sql = boundedSql(publicStatement(q.statements[index], adapter).sql);
     if (showsRows(ceiling) && result.rows && result.transformed) {
       const n = retention.fit(id, { rows: result.rows, transformed: result.transformed });
@@ -306,11 +244,7 @@ export function createRecording(
         });
         entry.summary.available = n;
       }
-      if (n < result.rows.length || result.truncated) {
-        entry.summary.truncated = true;
-        if (reveal) disclosure.forget(reveal);
-        reveal = undefined;
-      }
+      if (n < result.rows.length || result.truncated) entry.summary.truncated = true;
     }
     if (retains(ceiling)) {
       const retained =
@@ -333,7 +267,6 @@ export function createRecording(
           ? { id, key, guard, ...structuredClone(shown) }
           : { id, key, guard, rows: [], transformed: [] };
     }
-    publish(entry, origin, reveal);
   }
   /** The rows of Claude's newest query, while it is still the newest and its policy is unchanged. */
   function latestResult(target: RecordingTarget, key: string) {
@@ -384,39 +317,12 @@ export function createRecording(
     const next = entries.length > 50 ? { key: entries[49].key, at: entries[49].at } : null;
     return { entries: entries.slice(0, 50), next, metrics: metrics.totals };
   }
-  function list(target: RecordingTarget, source: ListSource, before?: Cursor) {
-    if (source !== 'live') retention.ensure();
+  function lookup(target: RecordingTarget, key: string) {
     const { guard, ceiling } = current(target);
-    const entries: Summary[] = [];
-    const add = (entry?: RecordingEntry) => {
-      if (entry?.guard !== guard || entry.summary.id !== target.id) return;
-      if (source === 'pins' && !entry.summary.pinned) return;
-      if (!before || compare(entry.summary, before) > 0) entries.push({ ...entry.summary });
-      if (entries.length >= 100) {
-        entries.sort(compare);
-        entries.length = 51;
-      }
-    };
-    if (ceiling !== 'off' && source === 'live') {
-      for (const key of live.keys()) add(active(key)?.entry);
-    } else if (retains(ceiling) && source !== 'live') {
-      for (const [, entry] of activity.rows<RecordingEntry>(prefix(target.id) + 'entry:'))
-        add(entry);
-    }
-    entries.sort(compare);
-    const next = entries.length > 50 ? { key: entries[49].key, at: entries[49].at } : null;
-    return { level: ceiling, entries: entries.slice(0, 50), next };
-  }
-  function lookup(target: RecordingTarget, key: string, source: 'history' | 'live') {
-    const { guard, ceiling } = current(target);
-    if (source !== 'live') retention.ensure();
-    const item = source === 'live' ? active(key) : undefined;
-    const entry =
-      source === 'live'
-        ? item?.entry
-        : retains(ceiling)
-          ? activity.get<RecordingEntry>(entryKey(target.id, key))
-          : undefined;
+    retention.ensure();
+    const entry = retains(ceiling)
+      ? activity.get<RecordingEntry>(entryKey(target.id, key))
+      : undefined;
     if (
       ceiling === 'off' ||
       entry?.guard !== guard ||
@@ -424,17 +330,11 @@ export function createRecording(
       entry.summary.id !== target.id
     )
       throw Error('Recording unavailable');
-    return { entry, item, ceiling };
+    return { entry, ceiling };
   }
-  function page(
-    target: RecordingTarget,
-    key: string,
-    source: 'history' | 'live',
-    offset: number,
-    guard?: (signal: AbortSignal) => void
-  ): RecordingPage {
-    const { entry, item, ceiling } = lookup(target, key, source);
-    if (item) guard?.(item.lifetime);
+  /** One stored query and up to 50 of its saved rows from `offset`. */
+  function page(target: RecordingTarget, key: string, offset: number): RecordingPage {
+    const { entry, ceiling } = lookup(target, key);
     if (!Number.isSafeInteger(offset) || offset < 0 || offset > entry.summary.available)
       throw Error('Invalid offset');
     const result = showsRows(ceiling) ? entry.result : undefined;
@@ -448,109 +348,19 @@ export function createRecording(
       sql: ceiling === 'metadata' ? undefined : entry.sql,
       rows: structuredClone(rows),
       transformed: structuredClone(result?.transformed),
-      remainingMs: item ? Math.max(0, Math.floor(item.until - performance.now())) : undefined,
-      canReveal: !!item?.reveal && disclosure.available(item.reveal),
-    };
-  }
-  function retainedKey(key: string) {
-    return active(key)?.historyKey ?? key;
-  }
-  function pin(target: RecordingTarget, key: string, pinned: boolean) {
-    key = retainedKey(key);
-    const { entry } = lookup(target, key, 'history');
-    retention.pin(entryKey(target.id, key), entry.guard, pinned);
-    for (const item of live.values())
-      if (item.historyKey === key) item.entry.summary.pinned = pinned;
-  }
-  function prepareReveal(
-    target: RecordingTarget,
-    key: string
-  ): ReturnType<Controller['prepare']> & { until: number; guard: AbortSignal } {
-    const { item, ceiling } = lookup(target, key, 'live');
-    if (!item?.reveal || !showsRows(ceiling)) throw Error('Reveal unavailable');
-    const plan = disclosure.prepareReveal(item.reveal);
-    return {
-      ...plan,
-      guard: item.lifetime,
-      review: [
-        'View original cells once',
-        connections.get(target.id).name,
-        'Live result ' + key,
-        'No copying or exporting',
-      ],
-    };
-  }
-  function draft(target: RecordingTarget) {
-    const { guard, ceiling } = current(target);
-    if (!savesText(ceiling)) return null;
-    retention.ensure();
-    const value = activity.get<{ guard: string; sql: string }>(prefix(target.id) + 'draft');
-    return value?.guard === guard ? value.sql : null;
-  }
-  function cleanDraft(target: RecordingTarget, sql: string) {
-    const { row, ceiling } = current(target);
-    const type = row.config.type;
-    const adapter = type === 'postgres' ? 'postgresql' : type === 'sqlserver' ? 'mssql' : type;
-    const cleaned = sql === '' ? '' : boundedSql(sanitizeSql(sql, adapter));
-    if (!savesText(ceiling) || cleaned === undefined) throw Error('Draft unavailable');
-    return cleaned;
-  }
-  function saveDraft(target: RecordingTarget, sql: string) {
-    const sanitized = cleanDraft(target, sql);
-    const key = prefix(target.id) + 'draft';
-    retention.write(
-      key,
-      sanitized ? { guard: current(target).guard, sql: sanitized, at: Date.now() } : null
-    );
-  }
-  // The pending challenge only owns a token. Dropping the map on invalidation
-  // removes even unconfirmed draft text, and abandoned tokens can be collected.
-  function prepareDraft(target: RecordingTarget, sql: string): ReturnType<Controller['prepare']> {
-    const sanitized = cleanDraft(target, sql);
-    const token = {};
-    const drafts = pending.get(target.id) ?? new WeakMap<object, string>();
-    drafts.set(token, sanitized);
-    pending.set(target.id, drafts);
-    return draftPlan(target, token, !!sanitized);
-  }
-  function draftPlan(
-    target: RecordingTarget,
-    token: object,
-    save: boolean
-  ): ReturnType<Controller['prepare']> {
-    return {
-      action: 'activity',
-      review: [
-        save ? 'Replace draft with sanitized SQL' : 'Delete draft',
-        connections.get(target.id).name,
-        'Literals and parameters are not saved.',
-      ],
-      run() {
-        const value = pending.get(target.id)?.get(token);
-        if (value === undefined) throw Error('Draft unavailable');
-        pending.get(target.id)?.delete(token);
-        saveDraft(target, value);
-      },
     };
   }
   return {
     retention,
     overview,
     summary(target: RecordingTarget, key: string) {
-      return { ...lookup(target, key, 'history').entry.summary };
+      return { ...lookup(target, key).entry.summary };
     },
     applyRecording,
     level,
     saved,
     record,
-    list,
     page,
-    pin,
-    retainedKey,
-    draft,
-    prepareDraft,
-    saveDraft,
-    prepareReveal,
     clear,
     latestResult,
     close() {

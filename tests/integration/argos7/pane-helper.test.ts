@@ -105,7 +105,7 @@ test('the overview projection copies known fields only, including nested ones', 
   expect(JSON.stringify(projected)).not.toMatch(/secret|leak|canary|names/);
   expect(projected).toEqual({
     strict: false,
-    queries: [{ ...query, sql: undefined }].map(({ sql: _sql, ...rest }) => rest),
+    queries: [query].map(({ sql: _sql, pinned: _pinned, ...rest }) => rest),
     connections: [
       {
         id: 'abc',

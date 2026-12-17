@@ -12,7 +12,7 @@ Choose **Restore · absolute path** and review **Restore disabled**. The destina
 
 Choose **Encrypted backup · new absolute directory** and supply a new path in an existing private parent directory. Review **Create encrypted copy** and enter a separate storage passphrase. Argos verifies the new copy. The original home stays active and retains its previous encryption state.
 
-The copy preserves configuration, access settings and the encrypted vault, including the need for its original **vault password**. Recorded queries, results, pins and drafts are excluded. External dependencies such as native credentials, SSH keys, environment variables, SSH agent and Azure CLI sessions remain external.
+The copy preserves configuration, access settings and the encrypted vault, including the need for its original **vault password**. Recorded queries and results are excluded. External dependencies such as native credentials, SSH keys, environment variables, SSH agent and Azure CLI sessions remain external.
 
 **Native credentials are shared.** Homes copied from a backup refer to the same entries in the operating-system credential store. Explicitly removing an entry in one home also removes it for the others. Create and assign separate credentials first if the homes need independent lifecycles.
 

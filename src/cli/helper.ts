@@ -23,7 +23,6 @@ export function projectOverview(reply: PaneOverview): PaneOverview {
       elapsedMs: q.elapsedMs,
       cached: q.cached,
       truncated: q.truncated,
-      pinned: q.pinned,
     })),
     connections: reply.connections.map((c) => ({
       id: c.id,

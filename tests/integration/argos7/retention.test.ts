@@ -34,7 +34,7 @@ async function query(name?: string, text = sql) {
   expect(result.isError).toBeFalsy();
   return JSON.parse(result.content[0].text);
 }
-const history = () => service.recording.list(target(), 'history').entries;
+const history = () => service.recording.overview({ id }).entries;
 beforeEach(async () => {
   home = mkdtempSync(join(tmpdir(), 'argos-ret-'));
   const file = join(home, 'test.sqlite');
@@ -68,7 +68,7 @@ afterEach(async () => {
   rmSync(home, { force: true, recursive: true });
 });
 
-test('results expire separately at day 7, pinned SQL and drafts at day 30 and security events at day 90', async () => {
+test('results expire separately at day 7, SQL at day 30 and security events at day 90', async () => {
   jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
   const rec = service.recording,
     retention = service.retention;
@@ -78,23 +78,19 @@ test('results expire separately at day 7, pinned SQL and drafts at day 30 and se
   ]);
   await query();
   const [{ key, at }] = history();
-  rec.pin(target(), key, true);
-  rec.saveDraft(target(), sql);
   const sweep = (offset: number) => retention.enforceRetention(at + offset);
   await sweep(7 * day - 1);
-  expect(rec.page(target(), key, 'history', 0).rows).toHaveLength(3);
+  expect(rec.page(target(), key, 0).rows).toHaveLength(3);
   await sweep(7 * day);
-  expect(rec.page(target(), key, 'history', 0)).toMatchObject({
+  expect(rec.page(target(), key, 0)).toMatchObject({
     available: 0,
     truncated: true,
     rowCount: 3,
-    pinned: true,
     sql,
   });
   expect(JSON.stringify(runtime.stores.activity.entries())).not.toContain('private_title');
   await sweep(30 * day - 1);
-  expect(rec.list(target(), 'pins').entries).toHaveLength(1);
-  expect(rec.draft(target())).toBe(sql);
+  expect(history()).toHaveLength(1);
   await sweep(30 * day);
   expect(runtime.stores.activity.entries()).toEqual([]);
   await sweep(90 * day - 1);
@@ -103,36 +99,30 @@ test('results expire separately at day 7, pinned SQL and drafts at day 30 and se
   expect(runtime.stores.config.entries('audit:')).toEqual([]);
 });
 
-test('row and UTF-8 byte caps stop at the first limit, including existing pins, live rows and cached copies', async () => {
+test('row and UTF-8 byte caps stop at the first limit, including existing history and cached copies', async () => {
   const { recording: rec, retention } = service;
   await query();
   const key = history()[0].key;
-  rec.pin(target(), key, true);
   retention.configure(null, { maxRows: 2 });
-  expect(rec.page(target(), key, 'history', 0)).toMatchObject({
+  expect(rec.page(target(), key, 0)).toMatchObject({
     available: 2,
     rowCount: 3,
     truncated: true,
-    pinned: true,
   });
-  expect(rec.list(target(), 'live').entries).toEqual([]);
   expect((await query()).cached).toBeUndefined();
   expect((await query()).rows).toHaveLength(3);
   expect((await query()).cached).toBeUndefined();
   const bytes = Buffer.byteLength(JSON.stringify({ rows: [{ title: '😀' }], transformed: [] }));
   retention.configure(id, { resultMB: bytes / mb });
   await query();
-  for (const source of ['history', 'live'] as const) {
-    const first = rec.list(target(), source).entries[0];
-    expect(rec.page(target(), first.key, source, 0)).toMatchObject({
-      rows: [{ title: '😀' }],
-      available: 1,
-      rowCount: 3,
-      truncated: true,
-    });
-  }
+  expect(rec.page(target(), history()[0].key, 0)).toMatchObject({
+    rows: [{ title: '😀' }],
+    available: 1,
+    rowCount: 3,
+    truncated: true,
+  });
   retention.configure(id, { resultMB: (bytes - 1) / mb });
-  expect(rec.list(target(), 'pins').entries[0]).toMatchObject({ available: 0, truncated: true });
+  expect(history().find((e) => e.key === key)).toMatchObject({ available: 0, truncated: true });
   expect(retention.limits(id).maxRows).toBe(2);
   retention.configure(id, null);
   expect(retention.limits(id).resultMB).toBe(5);
@@ -300,11 +290,9 @@ test('increasing limits does not revive expired data before the next cleanup tic
   jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
   service.retention.configure(id, { historyDays: 1, auditDays: 1 });
   await query();
-  service.recording.saveDraft(target(), sql);
   jest.setSystemTime(Date.now() + day);
   service.retention.configure(id, null);
   expect(history()).toEqual([]);
-  expect(service.recording.draft(target())).toBeNull();
   expect(runtime.stores.config.entries('audit:')).toEqual([]);
 });
 
@@ -424,40 +412,22 @@ function crossDeadlineOnBegin(at: number) {
   );
 }
 
-test('the configuration transaction applies one cutoff to history, drafts and audit even across a deadline', async () => {
+test('the configuration transaction applies one cutoff to history and audit even across a deadline', async () => {
   jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
   service.retention.configure(id, { historyDays: 1, auditDays: 1 });
   await query();
-  service.recording.saveDraft(target(), sql);
   const [{ at }] = history();
   crossDeadlineOnBegin(at + day);
   service.retention.configure(id, null);
   expect(history()).toEqual([]);
-  expect(service.recording.draft(target())).toBeNull();
   expect(runtime.stores.config.entries('audit:')).toEqual([]);
 });
 
-test('pinning across a history deadline refuses the expired record and commits cleanup', async () => {
-  jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
-  service.retention.configure(id, { historyDays: 1 });
+test('a draft saved by an earlier version is swept away on the next cleanup', async () => {
   await query();
-  const [{ key, at }] = history();
-  crossDeadlineOnBegin(at + day);
-  expect(() => service.recording.pin(target(), key, true)).toThrow('Recording unavailable');
-  expect(runtime.stores.activity.entries()).toEqual([]);
-  expect(service.retention.status().cleanupFailed).toBe(false);
-});
-
-test('pinning across a result deadline keeps only the still-valid summary', async () => {
-  jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
-  await query();
-  const [{ key, at }] = history();
-  crossDeadlineOnBegin(at + 7 * day);
-  service.recording.pin(target(), key, true);
-  expect(JSON.stringify(runtime.stores.activity.entries())).not.toContain('private_title');
-  expect(service.recording.list(target(), 'pins').entries[0]).toMatchObject({
-    key,
-    available: 0,
-    truncated: true,
-  });
+  const key = 'recording:' + id + ':draft';
+  runtime.stores.activity.set(key, { guard: 'old', sql, at: Date.now() });
+  await service.retention.enforceRetention(Date.now());
+  expect(runtime.stores.activity.get(key)).toBeUndefined();
+  expect(history()).toHaveLength(1);
 });

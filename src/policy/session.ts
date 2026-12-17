@@ -26,10 +26,8 @@ interface Plan {
   ) => unknown;
 }
 export interface Controller {
-  clearReveals?(): void;
   staleMenu?(): boolean | undefined;
   reviewId?(): string | undefined;
-  revealId?(): string | undefined;
   read(
     operation: string,
     input: unknown,
@@ -297,10 +295,7 @@ export function createManagement(
           throw error;
         }
       } else if (action === 'vault-unlock') vault.unlock(key!);
-      else if (action === 'vault-lock') {
-        vault.lock();
-        for (const other of states.values()) other.controller?.clearReveals?.();
-      }
+      else if (action === 'vault-lock') vault.lock();
       const values = Object.fromEntries((plan.fields ?? []).map((field) => [field, input[field]]));
       if (plan.guard) session.guardResponse?.(AbortSignal.any([plan.guard, state.lifetime.signal]));
       const result = await plan.run(
@@ -333,7 +328,6 @@ export function createManagement(
         authenticated: !!state?.controller,
         staleMenu: state?.controller?.staleMenu?.(),
         reviewId: state?.controller?.reviewId?.(),
-        revealId: state?.controller?.revealId?.(),
         vaultConfigured: !!config.get(saltKey),
         vaultUnlocked: vault.unlocked,
       };

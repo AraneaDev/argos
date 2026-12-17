@@ -11,7 +11,7 @@ afterEach(() => {
 })
 
 const at = Date.now()
-const q = (key: string, minutes: number, extra = {}) => ({ key, at: at - minutes * 60000, connection: 'yci_acc', connectionId: 'c1', client: 'MCP', operation: 'SELECT', tables: ['user_onboarding'], status: 'ok', rowCount: 3, elapsedMs: 42, cached: false, truncated: false, pinned: false, ...extra })
+const q = (key: string, minutes: number, extra = {}) => ({ key, at: at - minutes * 60000, connection: 'yci_acc', connectionId: 'c1', client: 'MCP', operation: 'SELECT', tables: ['user_onboarding'], status: 'ok', rowCount: 3, elapsedMs: 42, cached: false, truncated: false, ...extra })
 const overview = {
   strict: false,
   queries: [q('new', 0), q('old', 5)],

@@ -60,7 +60,6 @@ export interface Controls {
       authenticated: boolean;
       staleMenu?: boolean;
       reviewId?: string;
-      revealId?: string;
       vaultConfigured: boolean;
       vaultUnlocked: boolean;
     };

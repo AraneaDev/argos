@@ -90,16 +90,10 @@ async function setup(mode = 'protected') {
     mode === 'standard' ? {} : { newPassword: password }
   );
 }
-function live(id: string, origin = owner.signal) {
-  let key = '';
-  const result = service.disclosure.protectResult(id, [{ password: canary, visible: 1 }], {
+function protect(id: string) {
+  return service.disclosure.protectResult(id, [{ password: canary, visible: 1 }], {
     revision: service.connections.get(id).revision,
-    origin,
-    live: (id) => {
-      key = id;
-    },
   });
-  return { key, result };
 }
 test('None, Secrets, Personal data and Strict project only public rows and label each transformation', async () => {
   const { protectResult } = service.disclosure;
@@ -202,78 +196,26 @@ test('SQL, binds, driver errors, nested logs, copy, export and audit never inclu
   await logger.cleanup();
   const row = await save('personal', true);
   await setup();
-  const { key, result } = live(row.id);
-  const challenge = await prepare('reveal', key);
-  await confirm(challenge, { password });
+  const result = protect(row.id);
   const publicArtifacts = [
     publicStatement(stmt, 'sqlite'),
     publicDriverError(driver),
     JSON.stringify(result.rows),
     structuredClone(result),
     previewExport(service.connections),
-    challenge,
     runtime.stores.config.entries('audit:'),
     readFileSync(logFile, 'utf8'),
   ];
   expect(JSON.stringify(publicArtifacts)).not.toContain(canary);
   for (const op of ['copy', 'export', 'reveal'])
-    await expect(route('read', { operation: op, input: key })).rejects.toThrow();
+    await expect(route('read', { operation: op, input: 'any' })).rejects.toThrow();
 });
-test('reveal needs live origin, opt-in and fresh authentication, audits and consumes the original only once', async () => {
-  const row = await save('secrets', true);
-  expect(live(row.id).key).toBe('');
+test('no operation reveals the originals of a result, even with opt-in and fresh authentication', async () => {
+  const row = await save('personal', true);
   await setup();
-  expect(live((await save()).id).key).toBe('');
-  expect(service.connections.duplicate(row.id).allowReveal).toBe(false);
-  const { key, result } = live(row.id);
-  expect(key).not.toBe('');
-  expect(JSON.stringify(result)).not.toContain(key);
-  await expect(confirm(await prepare('reveal', key), {})).rejects.toThrow();
-  const c = await prepare('reveal', key);
-  expect(c.fields).toEqual(['password']);
-  expect(JSON.stringify(c)).not.toContain(canary);
-  const out = await confirm(c, { password });
-  expect(out).toMatchObject({ cells: [{ row: 0, label: 'password', value: canary }] });
-  expect(JSON.stringify(out)).not.toContain('visible');
-  await expect(prepare('reveal', key)).rejects.toThrow();
-  expect(runtime.stores.config.entries('audit:').map(([, v]) => v)).toEqual(
-    expect.arrayContaining([expect.objectContaining({ action: 'reveal', decision: 'authorized' })])
-  );
-});
-test('standard without a fresh challenge never retains originals', async () => {
-  await setup('standard');
-  const row = await save('secrets', true);
-  expect(live(row.id).key).toBe('');
-});
-test('expiry, audit failure, origin exit, revocation and lock invalidate pending reveals', async () => {
-  await setup();
-  const row = await save('secrets', true);
-  const first = live(row.id);
-  const challenge = await prepare('reveal', first.key);
-  jest.spyOn(runtime.stores.config, 'set').mockImplementationOnce(() => {
-    throw Error('full');
-  });
-  await expect(confirm(challenge, { password })).rejects.toMatchObject({ code: 'audit' });
-  const origin = new AbortController();
-  const pending = await prepare('reveal', live(row.id, origin.signal).key);
-  origin.abort();
-  await expect(confirm(pending, { password })).rejects.toThrow();
-  const clock = jest.spyOn(performance, 'now').mockReturnValue(0);
-  const expired = live(row.id);
-  clock.mockReturnValue(31000);
-  await expect(prepare('reveal', expired.key)).rejects.toThrow();
-  clock.mockRestore();
-  const locked = live(row.id);
-  await route('lock', null);
-  await expect(prepare('reveal', locked.key)).rejects.toThrow();
-  await confirm(await prepare('login', null), { password });
-  await expect(prepare('reveal', locked.key)).rejects.toThrow();
-  const revoked = live(row.id);
-  await service.connections.saveConnection(
-    { ...row, allowReveal: false },
-    service.connections.revision()
-  );
-  await expect(prepare('reveal', revoked.key)).rejects.toThrow();
+  expect(JSON.stringify(protect(row.id))).not.toContain(canary);
+  await expect(prepare('reveal', 'any')).rejects.toThrow();
+  await expect(prepare('activity-reveal', 'any')).rejects.toThrow();
 });
 test('masking an approval requires a distinct challenge and rechecks the connection revision', async () => {
   await setup();
@@ -451,26 +393,6 @@ test('computed values and nested driver data cannot expose a protected source', 
     protectResult(id, [{ payload: { items: [{ password: canary }] } }]),
   ];
   for (const item of cases) expect(JSON.stringify(item)).not.toContain(canary);
-});
-test('originals are bounded by byte size and count and dropped on shutdown', async () => {
-  await setup();
-  const { id, revision } = await save('secrets', true);
-  const keys: string[] = [];
-  const context = { revision, origin: owner.signal, live: (key: string) => keys.push(key) };
-  service.disclosure.protectResult(id, [{ password: '☕'.repeat(30000) }], context);
-  service.disclosure.protectResult(id, [{ clear: 'public' }], context);
-  expect(keys).toEqual([]);
-  for (let i = 0; i < 17; i++)
-    service.disclosure.protectResult(id, [{ password: canary }], {
-      ...context,
-      origin: new AbortController().signal,
-    });
-  expect(keys).toHaveLength(17);
-  await expect(prepare('reveal', keys[0])).rejects.toThrow();
-  expect((await prepare('reveal', keys[1])).action).toBe('reveal');
-  await service.close();
-  await expect(prepare('reveal', keys[1])).rejects.toThrow();
-  expect(() => service.disclosure.protectResult(id, [])).toThrow();
 });
 test('restoring and enabling connections shows the actual opt-in state during review', async () => {
   const row = await save('secrets', true);

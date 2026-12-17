@@ -97,9 +97,9 @@ export async function readOverview(io: Port): Promise<Overview> {
   return {
     strict: false,
     queries: queries.flatMap(keep(q => {
-      if (!isRecord(q) || !isString(q.key) || !isCount(q.at) || !isString(q.connection) || !isString(q.client) || !isString(q.operation) || !Array.isArray(q.tables) || !q.tables.every(isString) || (q.status !== 'ok' && q.status !== 'failed') || !isCount(q.rowCount) || !isCount(q.elapsedMs) || !isFlag(q.cached) || !isFlag(q.truncated) || !isFlag(q.pinned)) throw Error('Invalid query')
+      if (!isRecord(q) || !isString(q.key) || !isCount(q.at) || !isString(q.connection) || !isString(q.client) || !isString(q.operation) || !Array.isArray(q.tables) || !q.tables.every(isString) || (q.status !== 'ok' && q.status !== 'failed') || !isCount(q.rowCount) || !isCount(q.elapsedMs) || !isFlag(q.cached) || !isFlag(q.truncated)) throw Error('Invalid query')
       if (q.connectionId !== undefined && !isString(q.connectionId)) throw Error('Invalid query')
-      return { key: q.key, at: q.at, connection: q.connection, ...(isString(q.connectionId) ? { connectionId: q.connectionId } : {}), client: q.client, operation: q.operation, tables: [...q.tables], status: q.status, rowCount: q.rowCount, elapsedMs: q.elapsedMs, cached: q.cached, truncated: q.truncated, pinned: q.pinned }
+      return { key: q.key, at: q.at, connection: q.connection, ...(isString(q.connectionId) ? { connectionId: q.connectionId } : {}), client: q.client, operation: q.operation, tables: [...q.tables], status: q.status, rowCount: q.rowCount, elapsedMs: q.elapsedMs, cached: q.cached, truncated: q.truncated }
     })),
     connections: connections.flatMap(keep(c => {
       if (!isRecord(c) || !isString(c.id) || !isString(c.name) || !(c.lastAt === null || isCount(c.lastAt)) || !isCount(c.total) || !isCount(c.errors)) throw Error('Invalid connection')

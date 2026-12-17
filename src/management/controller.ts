@@ -44,7 +44,6 @@ export function managementController(
   session: string = randomUUID()
 ): Controller {
   const { connections, references } = service;
-  service.disclosure.attach(lifetime);
   const reviewer = service.approvals.reviewer(lifetime);
   const recordings = recordingControls(service, home);
   const activity = activityPages(service, home, recordings);
@@ -604,20 +603,10 @@ export function managementController(
   return {
     staleMenu: () => pageGuard?.aborted,
     reviewId: reviewer.reviewId,
-    revealId: recordings.revealId,
-    clearReveals() {
-      reviewer.clear();
-      recordings.clearReveal();
-      service.disclosure.clear();
-    },
     async read(operation, input, signal, guard) {
       signal.throwIfAborted();
       if (operation.startsWith('approval-')) return reviewer.read(operation, input);
       reviewer.clear();
-      if (operation.startsWith('activity-')) {
-        guard?.(signal);
-        return recordings.read(operation, input, guard);
-      }
       guard?.(signal);
       if (operation === 'menu') {
         schema.cancel();
@@ -636,9 +625,6 @@ export function managementController(
     prepare(operation, input) {
       if (operation.startsWith('approval-')) return reviewer.prepare(operation, input);
       reviewer.clear();
-      if (operation.startsWith('activity-')) return recordings.prepare(operation, input);
-      if (operation === 'reveal' && typeof input === 'string')
-        return service.disclosure.prepareReveal(input);
       if (operation !== 'apply') throw Error('Invalid operation');
       const { action } = lookup(input, true);
       const snapshot = current;

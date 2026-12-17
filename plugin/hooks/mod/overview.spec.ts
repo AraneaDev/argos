@@ -16,8 +16,8 @@ const at = new Date(2026, 11, 17, 14, 2).getTime()
 const overview = {
   strict: false,
   queries: [
-    { key: 'q1', at, connection: 'yci_acc', client: 'MCP', operation: 'SELECT', tables: ['orders', 'customers'], status: 'ok', rowCount: 12, elapsedMs: 34, cached: false, truncated: false, pinned: true },
-    { key: 'q2', at: at - 60000, connection: 'ydp', client: 'Editor', operation: 'UPDATE', tables: [], status: 'failed', rowCount: 0, elapsedMs: 5, cached: false, truncated: false, pinned: false },
+    { key: 'q1', at, connection: 'yci_acc', client: 'MCP', operation: 'SELECT', tables: ['orders', 'customers'], status: 'ok', rowCount: 12, elapsedMs: 34, cached: false, truncated: false },
+    { key: 'q2', at: at - 60000, connection: 'ydp', client: 'Editor', operation: 'UPDATE', tables: [], status: 'failed', rowCount: 0, elapsedMs: 5, cached: false, truncated: false },
   ],
   connections: [
     { id: 'c1', name: 'yci_acc', lastAt: at, total: 7, errors: 1, schema: { tables: 42, views: 3, refreshedAt: at, stale: true } },

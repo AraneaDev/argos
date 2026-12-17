@@ -18,7 +18,6 @@ export interface PaneQuery {
   elapsedMs: number;
   cached: boolean;
   truncated: boolean;
-  pinned: boolean;
 }
 export interface PaneConnection {
   id: string;
@@ -177,7 +176,6 @@ export function paneOverview(
     elapsedMs: row.elapsedMs,
     cached: row.cached,
     truncated: row.truncated,
-    pinned: row.pinned,
   }));
   const audit: PaneAudit[] = [];
   const recent = recentEvents(stores, retention);

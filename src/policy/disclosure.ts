@@ -5,7 +5,6 @@ import type { Store } from '../storage/stores.js';
 import type { FieldRedactionRule } from '../types/index.js';
 import type { QueryRequest } from './evaluate.js';
 import { glob, tokenize, type Adapter } from './objects.js';
-import { liveReveals } from './reveal.js';
 import { hasRevealChallenge, type Controller } from './session.js';
 
 export type Rule = { pattern: string } & (
@@ -116,9 +115,6 @@ export interface DisclosureContext {
   revision?: number;
   sql?: string;
   columns?: readonly { label: string; sources: readonly string[] }[];
-  /** Only the live service inspector supplies these. Never serialize them into a public result. */
-  origin?: AbortSignal;
-  live?: (key: string) => void;
 }
 
 /** A conservative SQL projection. Never fall back to raw SQL when dialect parsing fails. */
@@ -282,7 +278,6 @@ function protectedChild(value: unknown, match: ReturnType<typeof matcher>, depth
   );
 }
 
-type Capture = ReturnType<ReturnType<typeof liveReveals>['capture']>;
 function project(
   rows: unknown[],
   profile: RedactionProfile,
@@ -290,15 +285,15 @@ function project(
   id: string,
   context: DisclosureContext,
   adapter: Adapter,
-  options: { legacy?: RedactionManager; capture?: Capture; previewNames?: Map<string, string> }
+  options: { legacy?: RedactionManager; previewNames?: Map<string, string> }
 ): PublicResult {
-  const { legacy, capture, previewNames } = options;
+  const { legacy, previewNames } = options;
   const labels = new Map<string, { name: string; rule?: Match }>();
   const active = !!legacy || !!profile.rules.length || profile.allow !== null;
   const match = matcher(profile, legacy);
   const ruleFor = lineage(active ? context : {}, adapter, match, profile.allow !== null);
   const marks = new Map<string, Match['action']>();
-  const visible = rows.map((row, index) => {
+  const visible = rows.map((row) => {
     if (!row || typeof row !== 'object' || Array.isArray(row)) throw Error('Invalid result row');
     const output: Record<string, unknown> = Object.create(null);
     for (const [label, value] of Object.entries(row)) {
@@ -313,13 +308,11 @@ function project(
       const rule = column.rule ?? (active && protectedChild(value, match) ? mask : undefined);
       if (rule) {
         marks.set(name, rule.action);
-        capture?.add(index, name, value);
         if (rule.action !== 'remove') output[name] = transform(value, rule, key, id, legacy);
       } else output[name] = structuredClone(value);
     }
     return output;
   });
-  capture?.finish();
   return {
     rows: visible,
     transformed: Array.from(marks, ([label, action]) => ({ label, action })),
@@ -333,7 +326,6 @@ function legacyManager(row: ConnectionRecord) {
 /** One instance per service. The pseudonym key never leaves the owner or survives restart. */
 export function createDisclosure(store: Store, connections: Connections) {
   const key = randomBytes(32);
-  const reveals = liveReveals(store, connections);
   let closed = false;
   function current(id: string, revision?: number) {
     if (closed) throw Error('Service closed');
@@ -349,13 +341,8 @@ export function createDisclosure(store: Store, connections: Connections) {
     const row = current(id, context.revision);
     const type = row.config.type;
     const adapter = type === 'postgres' ? 'postgresql' : type === 'sqlserver' ? 'mssql' : type;
-    const capture =
-      context.origin && context.live && context.revision !== undefined
-        ? reveals.capture(row, context.origin, context.live)
-        : undefined;
     return project(rows, loadRedaction(store, row.redactionId), key, id, context, adapter, {
       legacy: legacyManager(row),
-      capture,
     });
   }
   function approval(request: QueryRequest): 'ordinary' | 'reveal' | 'deny' {
@@ -415,14 +402,8 @@ export function createDisclosure(store: Store, connections: Connections) {
       const result = project(rows, profile, key, 'preview', {}, 'sqlite', { previewNames: names });
       return { ...result, names };
     },
-    attach: reveals.attach,
-    clear: reveals.clear,
-    forget: reveals.forget,
-    available: reveals.available,
-    prepareReveal: reveals.prepare,
     close() {
       closed = true;
-      reveals.close();
       key.fill(0);
     },
   };
