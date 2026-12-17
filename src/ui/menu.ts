@@ -1,6 +1,9 @@
 import { approvalId, queryTab, cells, printable } from './model.js';
 import type { Binding, Frame } from './frame.js';
 
+/** The sidebar heading for the six management sections, on both surfaces. */
+export const SETUP_GROUP = 'MANAGE';
+
 export const setupSections = [
   'Connections',
   'Groups',
@@ -175,7 +178,7 @@ function setupFrame(menu: Menu, at: number, state: MenuState): Frame {
       id: 'section:' + name,
       label: i + 1 + ' ' + name,
       current: name === section,
-      group: 'SETUP',
+      group: SETUP_GROUP,
     })),
     sidebarFrom: 52,
     detailsBelow: true,
@@ -196,20 +199,35 @@ function setupFrame(menu: Menu, at: number, state: MenuState): Frame {
     detailScroll: 0,
     focus: 'list',
     ...(notice ? { notice: { text: notice, warning: !!state.notice } } : {}),
-    bindings: [
-      { action: 'left', label: '' },
-      { action: 'right', label: 'Section' },
-      { action: 'up', label: '' },
-      { action: 'down', label: 'Move' },
-      { action: 'enter', label: 'Open' },
-      { action: 'x', label: 'Lock' },
-      { action: 'q', label: 'Close' },
-      { action: 'i', label: 'Import' },
-      { action: 'p', label: 'Redaction' },
-      { action: 'a', label: 'Approvals' + (state.pending ? ' (' + state.pending + ')' : '') },
-      { action: 'r', label: 'Refresh' },
-    ],
+    bindings: pendingFirst(
+      [
+        { action: 'left', label: '' },
+        { action: 'right', label: 'Section' },
+        { action: 'up', label: '' },
+        { action: 'down', label: 'Move' },
+        { action: 'enter', label: 'Open' },
+        { action: 'x', label: 'Lock' },
+        { action: 'q', label: 'Close' },
+        { action: 'i', label: 'Import' },
+        { action: 'p', label: 'Redaction' },
+        { action: 'a', label: 'Approvals' + (state.pending ? ' (' + state.pending + ')' : '') },
+        { action: 'r', label: 'Refresh' },
+      ],
+      state.pending
+    ),
   };
+}
+
+/**
+ * Waiting approvals are time-bound: with any pending, the `a` key moves up to
+ * follow the movement keys, so a narrow footer drops something else first.
+ */
+function pendingFirst(bindings: Binding[], pending: number): Binding[] {
+  const approvals = bindings.find((b) => b.action === 'a');
+  if (!pending || !approvals) return bindings;
+  const rest = bindings.filter((b) => b !== approvals);
+  const after = rest.findIndex((b) => b.action === 'down') + 1;
+  return [...rest.slice(0, after), approvals, ...rest.slice(after)];
 }
 
 /** Any management menu as a shared frame. The home with sections gets the setup sidebar. */
@@ -238,6 +256,7 @@ export function menuFrame(menu: Menu, at: number, state: MenuState): Frame {
   return {
     title: menu.title,
     ...(menu.items.length ? { status: at + 1 + ' of ' + menu.items.length } : {}),
+    bindings: pendingFirst(bindings, state.pending),
     nav: [],
     list: menu.items.map((item, i) => {
       const action = menuVerb(item);
@@ -255,6 +274,5 @@ export function menuFrame(menu: Menu, at: number, state: MenuState): Frame {
     detailScroll: 0,
     focus: 'list',
     ...(notice ? { notice: { text: notice, warning: !!state.notice } } : {}),
-    bindings,
   };
 }

@@ -93,7 +93,8 @@ export interface SidebarNeed {
   width: number;
 }
 /** The main frame's sidebar: twelve views under two headings. */
-const MAIN_SIDEBAR: SidebarNeed = { from: SIDEBAR_WIDTH, rows: 15, width: 17 };
+// The main views' sidebar: its width is pinned by a test against the drawn sidebar.
+const MAIN_SIDEBAR: SidebarNeed = { from: SIDEBAR_WIDTH, rows: 15, width: 15 };
 function sidebarNeed(frame: Frame): SidebarNeed {
   const groups = new Set(frame.nav.map((e) => e.group).filter((g) => g !== undefined)).size;
   const labels = frame.nav.map((e) => cells(printable(e.label)) + 2);
@@ -157,11 +158,13 @@ function spread(left: string, right: string, width: number) {
 function titleRow(frame: Frame, width: number): ScreenSegment[] {
   const branded = width >= 52;
   const logo = branded ? '◈ argos · ' : '';
-  const title = printable(frame.title) + (frame.count ? '  ·  ' + frame.count : '');
+  const full = printable(frame.title) + (frame.count ? '  ·  ' + frame.count : '');
   const status = frame.status ? printable(frame.status) : '';
   const room = width - cells(logo);
-  // The title has priority: the status shows only beside the whole title.
-  const badge = status && cells(title) + 1 + cells(status) <= room ? status : '';
+  const fits = (title: string) => !!status && cells(title) + 1 + cells(status) <= room;
+  // The title's name has priority, then the status, then the title's count.
+  const title = fits(full) || !fits(printable(frame.title)) ? full : printable(frame.title);
+  const badge = fits(title) ? status : '';
   const label = cell(title, room - (badge ? cells(badge) + 1 : 0));
   return [
     ...(logo ? [seg('◈ argos', 'heading'), seg(' · ', 'muted')] : []),
@@ -216,7 +219,8 @@ function sidebarLines(entries: NavEntry[], width: number, rows: number): ScreenS
 
 function listLines(frame: Frame, width: number, rows: number): ScreenSegment[][] {
   const lines: ScreenSegment[][] = [];
-  if (frame.listTitle && rows > frame.list.length) {
+  // The heading shows when the list fits under it, or when there is room to spare a row.
+  if (frame.listTitle && (rows > frame.list.length || rows >= 6)) {
     const position = frame.position ? printable(frame.position) : '';
     lines.push([seg(spread(printable(frame.listTitle), position, width), 'heading')]);
   }
@@ -240,31 +244,33 @@ function detailLines(frame: Frame, width: number, rows: number): ScreenSegment[]
     frame.detailsTitle && rows > frame.details.length
       ? [[seg(cell(printable(frame.detailsTitle), width), 'heading')]]
       : [];
-  const labelWidth = Math.min(
-    14,
-    Math.max(0, ...frame.details.map((d) => (d.label ? cells(d.label) + 2 : 0)))
-  );
-  const lines = detailRows(frame, width, labelWidth);
+  const lines = detailRows(frame, width);
   // detailScroll counts drawn rows, so wrapped lines scroll one row at a time.
   const visible = Math.max(0, rows - title.length);
   const offset = Math.max(0, Math.min(frame.detailScroll, lines.length - visible));
   return [...title, ...lines.slice(offset)];
 }
 
-function detailRows(frame: Frame, width: number, labelWidth: number): ScreenSegment[][] {
+function detailRows(frame: Frame, width: number): ScreenSegment[][] {
+  // Labels share one column, at most 14 cells and never more than half the width.
+  const labelWidth = Math.min(
+    14,
+    Math.floor(width / 2),
+    Math.max(0, ...frame.details.map((d) => (d.label ? cells(printable(d.label)) + 2 : 0)))
+  );
   return frame.details.flatMap((d, i) => {
     const first = i === 0 && !d.label;
-    const label = d.label ? cell(printable(d.label), labelWidth) : '';
+    const label = d.label && labelWidth ? cell(printable(d.label), labelWidth) : '';
     const value = cell(printable(d.value), width - cells(label));
     if (d.press) return [[seg(cell(label + value, width), 'accent', d.press)]];
-    if (!label)
+    if (!label && !d.label)
       return wrapText(printable(d.value), width).map((part) => {
         const text = fit(part, width);
         const pad = width - cells(text);
         const role = d.role ?? (first ? 'heading' : 'plain');
         return pad ? [seg(text, role), seg(' '.repeat(pad), 'plain')] : [seg(text, role)];
       });
-    return [[seg(label, 'muted'), seg(value, 'plain')]];
+    return label ? [[seg(label, 'muted'), seg(value, 'plain')]] : [[seg(value, 'plain')]];
   });
 }
 
@@ -346,11 +352,15 @@ function measure(frame: Frame, width: number, height: number, surface: Surface) 
   const rule = ruled(height);
   const keys = footer(frame.bindings, width, surface, height >= 12 ? 2 : 1);
   const body = Math.max(0, height - 1 - Number(nav) - keys.length - (rule ? 2 : 0));
-  const notice = frame.notice
-    ? wrapText(printable(frame.notice.text), width, body >= 8 ? 2 : 1).map((line) =>
-        seg(cell(line, width), frame.notice!.warning ? 'warning' : 'muted')
-      )
-    : [];
+  // A notice never takes the last body row from a list or details.
+  const content = frame.list.length > 0 || frame.details.length > 0;
+  const lines = Math.min(body >= 8 ? 2 : 1, content ? body - 1 : body);
+  const notice =
+    frame.notice && lines > 0
+      ? wrapText(printable(frame.notice.text), width, lines).map((line) =>
+          seg(cell(line, width), frame.notice!.warning ? 'warning' : 'muted')
+        )
+      : [];
   const room = body - Math.min(body, notice.length);
   return { columns, nav, rule, keys, body, notice, room };
 }
@@ -366,11 +376,7 @@ export function detailLimit(frame: Frame, width: number, height: number, surface
   if (m.columns.sidebar && sidebarNeed(frame).rows > m.room)
     return detailLimit({ ...frame, sidebarFrom: Infinity }, width, height, surface);
   const column = m.columns.details || m.columns.list;
-  const labelWidth = Math.min(
-    14,
-    Math.max(0, ...frame.details.map((d) => (d.label ? cells(d.label) + 2 : 0)))
-  );
-  const total = detailRows(frame, column, labelWidth).length;
+  const total = detailRows(frame, column).length;
   const title = frame.detailsTitle && m.room > frame.details.length ? 1 : 0;
   return Math.max(0, total - Math.max(0, m.room - title));
 }

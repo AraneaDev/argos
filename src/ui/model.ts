@@ -153,7 +153,6 @@ export function fit(text: string, width: number) {
 }
 
 export const bodyHeight = (v: ViewState) => Math.max(0, v.height - 3);
-export const splitView = (v: ViewState) => v.width >= 72 && v.screen !== 'editor';
 export const visibleItems = (v: ViewState) => v.items[v.screen] ?? [];
 export const selectedItem = (v: ViewState) => visibleItems(v).find((i) => i.id === v.selectedId);
 /** A preview has no authority to make a decision, even if it fits. */

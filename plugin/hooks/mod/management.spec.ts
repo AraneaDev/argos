@@ -127,3 +127,13 @@ it('reaches every management target through the sidebar sections and their lists
   for (const key of expected) expect(seen, key).toContain(key)
   expect(seen).not.toContain('enable')
 })
+
+it('uses the shared section heading and describes the draft, not the section, while editing a new connection', async () => {
+  const { launcherFrame } = await import('./management')
+  const { SETUP_GROUP, setupHelp } = await import('../shared/menu')
+  const view = { ...initialView(120, 30), launcher: { at: 0 } }
+  expect(new Set(launcherFrame(view).nav.map(n => n.group))).toEqual(new Set([SETUP_GROUP]))
+  const draft = launcherFrame({ ...view, launcher: { at: 0, target: 'sqlite' } })
+  expect(JSON.stringify(draft.details)).not.toContain(setupHelp.Connections)
+  expect(JSON.stringify(draft.details)).toContain('sqlite')
+})

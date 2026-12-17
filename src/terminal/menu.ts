@@ -1,5 +1,5 @@
 import { terminalLayout } from './layout.js';
-import { layoutFrame } from '../ui/frame.js';
+import { frameRoom, layoutFrame, type Frame } from '../ui/frame.js';
 import { menuFrame, reviewLines, type Menu } from '../ui/menu.js';
 import { paintBody } from './paint.js';
 
@@ -29,29 +29,25 @@ export function renderInformation(
 ) {
   const { width: w } = terminalLayout(width);
   const body = reviewLines(lines, w - 1);
-  const size = Math.max(1, height - 2 - (height >= 9 ? 2 : 0));
+  const frame: Frame = {
+    title,
+    nav: [],
+    list: [],
+    scroll: 0,
+    details: body.map((value) => ({ value })),
+    detailScroll: 0,
+    focus: 'detail',
+    bindings: [
+      { action: 'up', label: '' },
+      { action: 'down', label: 'Scroll' },
+      { action: 'escape', label: 'Back' },
+    ],
+  };
+  // The frame decides the rows: a footer that wraps leaves fewer for the text.
+  const size = Math.max(1, frameRoom(frame, w, height, 'terminal'));
   const start = Math.min(Math.max(0, body.length - size), Math.max(0, offset));
-  const position =
-    w >= 32 ? start + 1 + '–' + Math.min(start + size, body.length) + ' of ' + body.length : '';
-  const rows = layoutFrame(
-    {
-      title,
-      ...(position ? { status: position } : {}),
-      nav: [],
-      list: [],
-      scroll: 0,
-      details: body.map((value) => ({ value })),
-      detailScroll: start,
-      focus: 'detail',
-      bindings: [
-        { action: 'up', label: '' },
-        { action: 'down', label: 'Scroll' },
-        { action: 'escape', label: 'Back' },
-      ],
-    },
-    w,
-    height,
-    'terminal'
-  );
-  return { start, text: paintBody(rows, width) };
+  frame.detailScroll = start;
+  if (w >= 32)
+    frame.status = start + 1 + '–' + Math.min(start + size, body.length) + ' of ' + body.length;
+  return { start, text: paintBody(layoutFrame(frame, w, height, 'terminal'), width) };
 }

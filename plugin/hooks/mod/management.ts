@@ -1,5 +1,5 @@
 import { reduce } from '../shared/reduce'
-import { adapterNames, launchTarget, ordinaryDraft, ordinaryFields, quickActions, sections, setupHelp, setupSections, type SetupSection } from '../shared/menu'
+import { adapterNames, launchTarget, ordinaryDraft, ordinaryFields, quickActions, sections, setupHelp, setupSections, SETUP_GROUP, type SetupSection } from '../shared/menu'
 import { layoutFrame, type Frame } from '../shared/frame'
 import { paneRows } from '../lib/roles'
 import { approvalAlert, fit, printable, privateTab, selectedItem, type ViewState } from '../shared/model'
@@ -65,13 +65,14 @@ export function launcherFrame(view: ViewState): Frame {
   const list = items.filter(item => item.section === current.section)
   return {
     title,
-    nav: present.length > 1 ? present.map(section => ({ id: 'section:' + section, label: section, current: section === current.section, group: 'MANAGE' })) : [],
+    nav: present.length > 1 ? present.map(section => ({ id: 'section:' + section, label: section, current: section === current.section, group: SETUP_GROUP })) : [],
     sidebarFrom: 52,
     listTitle: current.section,
     position: list.indexOf(current) + 1 + ' of ' + list.length,
     list: list.map(item => ({ id: 'manage:' + item.key, label: item.label, selected: item === current })),
     scroll: 0,
-    details: [{ value: current.section }, { value: setupHelp[current.section] }],
+    // A draft describes itself; the section help is for choosing what to do.
+    details: view.launcher!.target ? [{ value: title }, { value: hint }] : [{ value: current.section }, { value: setupHelp[current.section] }],
     detailScroll: 0,
     focus: 'list',
     notice: { text: hint, warning: false },
