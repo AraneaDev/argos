@@ -81,7 +81,9 @@ function terminal(c: LocalClient, pane = false, columns = 90) {
   ).catch((error) => error);
   async function press(keys: string, match: string) {
     input.write(keys);
-    for (let i = 0; i < 300; i++) {
+    // Up to 10 s: a passphrase step runs the key derivation, which is slow by design
+    // and slower still while the whole suite shares the machine.
+    for (let i = 0; i < 1000; i++) {
       if (stripVTControlCharacters(all.split('\x1b[2J').pop()!).includes(match)) return;
       await delay(10);
     }
