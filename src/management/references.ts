@@ -1,3 +1,4 @@
+import { pendingCredentialPrefix } from '../storage/stores.js';
 import { purgeRecording } from '../activity/recording.js';
 import { randomUUID } from 'node:crypto';
 import { isAbsolute } from 'node:path';
@@ -301,7 +302,7 @@ export function createReferences(
           if (provider === 'vault' || provider === 'native') {
             credential(impact.target.ref, impact.target.slot);
             const owner = store.get<string>('owner:' + id)!;
-            store.set('migration:pending:' + owner, provider);
+            store.set(pendingCredentialPrefix + owner, provider);
             store.delete('owner:' + id);
           } else store.delete('identity:' + id);
           store.delete('credential:' + id);

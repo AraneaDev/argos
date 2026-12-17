@@ -1,10 +1,11 @@
+import { pendingCredentialPrefix as pending } from '../storage/stores.js';
 import { randomUUID } from 'node:crypto';
 import type { openRuntime } from '../service/runtime.js';
 import { stagedRef } from '../credentials/providers.js';
 
 export type Runtime = Awaited<ReturnType<typeof openRuntime>>;
 export type Destination = 'native' | 'vault';
-const pending = 'migration:pending:';
+
 const busy = new WeakSet<Runtime['stores']>();
 
 // All importer instances share the service's single staging area. Recovery must

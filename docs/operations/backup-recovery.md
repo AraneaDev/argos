@@ -14,6 +14,10 @@ Choose **Encrypted backup · new absolute directory** and supply a new path in a
 
 The copy preserves configuration, access settings and the encrypted vault, including the need for its original **vault password**. Recorded queries, results, pins and drafts are excluded. External dependencies such as native credentials, SSH keys, environment variables, SSH agent and Azure CLI sessions remain external.
 
+**Native credentials are shared.** Homes copied from a backup refer to the same entries in the operating-system credential store. Explicitly removing an entry in one home also removes it for the others. Create and assign separate credentials first if the homes need independent lifecycles.
+
+Argos refuses to copy a home while a credential write or cleanup is pending. Finish the operation, restore access to the credential provider if needed and retry after recovery. Avoid manually copying a live home. A copy made during a credential change can contain cleanup instructions that affect the original.
+
 To recover or move from plaintext storage, close clients and open the copy separately.
 
 ```sh

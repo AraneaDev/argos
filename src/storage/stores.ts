@@ -38,6 +38,8 @@ export interface Stores {
   close(): void;
 }
 
+export const pendingCredentialPrefix = 'migration:pending:';
+const auditPrefix = 'audit:';
 const filenames = ['argos.db', 'activity.db', 'cache.db'];
 function inspectFiles(home: string) {
   const paths = filenames.map((name) => join(home, name));
@@ -116,6 +118,10 @@ function openPaths(home: string, paths: string[], fresh: boolean, input?: Uint8A
   const key = input && Buffer.from(input);
   const codecs: ReturnType<typeof codec>[] = [];
   const context = new AsyncLocalStorage<{ active: boolean }>();
+  // The service is the single writer. Cache only non-audit configuration keys
+  // in memory, never decoded values or a plaintext index on disk. A successful
+  // write updates the working index synchronously, including inside transactions.
+  let configNames: Set<string> | undefined;
   let closed = false;
   function check() {
     if (closed || context.getStore()?.active === false)
@@ -137,6 +143,9 @@ function openPaths(home: string, paths: string[], fresh: boolean, input?: Uint8A
       db.exec('COMMIT');
       return result;
     } catch (error) {
+      // A prefix read inside the failed transaction may have built the index
+      // from uncommitted rows. Rebuild on demand from the rolled-back database.
+      configNames = undefined;
       if (db.isTransaction) db.exec('ROLLBACK');
       throw error;
     } finally {
@@ -147,6 +156,7 @@ function openPaths(home: string, paths: string[], fresh: boolean, input?: Uint8A
     if (closed) return;
     if (db.isTransaction) throw new Error('Transaction in progress');
     closed = true;
+    configNames = undefined;
     for (const cipher of codecs) cipher.destroy();
     key?.fill(0);
     db.close();
@@ -178,13 +188,32 @@ function openPaths(home: string, paths: string[], fresh: boolean, input?: Uint8A
           throw new Error('Invalid storage record');
         return [pair[0], pair[1]];
       }
-      function* rows<T>(prefix = '') {
-        check();
+      function* scan<T>() {
         for (const row of db.prepare('SELECT id,payload FROM ' + table).iterate()) {
           check();
-          const pair = decode<T>(row);
-          if (pair[0].startsWith(prefix)) yield pair;
+          yield decode<T>(row);
         }
+      }
+      function* rows<T>(prefix = '') {
+        check();
+        if (
+          schema === 'main' &&
+          !auditPrefix.startsWith(prefix) &&
+          !prefix.startsWith(auditPrefix)
+        ) {
+          if (!configNames) {
+            const names = new Set<string>();
+            for (const [name] of scan()) if (!name.startsWith(auditPrefix)) names.add(name);
+            configNames = names;
+          }
+          const read = db.prepare('SELECT id,payload FROM main.records WHERE id=?');
+          for (const name of configNames) {
+            check();
+            if (name.startsWith(prefix)) yield decode<T>(read.get(cipher.index(name))!);
+          }
+          return;
+        }
+        for (const pair of scan<T>()) if (pair[0].startsWith(prefix)) yield pair;
       }
       return {
         transaction,
@@ -206,11 +235,15 @@ function openPaths(home: string, paths: string[], fresh: boolean, input?: Uint8A
             id,
             cipher.seal(bytes, id)
           );
+          if (schema === 'main' && !name.startsWith(auditPrefix)) configNames?.add(name);
         },
         delete(name: string) {
           check();
-          return !!db.prepare('DELETE FROM ' + table + ' WHERE id=?').run(cipher.index(name))
-            .changes;
+          const removed = db
+            .prepare('DELETE FROM ' + table + ' WHERE id=?')
+            .run(cipher.index(name)).changes;
+          if (schema === 'main') configNames?.delete(name);
+          return !!removed;
         },
         entries<T = unknown>(prefix = '') {
           return Array.from(rows<T>(prefix));
@@ -218,6 +251,7 @@ function openPaths(home: string, paths: string[], fresh: boolean, input?: Uint8A
         clear() {
           check();
           db.exec('DELETE FROM ' + table);
+          if (schema === 'main') configNames = new Set();
         },
       };
     }
@@ -231,6 +265,12 @@ function openPaths(home: string, paths: string[], fresh: boolean, input?: Uint8A
     }
     function replace(source: typeof records) {
       transaction(() => {
+        // Both stores are locked for the whole copy. Never transfer authority
+        // to delete a staged native credential or overwrite pending cleanup.
+        for (const config of [source.config, records.config]) {
+          if (config.entries(pendingCredentialPrefix).length)
+            throw Error('Credential cleanup pending. Complete recovery before copying.');
+        }
         for (const name of ['config', 'activity', 'cache'] as const) {
           records[name].clear();
           for (const [id, value] of source[name].rows()) {

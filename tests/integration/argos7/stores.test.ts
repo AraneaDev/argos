@@ -1,3 +1,5 @@
+import { createProviders } from '../../../src/credentials/providers.js';
+import { stageCredential, reconcile } from '../../../src/migration/recovery.js';
 import { randomBytes } from 'node:crypto';
 import { mkdtempSync, rmSync, readdirSync, readFileSync, statSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -149,3 +151,125 @@ test('retry interrupted publication only with originating key', async () => {
   stores = await openStores(home, key);
   expect(readdirSync(home).sort()).toEqual(['activity.db', 'argos.db', 'cache.db']);
 });
+
+test('a backup cannot inherit cleanup authority over a native credential being staged', async () => {
+  stores = await openStores(home, key);
+  let begin!: () => void, complete!: () => void;
+  const started = new Promise<void>((resolve) => {
+    begin = resolve;
+  });
+  const finish = new Promise<void>((resolve) => {
+    complete = resolve;
+  });
+  const entries = new Map<string, number[]>();
+  const native = async (id: string) => ({
+    getSecret: async () => entries.get(id) ?? null,
+    setSecret: async (bytes: Uint8Array) => {
+      entries.set(id, [...bytes]);
+      begin();
+      await finish;
+    },
+    deleteCredential: async () => entries.delete(id),
+  });
+  const providers = createProviders(stores.config, { native });
+  const creating = stageCredential(
+    { stores, providers, close: stores.close },
+    'native',
+    'synthetic'
+  );
+  const backup = join(home, 'backup');
+  await started;
+  try {
+    expect(() => stores.backup(backup)).toThrow(/credential/i);
+    expect(readdirSync(home).filter((name) => name.startsWith('backup'))).toEqual([]);
+  } finally {
+    complete();
+  }
+  const staged = await creating;
+  stores.transaction(staged.commit);
+  stores.backup(backup);
+  const copy = await openStores(backup, key);
+  try {
+    await reconcile({
+      stores: copy,
+      providers: createProviders(copy.config, { native }),
+      close: copy.close,
+    });
+    expect(await providers.resolveSecret(staged.ref)).toEqual(Buffer.from('synthetic'));
+  } finally {
+    copy.close();
+  }
+});
+
+test('restore rejects pending cleanup in either home and backup rejects interrupted cleanup', async () => {
+  stores = await openStores(home, key);
+  const backup = join(home, 'copy');
+  const pending = 'migration:pending:cleanup';
+  stores.backup(backup);
+  stores.config.set(pending, 'vault');
+  expect(() => stores.restore(backup)).toThrow(/credential/i);
+  expect(() => stores.backup(join(home, 'new'))).toThrow(/credential/i);
+  expect(stores.config.delete(pending)).toBe(true);
+  const old = await openStores(backup, key);
+  old.config.set(pending, 'native');
+  old.close();
+  stores.config.set('sentinel', 1);
+  expect(() => stores.restore(backup)).toThrow(/credential/i);
+  expect(stores.config.get('sentinel')).toBe(1);
+});
+
+test.each([false, true])(
+  'config prefix reads skip audit payloads across transactions and reopen (encrypted %s)',
+  async (encrypted) => {
+    const storageKey = encrypted ? key : undefined;
+    stores = await openStores(home, storageKey);
+    const list = () => stores.config.entries('connection:');
+    stores.config.set('connection:a', 1);
+    list();
+    stores.transaction(() => {
+      for (let i = 0; i < 1000; i++) stores.config.set('audit:' + i, i);
+      stores.config.set('connection:b', 2);
+    });
+    function checkReads() {
+      const parse = jest.spyOn(JSON, 'parse');
+      try {
+        const rows = list();
+        expect(parse.mock.calls.length).toBeLessThan(10);
+        expect(rows.sort()).toEqual([
+          ['connection:a', 1],
+          ['connection:b', 2],
+        ]);
+      } finally {
+        parse.mockRestore();
+      }
+    }
+    checkReads();
+    expect(() =>
+      stores.transaction(() => {
+        stores.config.clear();
+        stores.config.set('connection:c', 3);
+        expect(list()).toEqual([['connection:c', 3]]);
+        throw Error('abort');
+      })
+    ).toThrow('abort');
+    expect(list().sort()).toEqual([
+      ['connection:a', 1],
+      ['connection:b', 2],
+    ]);
+    const backup = join(home, 'copy');
+    stores.backup(backup);
+    stores.config.delete('connection:a');
+    expect(list()).toEqual([['connection:b', 2]]);
+    stores.restore(backup);
+    checkReads();
+    stores.close();
+    stores = await openStores(home, storageKey);
+    expect(list().sort()).toEqual([
+      ['connection:a', 1],
+      ['connection:b', 2],
+    ]);
+    checkReads();
+    expect(stores.config.entries('audit:')).toHaveLength(1000);
+    expect(stores.config.entries()).toHaveLength(1002);
+  }
+);
