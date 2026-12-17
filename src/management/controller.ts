@@ -58,7 +58,7 @@ export function managementController(
     redactions: redactions.options(),
   }));
   const files = filePages(runtime, connections, home, encrypted);
-  const credentials = credentialPages(references, home);
+  const credentials = credentialPages(references, home, runtime.providers);
   const controls = quickControls(service);
   let current = new Map<string, Control>();
   let revision = 0;

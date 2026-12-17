@@ -49,7 +49,7 @@ export interface DatabaseConfig {
   ssl?: boolean;
   ssl_verify?: boolean; // Verify SSL certificates (default: true)
   select_only?: boolean;
-  name_check?: boolean; // Check table/column names against the cached schema before running a query
+  name_check?: boolean; // Retained for legacy import. Managed execution never corrects SQL names.
   // Refuse a select_only connection whose database role can write, or whose
   // privileges could not be checked. Off by default: the check then only warns.
   require_readonly_role?: boolean;

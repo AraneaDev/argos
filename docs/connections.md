@@ -16,6 +16,8 @@ An unreachable enabled connection stays listed when discovery is allowed. Use **
 
 First open **Credentials and SSH** → **New database credential**. Choose a provider and a descriptive name. Enter a stored secret only after reviewing the prompt. For `vault`, first use **Security and vault** → **Create vault** or **Unlock vault**. The `native` provider requires an available operating-system credential store. With `environment`, enter the variable name and make the value available to the process starting the service.
 
+Choose **Check providers** in either credential picker to check local prerequisites in the running service. It checks read access to a dedicated native test entry, the vault lock, the presence of the Azure CLI on the service path and whether the SSH agent socket variable is set. Environment references are resolved on use. The check does not sign in, contact an agent or test the database. You can still edit offline and create references before the external identity is available.
+
 Choose **New connection**, select the adapter and set **Database credential**. For a database called `reports`, use the actual hostname, port, database and a dedicated reader username. These are example endpoints.
 
 | Adapter | Host | Typical port | Login |
@@ -37,6 +39,10 @@ For Azure Database for PostgreSQL and Azure SQL, install the Azure CLI in the se
 Create a **New SSH credential** for a password, private key path or local SSH agent. Keep key files private and available at the path the service sees. Choose **New SSH profile** to reuse the bastion across connections. Supply the bastion host, port, username, credential and a SHA256 host fingerprint obtained through a trusted channel. Keep host key checking enabled. Select the profile in the connection and use the database address reachable from the bastion.
 
 Managed SSH listeners bind only to `127.0.0.1` or `::1`. Blank or `localhost` uses `127.0.0.1`. A legacy wildcard or external `ssh_local_host` blocks import. Correct the setting on a private copy and review the exact path you import. Arrange any network access in the service environment, including WSL.
+
+## Legacy name checks
+
+Argos preserves `name_check` when importing and editing a legacy connection. Automatic table and column name corrections have been retired. Check the schema and correct the SQL explicitly.
 
 ## Changes and shared references
 

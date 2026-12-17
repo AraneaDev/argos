@@ -1,4 +1,5 @@
 jest.unmock('sqlite3');
+import { createProviders } from '../../../src/credentials/providers.js';
 import { mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -404,4 +405,46 @@ test('disconnect during masked entry discards input until acknowledgement before
     input.write('\x03');
     await running;
   }
+});
+
+test('only an explicit provider check reports local prerequisites and preserves offline editing', async () => {
+  const { setup, runtime, pick, apply, service } = await fixture();
+  const env: NodeJS.ProcessEnv = { SSH_AUTH_SOCK: secret, PRIVATE: secret };
+  const native = jest.fn(async () => {
+    throw Error(secret);
+  });
+  const local = createProviders(runtime.stores.config, { env, native });
+  runtime.providers.capabilities = local.capabilities;
+  await setup();
+  await pick('Credentials');
+  await pick('New database');
+  expect(native).not.toHaveBeenCalled();
+  const db = await pick('Check providers');
+  expect(native).toHaveBeenCalledWith('capability');
+  expect(JSON.stringify(db)).not.toContain(secret);
+  const labels = db.items.map((i) => i.label);
+  expect(labels).toEqual(
+    expect.arrayContaining([
+      expect.stringMatching(/^native.*unavailable/i),
+      expect.stringMatching(/^vault.*locked/i),
+      expect.stringMatching(/^azure-cli.*not found/i),
+      expect.stringMatching(/^environment.*reference/i),
+    ])
+  );
+  await pick('azure-cli');
+  await pick('Name', 'Cloud offline');
+  await apply('Create');
+  expect(service.references.catalog().credentials[0].ref.provider).toBe('azure-cli');
+  await pick('New SSH');
+  expect(native).toHaveBeenCalledTimes(1);
+  const ssh = await pick('Check providers');
+  expect(JSON.stringify(ssh)).not.toContain(secret);
+  expect(ssh.items.map((i) => i.label)).toContainEqual(
+    expect.stringMatching(/^ssh-agent.*variable set/i)
+  );
+  delete env.SSH_AUTH_SOCK;
+  const refreshed = await pick('Check providers');
+  expect(refreshed.items.map((i) => i.label)).toContainEqual(
+    expect.stringMatching(/^ssh-agent.*variable unset/i)
+  );
 });

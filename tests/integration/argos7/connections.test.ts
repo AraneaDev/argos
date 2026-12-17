@@ -284,3 +284,19 @@ test('MySQL form explains how to verify the endpoint when given an IP address', 
   const updated = await form.dispatch({ type: 'set', field: 'host', value: 'db.example.test' });
   expect(updated.notice).toBe('');
 });
+test('the retired name correction option survives import and edit without a control', async () => {
+  const path = join(home, 'source.ini');
+  writeFileSync(path, '[database.file]\ntype=sqlite\nfile=db\nname_check=false', { mode: 0o600 });
+  const form = importForm(createImporter(runtime, 'vault', home));
+  const review = await form.preview(path);
+  await form.confirm(review.confirmationIds);
+  const [row] = manager.list();
+  expect(row.config.name_check).toBe(false);
+  const ui = connectionForm(manager);
+  const view = await ui.dispatch({ type: 'edit', id: row.id });
+  expect(view.editor!.fields.map((f) => f.key)).not.toContain('name_check');
+  await expect(ui.dispatch({ type: 'set', field: 'name_check', value: 'true' })).rejects.toThrow();
+  await ui.dispatch({ type: 'set', field: 'name', value: 'Updated' });
+  await ui.dispatch({ type: 'save' });
+  expect(manager.get(row.id).config.name_check).toBe(false);
+});

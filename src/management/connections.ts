@@ -98,7 +98,9 @@ export const sshFields = [
   'ssh_strict_host_key_checking',
   'local_port',
 ];
-export const commonFields = ['select_only', 'name_check', 'require_readonly_role'];
+export const commonFields = ['select_only', 'require_readonly_role'];
+// Round-trip legacy imports without offering retired name correction as a control.
+const storedFields = [...commonFields, 'name_check'];
 export const ruleFields = [
   'redaction_enabled',
   'redaction_rules',
@@ -113,7 +115,7 @@ export const boolFields = [
   'ssl',
   'ssl_verify',
   'ssh_strict_host_key_checking',
-  ...commonFields,
+  ...storedFields,
   ...ruleFields.filter((k) => !['redaction_rules', 'redaction_replacement_text'].includes(k)),
 ];
 export const numberFields = [
@@ -163,7 +165,7 @@ function label(value: string) {
 /** The form and the INI importer use the same adapter grammar and defaults. */
 export function connectionFields(row: ConnectionDraft): Record<string, string> {
   const { redaction, max_rows: _rows, query_timeout: _timeout, ...db } = row.config;
-  checkKeys(db, ['type', ...adapterFields(db.type), ...commonFields, ...sshFields]);
+  checkKeys(db, ['type', ...adapterFields(db.type), ...storedFields, ...sshFields]);
   checkKeys(row.security, securityFields);
   checkKeys(row.extension, limitFields);
   const fields: Record<string, string> = {};
@@ -205,7 +207,7 @@ export function parseFields(
   checkKeys(fields, [
     'type',
     ...adapterFields(fields.type),
-    ...commonFields,
+    ...storedFields,
     ...sshFields,
     ...ruleFields,
     ...securityFields,

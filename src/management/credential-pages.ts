@@ -1,3 +1,4 @@
+import type { Runtime } from '../migration/recovery.js';
 import { referenceForm } from '../ui/references.js';
 import { sshFields } from './connections.js';
 import type { References, CredentialInput, SshProfile } from './references.js';
@@ -13,7 +14,11 @@ import {
 } from './pages.js';
 
 /** Credential values only travel in the answer to an authenticated challenge. */
-export function credentialPages(manager: References, home: () => Page) {
+export function credentialPages(
+  manager: References,
+  home: () => Page,
+  registry: Pick<Runtime['providers'], 'capabilities'>
+) {
   const form = referenceForm(manager);
   type Slot = 'database' | 'ssh';
   function index(): Page {
@@ -93,17 +98,33 @@ export function credentialPages(manager: References, home: () => Page) {
       ],
     };
   }
-  function providers(slot: Slot): Page {
-    const names = [
+  type Capabilities = Awaited<ReturnType<typeof registry.capabilities>>;
+  function providers(slot: Slot, status?: Capabilities): Page {
+    const labels = status && {
+      vault: status.vault ? 'unlocked' : 'locked or uninitialized',
+      native: status.native ? 'read check passed' : 'unavailable',
+      environment: 'reference only',
+      'ssh-agent': status['ssh-agent'] ? 'socket variable set' : 'socket variable unset',
+      'azure-cli': status['azure-cli'] ? 'CLI found' : 'CLI not found',
+    };
+    const names: (keyof Capabilities)[] = [
       'vault',
       'native',
       'environment',
-      ...(slot === 'ssh' ? ['ssh-agent'] : ['azure-cli']),
+      slot === 'ssh' ? 'ssh-agent' : 'azure-cli',
     ];
     return {
       title: 'Choose ' + slot + ' provider',
+      hint: status
+        ? 'Service prerequisites only · sign-in and keys unchecked'
+        : 'Select offline or check local prerequisites',
       items: [
-        ...names.map((provider) => link(provider, () => credential(slot, provider))),
+        ...names.map((provider) =>
+          link(labels ? provider + ' · ' + labels[provider] : provider, () =>
+            credential(slot, provider)
+          )
+        ),
+        link('Check providers', async () => providers(slot, await registry.capabilities())),
         back(index),
       ],
     };
