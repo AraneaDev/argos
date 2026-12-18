@@ -135,7 +135,7 @@ test('the terminal shows the same statement and newest result as the pane', asyn
       sequence: 1,
       kind: 'snapshot',
       pendingCount: 0,
-      connections: [{ id: 'c1', name: 'yci_acc', revision: 1 }],
+      connections: [{ id: 'c1', name: 'shop_db', revision: 1 }],
       approvals: [],
     },
     'pane.overview': {
@@ -144,7 +144,7 @@ test('the terminal shows the same statement and newest result as the pane', asyn
         {
           key: 'q1',
           at: now,
-          connection: 'yci_acc',
+          connection: 'shop_db',
           connectionId: 'c1',
           client: 'MCP',
           operation: 'SELECT',
@@ -205,7 +205,7 @@ test('an idle terminal writes nothing between polls, so the screen does not blin
       sequence: 1,
       kind: 'snapshot',
       pendingCount: 0,
-      connections: [{ id: 'c1', name: 'yci_acc', revision: 1 }],
+      connections: [{ id: 'c1', name: 'shop_db', revision: 1 }],
       approvals: [],
     },
     'pane.overview': { strict: false, queries: [], connections: [], audit: [] },

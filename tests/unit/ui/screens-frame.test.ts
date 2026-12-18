@@ -85,7 +85,7 @@ test('a screen differs between pane and terminal only in Manage and Quit', () =>
   let v = reduce(initialView(120, 30), {
     type: 'refresh',
     screen: 'queries',
-    items: [{ id: 'q', name: '20:32 yci_acc', summary: 'SELECT users' }],
+    items: [{ id: 'q', name: '20:32 shop_db', summary: 'SELECT users' }],
   });
   v = reduce(reduce(v, { type: 'open', screen: 'queries' }), { type: 'move', by: 1 });
   const { bindings: pane, ...paneFrame } = screenFrame(v, 'pane');

@@ -16,27 +16,27 @@ const at = new Date(2026, 11, 17, 14, 2).getTime()
 const overview = {
   strict: false,
   queries: [
-    { key: 'q1', at, connection: 'yci_acc', client: 'MCP', operation: 'SELECT', tables: ['orders', 'customers'], status: 'ok', rowCount: 12, elapsedMs: 34, cached: false, truncated: false },
-    { key: 'q2', at: at - 60000, connection: 'ydp', client: 'Editor', operation: 'UPDATE', tables: [], status: 'failed', rowCount: 0, elapsedMs: 5, cached: false, truncated: false },
+    { key: 'q1', at, connection: 'shop_db', client: 'MCP', operation: 'SELECT', tables: ['orders', 'customers'], status: 'ok', rowCount: 12, elapsedMs: 34, cached: false, truncated: false },
+    { key: 'q2', at: at - 60000, connection: 'crm', client: 'Editor', operation: 'UPDATE', tables: [], status: 'failed', rowCount: 0, elapsedMs: 5, cached: false, truncated: false },
   ],
   connections: [
-    { id: 'c1', name: 'yci_acc', lastAt: at, total: 7, errors: 1, schema: { tables: 42, views: 3, refreshedAt: at, stale: true } },
-    { id: 'c2', name: 'ydp', lastAt: null, total: 0, errors: 0, schema: null },
+    { id: 'c1', name: 'shop_db', lastAt: at, total: 7, errors: 1, schema: { tables: 42, views: 3, refreshedAt: at, stale: true } },
+    { id: 'c2', name: 'crm', lastAt: null, total: 0, errors: 0, schema: null },
   ],
-  audit: [{ key: 'a1', at: new Date(at).toISOString(), action: 'import', decision: 'authorized', connection: 'yci_acc' }],
+  audit: [{ key: 'a1', at: new Date(at).toISOString(), action: 'import', decision: 'authorized', connection: 'shop_db' }],
 }
 
 it('turns the overview into rows for each private tab', () => {
   const items = overviewItems(overview as never, at)
   expect(items.queries?.map(i => i.name + ' · ' + i.summary)).toEqual([
-    '14:02 yci_acc · SELECT orders, customers',
-    '14:01 ydp · UPDATE · failed',
+    '14:02 shop_db · SELECT orders, customers',
+    '14:01 crm · UPDATE · failed',
   ])
   expect(items.queries?.[0]?.details).toEqual(expect.arrayContaining(['12 rows · 34 ms · ok', 'Client MCP']))
-  expect(items.activity?.map(i => i.name + ' · ' + i.summary)).toEqual(['yci_acc · last used 14:02', 'ydp · not used yet'])
+  expect(items.activity?.map(i => i.name + ' · ' + i.summary)).toEqual(['shop_db · last used 14:02', 'crm · not used yet'])
   expect(items.activity?.[0]?.details).toEqual(expect.arrayContaining(['7 queries · 1 failed', '14:02 SELECT orders, customers']))
-  expect(items.schema?.map(i => i.name + ' · ' + i.summary)).toEqual(['yci_acc · 42 tables · 3 views · stale', 'ydp · no snapshot'])
-  expect(items.audit?.map(i => i.name + ' · ' + i.summary)).toEqual(['14:02 import · authorized · yci_acc'])
+  expect(items.schema?.map(i => i.name + ' · ' + i.summary)).toEqual(['shop_db · 42 tables · 3 views · stale', 'crm · no snapshot'])
+  expect(items.audit?.map(i => i.name + ' · ' + i.summary)).toEqual(['14:02 import · authorized · shop_db'])
 })
 
 it('Strict mode leaves the private tabs empty and says why', () => {
@@ -82,7 +82,7 @@ it('says on the tab why the overview failed, and never points at a terminal', as
 })
 
 function fixture() {
-  const changes = { serviceId: 'owner', sequence: 3, kind: 'snapshot', pendingCount: 0, connections: [{ id: 'c1', name: 'yci_acc', revision: 1 }] }
+  const changes = { serviceId: 'owner', sequence: 3, kind: 'snapshot', pendingCount: 0, connections: [{ id: 'c1', name: 'shop_db', revision: 1 }] }
   return fakePort({
     files: { [ENV_PATH]: JSON.stringify({ node: '/node', cli: '/cli', home: '/private' }) },
     run: argv => ({ exitCode: 0, stdout: JSON.stringify(argv[3] === 'overview' ? overview : changes) }),
@@ -101,7 +101,7 @@ it('loads the overview only while a private tab is open', async () => {
   await port.advance(1000)
   expect(overviewRuns(port)).toBe(1)
   const view = await port.io.state.managed.read()
-  expect(view.items.activity?.map(i => i.name)).toEqual(['yci_acc', 'ydp'])
+  expect(view.items.activity?.map(i => i.name)).toEqual(['shop_db', 'crm'])
   const frame = screenFrame(view, 'pane')
   expect(frame.list.map(row => row.label)).toEqual(overviewItems(overview as never, Date.now()).activity.map(i => i.name + ' · ' + i.summary))
   // A listed tab shows its data in the pane and offers no hand-off to a terminal.
@@ -114,7 +114,7 @@ it('loads the overview only while a private tab is open', async () => {
 
 it('says the storage is locked on every tab, and recovers once it is unlocked', async () => {
   let locked = true
-  const changes = { serviceId: 'o', sequence: 1, kind: 'snapshot', pendingCount: 0, connections: [{ id: 'c1', name: 'yci_acc', revision: 1 }] }
+  const changes = { serviceId: 'o', sequence: 1, kind: 'snapshot', pendingCount: 0, connections: [{ id: 'c1', name: 'shop_db', revision: 1 }] }
   const port = fakePort({
     files: { [ENV_PATH]: JSON.stringify({ node: '/node', cli: '/cli', home: '/private' }) },
     run: argv => (locked ? { exitCode: 75, stdout: '' } : { exitCode: 0, stdout: JSON.stringify(argv[3] === 'overview' ? overview : changes) }),
@@ -134,5 +134,5 @@ it('says the storage is locked on every tab, and recovers once it is unlocked', 
   await port.advance(1000)
   const view = await port.io.state.managed.read()
   expect(view.locked).toBeFalsy()
-  expect(screenFrame(view, 'pane').list.map(row => row.label)).toEqual(['yci_acc'])
+  expect(screenFrame(view, 'pane').list.map(row => row.label)).toEqual(['shop_db'])
 })
