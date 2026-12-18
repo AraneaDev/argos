@@ -3,7 +3,7 @@
 ## Get started
 
 - [Install and start Argos](install.md)
-- [Verify your installation](tutorials/01-installation.md)
+- [Install Argos step by step](tutorials/01-installation.md)
 - [Try a disposable SQLite database](guides/quick-start.md)
 - [CLI, INI migration and rollback](commands.md)
 
