@@ -100,13 +100,13 @@ argos doctor
 
 The command prints this on one line. Its exit code is 1 if a check failed, so you can use it in a script.
 
-| Field | `failed` or `unavailable` means |
+| Field | When it is not `passed` |
 | --- | --- |
-| `plugin` | The pane is not installed, or it belongs to another home, Node or package |
-| `service` | Nothing is running. Doctor does not start it |
-| `permissions` | The home or a file in it is readable by others or owned by someone else |
-| `storage` | `locked` means the service runs and waits for you to unlock it with `argos tui`. `unavailable` means storage is damaged or the service is not running |
-| `vault` | Locked or not created. Normal if you do not use it |
+| `plugin` | `unavailable` means the pane is not installed. `failed` means it belongs to another home, Node or package |
+| `service` | `failed` means nothing is running, or the service did not answer. Doctor does not start it |
+| `permissions` | `failed` means the home does not exist, or the home or a file in it is readable by others or owned by someone else |
+| `storage` | `locked` means the service runs and waits for you to unlock it with `argos tui`. If the terminal then shows **Storage locked · recovery required**, the storage could not be opened. See [Lost keys and damaged storage](backup-recovery.md#lost-keys-and-damaged-storage). `failed` means the service found damage in open storage. `unavailable` means doctor could not ask the service, usually because it is not running |
+| `vault` | `unavailable` means it is locked or not created, or doctor could not ask the service. Normal if you do not use it |
 
 ## Keep an eye on disk space
 

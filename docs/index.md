@@ -59,15 +59,13 @@ hero:
 
 ## Install
 
-Download the `argos-mcp-*.tgz` file from the [latest release](https://github.com/AraneaDev/argos/releases/latest) into an empty directory and run these commands there.
+On Linux, macOS or WSL, run one line:
 
 ```sh
-npm install --prefix "$HOME/.local/share/argos7" ./argos-mcp-*.tgz
-argos="$HOME/.local/share/argos7/node_modules/.bin/argos"
-"$argos" setup --encrypt
-claude mcp add argos --scope user -- "$argos" serve
-"$argos" install-plugin --execute
+curl -fsSL https://github.com/AraneaDev/argos/releases/latest/download/install.sh | sh
 ```
+
+It installs Argos, opens setup so you can create encrypted storage, and connects Claude Code. The same line updates Argos later. You can also [read the script first](./install.md#read-the-script-first) or [install by hand](./install.md#install-by-hand), which is the way to go on native Windows.
 
 Argos needs Node.js 24.15 or newer and npm 10 or newer. It connects to PostgreSQL, MySQL, SQL Server and SQLite, directly or through SSH. Read [storage protection](./install.md#decide-on-storage-first) before running setup. Coming from Argos 6? [Import your INI file](./commands.md#import-an-existing-ini).
 

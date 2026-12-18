@@ -59,10 +59,12 @@ An SSH agent credential uses the `SSH_AUTH_SOCK` of the process that started the
 ```dockerfile
 FROM node:24-bookworm
 COPY argos-mcp-*.tgz /tmp/
-RUN npm install --global /tmp/argos-mcp-*.tgz && rm /tmp/argos-mcp-*.tgz
+RUN npm install --global --allow-scripts=sqlite3 /tmp/argos-mcp-*.tgz && rm /tmp/argos-mcp-*.tgz
 USER node
 RUN mkdir -m 700 /home/node/.argos7
 ```
+
+npm 12 blocks install scripts by default. `--allow-scripts=sqlite3` lets `sqlite3` get the native module that Argos needs.
 
 Mount a volume on `/home/node/.argos7` to keep settings between builds. The directory must belong to the user that runs Argos and have mode `700`, or the service refuses to start.
 
@@ -91,7 +93,7 @@ Use a personal database account per person where you can. The database log then 
 
 ## Keep versions together
 
-The client side and the service must come from the same version. After an update, close all clients and let the old service stop before you start the new one. Install the pane again with `argos install-plugin --execute`, because it records the path of the executable. [Updating](../guides/installation-guide.md#update) has the steps.
+The client side and the service must come from the same version. The [installer](../install.md#update) updates the program and the pane together. After an update, close all clients and let the old service stop before you start the new one. If you update by hand, install the pane again with `argos install-plugin --execute`, because it records the path of the executable. [Updating](../guides/installation-guide.md#update) has the steps.
 
 ## Before you rely on it
 

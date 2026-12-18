@@ -12,14 +12,15 @@
 | Keychain credentials | macOS Keychain, Windows Credential Manager or a Linux Secret Service such as GNOME Keyring |
 | Databases | PostgreSQL, MySQL or MariaDB, SQL Server or Azure SQL, or a SQLite file |
 
+The installer also uses `curl`, and `sha256sum` or `shasum`.
+
 ## Linux
 
 ```sh
-npm install --prefix "$HOME/.local/share/argos7" ./argos-mcp-*.tgz
-mkdir -p "$HOME/.local/bin"
-ln -sf "$HOME/.local/share/argos7/node_modules/.bin/argos" "$HOME/.local/bin/argos"
-argos version
+curl -fsSL https://github.com/AraneaDev/argos/releases/latest/download/install.sh | sh
 ```
+
+The program goes into `~/.local/share/argos7`, with a link at `~/.local/bin/argos`. To do the same without the script, [install by hand](../install.md#install-by-hand).
 
 Most distributions put `~/.local/bin` on your path at login. Open a new shell if `argos` is not found.
 
@@ -27,7 +28,7 @@ A server without a desktop usually has no Secret Service. Use the vault there.
 
 ## macOS
 
-The commands are the same as on Linux. `~/.local/bin` is not on the path by default, so add it to `~/.zprofile`:
+The line is the same as on Linux. `~/.local/bin` is not on the path by default, so add it to `~/.zprofile`:
 
 ```sh
 export PATH="$HOME/.local/bin:$PATH"
@@ -37,20 +38,22 @@ An application you start from the Dock does not read your shell profile. Give su
 
 ## Windows
 
-Install into a directory only you can read. In PowerShell:
+The installer does not support native Windows. Download `argos-mcp-*.tgz` from the [latest release](https://github.com/AraneaDev/argos/releases/latest) into an empty directory, and install into a directory only you can read. In PowerShell:
 
 ```powershell
+New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\argos7"
+'{"allowScripts":{"sqlite3":true}}' | Set-Content -Encoding ascii "$env:LOCALAPPDATA\argos7\package.json"
 npm install --prefix "$env:LOCALAPPDATA\argos7" (Get-Item .\argos-mcp-*.tgz).FullName
 & "$env:LOCALAPPDATA\argos7\node_modules\.bin\argos.cmd" version
 ```
 
-Use `argos.cmd` with its absolute path when you register a client. The service listens on a named pipe that only your account can open.
+The `package.json` lets npm 12 run the install script that `sqlite3` needs. Use `argos.cmd` with its absolute path when you register a client. The service listens on a named pipe that only your account can open.
 
 ## WSL
 
 Windows and WSL are two machines to Argos. Each has its own Node, home, service and credentials.
 
-- Install Argos on the side where your client runs.
+- Install Argos on the side where your client runs. Inside WSL, use the same line as on Linux.
 - Keep the managed home on the Linux file system, such as `~/.argos7`. A directory under `/mnt/c` usually cannot have the private permissions Argos asks for.
 - Check the route to the database from inside WSL. A VPN on Windows does not always reach it.
 - Windows Credential Manager is out of reach from WSL. Use the vault.
@@ -117,21 +120,38 @@ npm ci
 npm pack
 ```
 
-`npm pack` runs the build and leaves an `argos-mcp-*.tgz` you install like a release. [Development setup](../development/development-setup.md) covers working on Argos itself.
+`npm pack` runs the build and leaves an `argos-mcp-*.tgz` you [install by hand](../install.md#install-by-hand). [Development setup](../development/development-setup.md) covers working on Argos itself.
 
 ## Update
+
+```sh
+curl -fsSL https://github.com/AraneaDev/argos/releases/latest/download/install.sh | sh
+```
+
+The line that installs Argos also updates it. It replaces the program and refreshes the Claude Code pane. The old service can keep running until a minute after its last client closes. Close your clients, wait a minute, then run `argos tui` and unlock storage and the vault if you use them.
+
+With `--no-claude` the pane is not refreshed. Run `argos install-plugin --execute` yourself if you use it.
+
+### Update by hand
+
+Use these steps on native Windows, with a custom home, or if you installed by hand and want to keep it that way. On Windows, replace the first three commands with those under [Windows](#windows).
 
 1. Download the new package from the [latest release](https://github.com/AraneaDev/argos/releases/latest).
 2. Close your clients and wait a minute, so the running service stops.
 3. Install the package over the old one and refresh the pane.
 
 ```sh
+printf '%s\n' '{"allowScripts":{"sqlite3":true}}' > "$HOME/.local/share/argos7/package.json"
 npm install --prefix "$HOME/.local/share/argos7" ./argos-mcp-*.tgz
 argos version
 argos install-plugin --execute
 ```
 
+With a custom home, add `--managed-home /absolute/private/path` to the last command.
+
 4. Run `argos tui` and unlock storage and the vault if you use them. Then start your clients again.
+
+### What stays
 
 Your settings stay in `~/.argos7`. Make an [encrypted backup](../operations/backup-recovery.md) first if you want a way back. If a client reports an incompatible service, the old service is still running: close everything that uses Argos and try again.
 
@@ -152,4 +172,4 @@ This leaves `~/.argos7` with your settings, vault and history, and `~/.argos7-pl
 argos doctor
 ```
 
-Doctor checks the plugin, the service, file permissions, storage and the vault, and answers `passed`, `failed` or `unavailable` for each. It never starts the service, so run it while `argos tui` is open. The [troubleshooting guide](troubleshooting-guide.md) explains the failures.
+Doctor checks the plugin, the service, file permissions, storage and the vault, and answers `passed`, `failed` or `unavailable` for each. Storage can also be `locked`, which means the service waits for you to unlock it. [Monitoring](../operations/monitoring.md#health-check) explains each answer. It never starts the service, so run it while `argos tui` is open. The [troubleshooting guide](troubleshooting-guide.md) explains the failures.

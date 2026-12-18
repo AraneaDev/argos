@@ -4,6 +4,8 @@ Start with [installation](../install.md). Registering the MCP server gives the c
 
 ## Install, update or remove the pane
 
+The [one-line installer](../install.md) registers the server and installs the pane for your user, and refreshes the pane when you run it again to update. Use the commands below after a manual installation, after `--no-claude`, or for another scope or home.
+
 Choose storage protection and finish initial setup first. Preview before applying the installation. These commands use the default managed home and user scope.
 
 ```sh
@@ -11,9 +13,9 @@ argos install-plugin
 argos install-plugin --execute
 ```
 
-Use `--scope user`, `--scope project` or `--scope local`. For a project or local installation run both commands from that exact project directory. If you use `--managed-home /absolute/private/path`, specify the same directory on the installer, the server and standalone terminal.
+Use `--scope user`, `--scope project` or `--scope local`. For a project or local installation run both commands from that exact project directory. If you use `--managed-home /absolute/private/path`, specify the same directory on `install-plugin`, the server and standalone terminal.
 
-The installer stages the private marketplace in `~/.argos7-plugin`. Keep it separate from the data directory `~/.argos7`. It records absolute paths for Node, the CLI and the managed home in `plugins/argos/hooks/argos.env.json`. Rerun the installer after upgrading, moving Node or the package, or replacing a legacy INI registration. It checks Claude's registrations, refreshes a matching installation with `--keep-data` and installs the new copy. Restart Claude Code or run `/reload-plugins`.
+`install-plugin` stages the private marketplace in `~/.argos7-plugin`. Keep it separate from the data directory `~/.argos7`. It records absolute paths for Node, the CLI and the managed home in `plugins/argos/hooks/argos.env.json`. Rerun `install-plugin --execute` after upgrading by hand, moving Node or the package, or replacing a legacy INI registration. It checks Claude's registrations, refreshes a matching installation with `--keep-data` and installs the new copy. Restart Claude Code or run `/reload-plugins`.
 
 An incompatible home or unreadable registration in a different project or scope can block refresh. Inspect `claude plugin list --json`. Use the same managed home or remove the conflicting registration in its original scope first. Fix private directory permissions if necessary and retry the same install command with `--execute`.
 
