@@ -3,7 +3,7 @@
 > **Legacy Argos 6 guide.**
 > These instructions apply to the older INI workflow. For managed Argos, see [installation](../install.md), [migration](../commands.md), [connections](../connections.md) and [MCP tools](../api/mcp-tools-reference.md).
 
-This page tracks the package marker as of v7.0.0 <!-- x-release-please-version --> for release checks. The archived internal classes below describe the older implementation. The supported client interface is the [MCP tools reference](./mcp-tools-reference.md).
+This page tracks the package marker as of v7.0.1 <!-- x-release-please-version --> for release checks. The archived internal classes below describe the older implementation. The supported client interface is the [MCP tools reference](./mcp-tools-reference.md).
 
 ## Table of Contents
 
