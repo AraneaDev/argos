@@ -1,5 +1,5 @@
 import type { Port } from './port'
-import { PANE } from './state'
+import { mod, PANE } from './state'
 import { reduce } from '../shared/reduce'
 import { insightLoader } from '../shared/insight'
 import { LOCKED, NOT_INSTALLED, readChanges, readDetail, readOverview } from './cli'
@@ -62,7 +62,8 @@ export async function refreshView(io: Port, since: number): Promise<void> {
   if (generation !== gen) return
   cursor = { serviceId, sequence }
   if (arrived || pendingCount > previous.pendingCount) {
-    await Promise.resolve(io.ui.toast('Argos approval pending. Ctrl+X Tab to focus the pane.')).catch(() => undefined)
+    // Opened from the popup, the pane gets the keys by itself.
+    if (!pending.some(item => item.id === mod.popup.opened)) await Promise.resolve(io.ui.toast('Argos approval pending. Ctrl+X Tab to focus the pane.')).catch(() => undefined)
     if (generation === gen) await io.ui.focus({ requestId: PANE, key: arrived ? 'key:v' : 'pending' }).catch(() => undefined)
   }
 }

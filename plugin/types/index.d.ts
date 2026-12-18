@@ -18,6 +18,7 @@ declare module 'claude-code' {
   interface PluginState {
     argos: {
       managed: ManagedView
+      popup: { id: string; name: string; summary: string; deadline?: number; more: number; now: number } | null
     }
   }
 }

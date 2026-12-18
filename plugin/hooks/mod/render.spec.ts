@@ -19,7 +19,7 @@ function textOf(node: unknown): string {
 describe('a pane that cannot be drawn', () => {
   it('draws one dim failure line when the state cannot be read, and does not throw', async () => {
     const port = fakePort()
-    port.io.state = { managed: { ...port.io.state.managed, read: () => Promise.reject(new Error('canary')) } }
+    port.io.state = { ...port.io.state, managed: { ...port.io.state.managed, read: () => Promise.reject(new Error('canary')) } }
     const drawn = await drawManaged(port.io, ui, 'terminal', {bodyColumns: 100})
     expect(textOf(drawn)).toContain('argos: the pane could not be drawn')
     expect(textOf(drawn)).not.toContain('canary')

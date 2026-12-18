@@ -13,7 +13,7 @@ type Answer = Fixed | (() => Fixed)
  * and the commands registered. A process that is not the CLI fails the test
  * where the mod runs it.
  */
-function world(on: On, options: { env?: string | null; answers?: Record<string, Answer> } = {}) {
+function world(on: On, options: { env?: string | null; answers?: Record<string, Answer>; call?: Promise<void> } = {}) {
   const clock = mock.clock(on)
   const runs: string[][] = []
   const opened: string[] = []
@@ -61,7 +61,10 @@ function world(on: On, options: { env?: string | null; answers?: Record<string, 
   on('ui.panes', () => ({ value: [...panes].map(id => ({ id, title: 'Argos', isShown: true, isFocused: false, isPlaced: true })) }))
   on('ui.log', () => ({ value: undefined }))
   on('ui.focus', () => ({}))
-  on('tool.call', () => ({ result: { text: 'ok' } }))
+  on('tool.call', async () => {
+    await options.call
+    return { result: { text: 'ok' } }
+  })
   const toasts: string[] = []
   const copied: string[] = []
   on('ui.toast', (_$, e) => {
@@ -159,11 +162,35 @@ describe('managed pane', () => {
     const ui = await mountPane($)
     expect(String((await ui.find({ key: 'row:0' }))?.props.label)).toContain('管理\\u001b')
     await ui.press({ key: 'hotkey:a' })
-    expect(await ui.find({ key: 'tab:approvals-bg' })).toBeDefined()
+    expect(await ui.find({ key: 'row:0' })).toBeUndefined()
     await ui.press({ key: 'key:escape' })
     expect(await ui.find({ key: 'row:0' })).toBeDefined()
     await slash($)
     expect(w.closed).toEqual(['argos'])
     expect(w.runs[0]?.[2]).toBe('pane-helper')
+  })
+})
+
+describe('approval popup', () => {
+  const id = '11111111-2222-4333-8444-555555555555'
+  const props = { hasSurvey: false, isCollapsed: false, isWorking: true, maxRows: 12, bodyColumns: 100, scroll: { offset: 0, bodyRows: 12 }, view: {} } as RenderPropsOf['AbovePrompt']
+
+  test('says what waits and that it can be approved in the pane or a terminal', async ($, on) => {
+    let finish = () => undefined as void
+    const w = world(on, {
+      call: new Promise<void>(resolve => { finish = resolve }),
+      answers: { 'pane-helper': () => ({ exitCode: 0, stdout: JSON.stringify({ kind: 'snapshot', serviceId: 'owner', sequence: 1, pendingCount: 1, connections: [], approvals: [{ id, deadline: Date.now() + 60_000, title: 'DELETE on shop', client: 'MCP' }] }) }) },
+    })
+    await $.session.start(START)
+    const call = $.tool.call({ tool: 'mcp__argos__sql_query', input: {} } as never)
+    await w.clock.advance(1000)
+    const ui = await $.ui.mount({ plugin: 'argos', surface: 'terminal', component: 'AbovePrompt', props })
+    expect(await ui.find({ type: 'Text', text: /DELETE on shop · Asked by an MCP client/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /Approve in the Argos pane, or run argos in a terminal\./ })).toBeDefined()
+    expect(w.opened).toEqual([])
+    await ui.press({ key: 'popup:pane' })
+    expect(w.opened).toEqual(['argos'])
+    finish()
+    await call
   })
 })

@@ -8,7 +8,7 @@ import type { Port } from './port'
 import { cliEnv } from './cli'
 
 /** Approvals are decided in a local terminal, after sign-in: the pane only hands the request over. */
-async function local(io: Port, target: string) {
+export async function local(io: Port, target: string) {
   const env = await cliEnv(io)
   if (!env.ok || !env.value.home) return void io.ui.toast('Managed Argos installation required')
   const { node, cli, home } = env.value

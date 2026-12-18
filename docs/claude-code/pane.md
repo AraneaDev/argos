@@ -31,9 +31,7 @@ The title, the connections and the pending approvals count sit on top, the tabs 
 
 The terminal uses the colours the pane takes from Claude Code's default dark theme, so both look alike. Terminals advertising `COLORTERM=truecolor` or `COLORTERM=24bit` show the exact colours, other terminals the nearest of 256. Your terminal controls the background. Run `NO_COLOR=1 argos tui` to turn off colours.
 
-A request that needs your approval brings up **Approval required** on any tab. The popup also appears when the pane is closed, about a second after Claude’s call starts to wait, and goes away again after the decision. If you start using the pane in the meantime, it stays open. In a window narrower than 144 columns Claude Code may not place a pane you did not open. You then get a short message: type `/argos` to see the request.
-
-Use Ctrl+X Tab to focus the pane if needed. Press `v` to review, `n` to start a denial, or Esc to return to your work and leave the request pending. The review opens in a private local terminal, where `y` on the last page approves. [Review a request](../permissions.md#review-a-request)
+A request that needs your approval brings up **Approval required** over any tab. Use Ctrl+X Tab to focus the pane if needed. Press `v` to review, `n` to start a denial, or Esc to return to your work and leave the request pending. The review opens in a private local terminal, where `y` on the last page approves. [Review a request](../permissions.md#review-a-request)
 
 ![Approval popup for a DELETE on shop with who asked, the time left and the keys Later, Review, Deny and Queue](../images/claude-code/approval.png)
 
@@ -51,6 +49,24 @@ The pane and the terminal take the same keys once the pane has the focus:
 Esc on a tab's list hands the focus back to the prompt. In a pane seated full screen, where Claude Code keeps the arrows for itself, `h` / `l`, `k` / `j`, `d` and `b` do the same.
 
 Management lives in the terminal only: run `argos` and press `m`, or `argos setup` for setup. Passwords, confirmation and exact approval review also use a local terminal session. If the pane cannot open one for an approval, run `argos tui` with the same managed home and press `a`, then `v`. [Approval procedure](../permissions.md#review-a-request)
+
+## Approve with the pane closed
+
+You do not have to keep the pane open. When a request waits for your approval, a popup appears above the prompt, about a second after Claude’s call starts to wait. It never takes over your keys, so you can finish typing first.
+
+![Popup above the Claude Code prompt: DELETE on shop needs approval, with the time left and the keys Open pane, Review, Deny and Later](../images/claude-code/popup.png)
+
+Press Ctrl+X Tab to go to the popup, then:
+
+| Key | What it does |
+| --- | --- |
+| `p` | Opens the pane on this request, with the keys on it. From there `v` reviews and `n` denies. |
+| `v` | Opens the review right away. |
+| `n` | Starts a denial. |
+| `l` | Hides the popup. The request stays pending until its deadline. |
+| Esc | Returns to the prompt. The popup stays. |
+
+You can also approve in a terminal: run `argos` and press `a`. The popup goes away after the decision. If you collapsed the area above the prompt, you get a short message instead: type `/argos` to see the request.
 
 ## What the tabs show
 
