@@ -5,6 +5,13 @@ All notable changes to the Argos-MCP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.0.1](https://github.com/AraneaDev/argos/compare/v7.0.0...v7.0.1) (2026-12-18)
+
+
+### Refactoring
+
+* remove unreachable code ([#81](https://github.com/AraneaDev/argos/issues/81)) ([22c73b9](https://github.com/AraneaDev/argos/commit/22c73b9c86b7eee93820e43443e82c7332db5da4))
+
 ## [7.0.0](https://github.com/AraneaDev/argos/compare/v6.2.1...v7.0.0) (2026-12-18)
 
 
