@@ -5,7 +5,7 @@
 import type { UiPane } from 'claude-code'
 
 import { startPolling, stopPolling } from './loaders'
-import { cliEnv } from './cli'
+import { cliEnv, readUpdate } from './cli'
 import type { Port } from './port'
 import { INITIAL, mod, PANE } from './state'
 
@@ -99,4 +99,12 @@ export async function runCommand(io: Port, args: string): Promise<string> {
 export async function endTurn(io: Port, agentId: string | undefined): Promise<void> {
   if (agentId !== undefined) return
   if (!mod.registration.registered && mod.registration.timer === null) await registerCommand(io)
+}
+
+/** Says once per session start that there is a newer Argos. Updating itself happens in a terminal. */
+export async function announceUpdate(io: Port): Promise<void> {
+  const update = await readUpdate(io)
+  if (update === null) return
+  const how = update.installable ? 'Run argos in a terminal to update.' : 'See argos.aranea.dev/install.html to update.'
+  await io.ui.toast(`Argos ${update.version} is available. ${how}`)
 }

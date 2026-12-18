@@ -127,6 +127,12 @@ async function answer(args: string[]) {
       client.close();
     }
   }
+  // Touches no service and no storage: a locked Argos can still say that there is an update.
+  if (operation === 'update' && home && isAbsolute(home) && args.length === 2) {
+    const { availableUpdate } = await import('../update/check.js');
+    const { installedByScript } = await import('../update/offer.js');
+    return { version: await availableUpdate(home), installable: installedByScript(home) };
+  }
   if (operation === 'overview' && home && isAbsolute(home) && args.length === 2) {
     const client = await connectLocal(home);
     try {

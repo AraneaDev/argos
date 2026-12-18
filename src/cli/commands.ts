@@ -10,6 +10,7 @@ const commands = [
   'tui',
   'pane-helper',
   'install-plugin',
+  'updates',
 ] as const;
 type Command = { kind: (typeof commands)[number] | 'version' | 'help' | 'unknown'; args: string[] };
 
@@ -71,6 +72,7 @@ USAGE:
   argos doctor                    Check installation and running service
   argos install-plugin [--scope user|project|local] [--execute]
                                   Preview or install the Claude Code pane
+  argos updates [on|off]          Check for a new version, or turn that off
   argos help                      Show this help
   argos version                   Show the version
 

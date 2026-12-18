@@ -66,6 +66,11 @@ switch (command.kind) {
     process.exitCode = await runInstallPlugin(command.args);
     break;
   }
+  case 'updates': {
+    const { updates } = await import('./cli/updates.js');
+    process.exitCode = await updates(command.args);
+    break;
+  }
   case 'unknown':
     process.stderr.write(
       'Unknown or retired command. Use argos for interactive management and inspection.\n' + usage()

@@ -24,6 +24,14 @@ export async function startSetup(args: string[], setup = true) {
     return;
   }
   try {
+    if (!setup && !config && !encrypt) {
+      const { offerUpdate } = await import('../update/offer.js');
+      const exit = await offerUpdate(home, args);
+      if (exit !== undefined) {
+        process.exitCode = exit;
+        return;
+      }
+    }
     if (encrypt) {
       const { reserveEncryption } = await import('../storage/bootstrap.js');
       try {

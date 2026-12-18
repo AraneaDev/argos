@@ -162,3 +162,15 @@ export async function readDetail(io: Port, request: { kind: 'query'; connection:
   }
   throw Error('Invalid detail')
 }
+
+/** The newer version there is, or null. The helper asks for it once a day at most. */
+export async function readUpdate(io: Port): Promise<{ version: string; installable: boolean } | null> {
+  const env = await cliEnv(io)
+  if (!env.ok) return null
+  const { node, cli, home } = env.value
+  const result = await io.process.run([node, cli, 'pane-helper', 'update', home], { timeoutMs: 10000 })
+  if (result.exitCode !== 0 || result.isStdoutTruncated) return null
+  const raw: unknown = JSON.parse(result.stdout)
+  if (!isRecord(raw) || !isString(raw.version) || !/^\d+\.\d+\.\d+$/.test(raw.version)) return null
+  return { version: raw.version, installable: raw.installable === true }
+}

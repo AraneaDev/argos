@@ -13,7 +13,7 @@ import { startPolling, stopPolling } from './mod/loaders'
 import { ARGOS_CALL, drawPopup, sayHidden, watchCall } from './mod/popup'
 import type { Port } from './mod/port'
 import { drawManaged, failurePane } from './mod/render'
-import { endTurn, registerCommand, retryRegister, runCommand, openPane } from './mod/session'
+import { announceUpdate, endTurn, registerCommand, retryRegister, runCommand, openPane } from './mod/session'
 import { INITIAL, mod, PANE, reset } from './mod/state'
 
 // Each atom starts as ./mod/state says: the engine takes `read` and `update` only on atoms declared in this file.
@@ -65,6 +65,8 @@ export const register: Register = (on, options) => {
     if (env.ok) {
       if (openOnStart) $.clock.after(0, () => void openPane(io).catch(() => undefined))
       else if ((await io.ui.panes()).some((pane: { id: string }) => pane.id === PANE)) startPolling(io)
+      // Never waited for: looking for a new version must not hold up the start.
+      $.clock.after(2000, () => void announceUpdate(io).catch(() => undefined))
     } else if (openOnStart) $.ui.toast(env.reason)
     return next(e)
   })
