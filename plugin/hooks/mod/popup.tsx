@@ -99,8 +99,9 @@ export function sayHidden(io: Port, id: string) {
 
 export function drawPopup(io: Port, ui: Elements[RenderSurface], popup: Popup, columns: number): RenderElement {
   const { Box, Button, Text } = ui
+  // The press waits for its work: only a pane opened during it is placed in a narrow window.
   const button = (key: Parameters<typeof popupPress>[2], hotkey: string, label: string) => (
-    <Button key={'popup:' + key} plain hotkey={hotkey} label={label} onPress={() => void popupPress(io, popup.id, key).catch(() => undefined)} />
+    <Button key={'popup:' + key} plain hotkey={hotkey} label={label} onPress={() => popupPress(io, popup.id, key).catch(() => undefined)} />
   )
   const waiting = popup.more > 0 ? ' · ' + popup.more + ' more waiting' : ''
   return (
