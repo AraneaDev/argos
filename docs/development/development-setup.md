@@ -128,7 +128,7 @@ tests/
   unit/                    mirrors src/
   integration/             server and tunnel behaviour end to end
   fixtures/                shared test data
-examples/                  legacy examples and a custom adapter
+examples/                  template for a database adapter
 scripts/                   validate-documentation.js, verify-sqlite-streaming.cjs
 ```
 
