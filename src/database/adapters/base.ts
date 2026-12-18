@@ -252,7 +252,7 @@ export abstract class DatabaseAdapter {
    * heap. The caller supplies the true observed row count and truncation flag because the
    * driver result was consumed incrementally rather than buffered.
    * @param rows - the retained rows (already capped at maxRows)
-   * @param observedRowCount - number of rows actually seen (>= rows.length)
+   * @param observedRowCount - rows actually seen (>= rows.length), or rows changed by a write
    * @param truncated - whether more rows existed beyond the cap
    * @param startTime - Date.now() captured at query start
    * @returns the normalized result

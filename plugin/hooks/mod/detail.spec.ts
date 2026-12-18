@@ -4,6 +4,7 @@ import { reset, PANE } from './state'
 import { stopPolling, startPolling } from './loaders'
 import { managedHandlers } from './actions'
 import { screenRows } from '../shared/model'
+import { overviewItems, queryLines } from '../shared/insight'
 
 afterEach(() => {
   stopPolling()
@@ -71,6 +72,16 @@ it('shows an older query in full, without rows, and says how to see them', async
   expect(shown).toContain('SELECT COUNT(*) FROM dbo.user_sessions')
   expect(shown).toContain('Rows are shown for the newest query only')
   expect(shown).not.toContain('c@example.com')
+})
+
+it('says how many rows a write changed, and never suggests running it again', () => {
+  for (const [n, words] of [[1, '1 row changed'], [3, '3 rows changed'], [0, '0 rows changed']] as const) {
+    const shown = JSON.stringify(queryLines(q('w', 0, { operation: 'DELETE', rowCount: n }) as never, { ...older, sql: 'DELETE FROM orders WHERE id = ?', rowCount: n } as never, at))
+    expect(shown).toContain(words)
+    expect(shown).not.toContain('Ask Claude to run')
+  }
+  const listed = overviewItems({ ...overview, queries: [q('w', 0, { operation: 'UPDATE', rowCount: 2 })] } as never, at)
+  expect(listed.queries?.[0]?.details).toEqual(expect.arrayContaining(['2 rows changed · 42 ms · ok']))
 })
 
 it('lists the tables of a connection and a table with keys, types and relations', async () => {

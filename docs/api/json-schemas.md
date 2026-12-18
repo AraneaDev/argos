@@ -96,6 +96,8 @@ interface QueryResult {
 
 `rowCount` counts what the database returned, up to the row limit. `rows` can hold fewer, because a reply carries at most 420 KiB of rows. `truncated` is true in both cases.
 
+After an `INSERT`, `UPDATE` or `DELETE`, `rows` is empty and `rowCount` is the number of rows the database says it changed. A 0 means nothing matched. MySQL counts matched rows for an `UPDATE`, also when the new value equals the old one, and counts 2 for a row that `ON DUPLICATE KEY UPDATE` changed. Rows changed by a trigger or a cascade are not included.
+
 ### A batch
 
 ```ts

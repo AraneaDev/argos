@@ -87,6 +87,9 @@ export function when(at: number, now: number) {
     : months[d.getMonth()] + ' ' + d.getDate() + ' ' + time;
 }
 const plural = (n: number, word: string) => n + ' ' + word + (n === 1 ? '' : 's');
+const writes = new Set(['INSERT', 'UPDATE', 'DELETE', 'REPLACE', 'MERGE']);
+const rowsOf = (q: { operation: string; status: string; rowCount: number }) =>
+  plural(q.rowCount, 'row') + (q.status === 'ok' && writes.has(q.operation) ? ' changed' : '');
 const statement = (q: { operation: string; tables: string[] }) =>
   [q.operation, q.tables.join(', ')].filter(Boolean).join(' ');
 const count = (n: number) => n.toLocaleString('en-US').replace(/,/g, ' ');
@@ -100,7 +103,7 @@ export function overviewItems(o: Overview, now: number): Record<OverviewScreen, 
     summary: statement(q) + (q.status === 'failed' ? ' · failed' : ''),
     details: [
       new Date(q.at).toISOString(),
-      plural(q.rowCount, 'row') + ' · ' + q.elapsedMs + ' ms · ' + q.status,
+      rowsOf(q) + ' · ' + q.elapsedMs + ' ms · ' + q.status,
       'Client ' + q.client,
       ...(q.tables.length ? ['Tables ' + q.tables.join(', ')] : []),
       ...(q.cached ? ['Cached'] : []),
@@ -194,7 +197,7 @@ export function queryLines(q: Query, d: QueryDetail | null, now: number): Detail
   const meta = [
     q.client === 'MCP' ? 'claude' : q.client.toLowerCase(),
     q.connection,
-    plural(q.rowCount, 'row'),
+    rowsOf(q),
     q.elapsedMs + ' ms',
     when(q.at, now),
   ];
@@ -225,7 +228,7 @@ export function queryLines(q: Query, d: QueryDetail | null, now: number): Detail
     });
     if (d.transformed.length)
       lines.push({ value: 'Redacted: ' + d.transformed.join(', '), role: 'muted' });
-  } else if (d && !d.latest && q.status === 'ok' && q.rowCount > 0) {
+  } else if (d && !d.latest && q.status === 'ok' && q.rowCount > 0 && !writes.has(q.operation)) {
     lines.push({ value: 'Result', section: { icon: '◇', right: plural(q.rowCount, 'row') } });
     lines.push({
       value:
