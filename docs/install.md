@@ -75,7 +75,31 @@ On macOS use `shasum -a 256` instead of `sha256sum`. The check should print `ins
 
 ### Update
 
-Run the same line again. Your settings stay in `~/.argos7`, and the pane is refreshed with the program. An old service can keep running until a minute after its last client closes. Then run `argos` to start the new one and unlock encrypted storage. [Platforms, clients and updates](./guides/installation-guide.md#update) covers updating by hand.
+When there is a newer version, `argos` says so before it opens:
+
+| Key | What it does |
+| --- | --- |
+| `y` | Installs the new version, restarts the Argos service and opens the new version. |
+| `n` | Opens the version you have. Argos asks again the next day. |
+| `s` | Opens the version you have, and stays quiet until a later version comes out. |
+
+The restart ends the connection between Claude Code and Argos, so restart Claude Code afterwards. Encrypted storage has to be unlocked again. While a query runs or waits for your approval, Argos does not update. When the installation fails, the version you have stays in place.
+
+With the pane installed, Claude Code shows a short message at the start of a session. Updating itself always happens in a terminal.
+
+You can also run the install line again at any time. Your settings stay in `~/.argos7`, and the pane is refreshed with the program. The old service then keeps running until a minute after its last client closes. [Platforms, clients and updates](./guides/installation-guide.md#update) has the details and the steps for an installation by hand.
+
+#### The check for a newer version
+
+Argos downloads the checksum list of the latest release from GitHub, usually once a day, and reads the version number from it. The request holds nothing about you, your databases or your queries. GitHub sees your IP address, as with any download. Without a connection, Argos starts as usual and tries again after an hour.
+
+```bash
+argos updates       # look now
+argos updates off   # stop the daily check
+argos updates on    # turn it on again
+```
+
+On Windows, with a [custom home](./guides/installation-guide.md#a-custom-home) or after an installation by hand, Argos only names the new version. You update it the way you installed it.
 
 ## Install by hand
 

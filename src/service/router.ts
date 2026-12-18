@@ -28,6 +28,8 @@ export interface Operations extends Controls {
     input: null;
     result: ReturnType<typeof installationChecks>;
   };
+  'service.busy': { input: null; result: boolean };
+  'service.stop': { input: null; result: boolean };
   status: { input: null; result: { serviceId: string; pid: number; sessionId: string } };
   changes: {
     input: Cursor | null;

@@ -128,7 +128,7 @@ npm pack
 curl -fsSL https://github.com/AraneaDev/argos/releases/latest/download/install.sh | sh
 ```
 
-The line that installs Argos also updates it. It replaces the program and refreshes the Claude Code pane. The old service can keep running until a minute after its last client closes. Close your clients, wait a minute, then run `argos tui` and unlock storage and the vault if you use them.
+Run `argos` and press `y` when it [offers a newer version](../install.md#update), or run the line above. The line replaces the program and refreshes the Claude Code pane. The old service can keep running until a minute after its last client closes. Close your clients, wait a minute, then run `argos tui` and unlock storage and the vault if you use them.
 
 With `--no-claude` the pane is not refreshed. Run `argos install-plugin --execute` yourself if you use it.
 

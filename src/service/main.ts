@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { claim, endpoint, ensurePrivateHome, bindPath, publish, pipeServer } from './endpoint.js';
 import { storageGate } from './storage.js';
 import { serve } from './protocol.js';
+import { stoppable } from './stop.js';
 import { createRouter } from './router.js';
 import { installationChecks, createDiagnostics } from '../management/diagnostics.js';
 import { openRuntime } from './runtime.js';
@@ -22,7 +23,7 @@ async function start(home: string) {
   if (!Number.isSafeInteger(idle) || idle <= 0 || idle > 2147483647)
     throw new Error('Invalid idle timeout');
   let closeRuntime: (() => Promise<void>) | undefined;
-  const route = await storageGate(root, serviceId, async (access) => {
+  const gate = await storageGate(root, serviceId, async (access) => {
     const runtime = await openRuntime(root, access?.key);
     try {
       if (access) securityEvent(runtime.stores.config, access.session, access.action, 'authorized');
@@ -55,27 +56,38 @@ async function start(home: string) {
       throw error;
     }
   });
+  const route = stoppable(gate, () => {
+    shutdown();
+    for (const socket of sockets) socket.destroy();
+  });
+  const sockets = new Set<Socket>();
   let active = 0;
   let timer: NodeJS.Timeout;
+  let closing = false;
+  function shutdown() {
+    if (closing) return;
+    closing = true;
+    clearTimeout(timer);
+    server.close(async () => {
+      try {
+        await closeRuntime?.();
+      } finally {
+        lock.close();
+      }
+    });
+  }
   function activity(delta: number) {
     active += delta;
     clearTimeout(timer);
-    if (!active)
-      timer = setTimeout(
-        () =>
-          server.close(async () => {
-            try {
-              await closeRuntime?.();
-            } finally {
-              lock.close();
-            }
-          }),
-        idle
-      );
+    if (!active && !closing) timer = setTimeout(shutdown, idle);
   }
   function accept(socket: Socket) {
     activity(1);
-    socket.once('close', () => activity(-1));
+    sockets.add(socket);
+    socket.once('close', () => {
+      sockets.delete(socket);
+      activity(-1);
+    });
     serve(socket, serviceId, route, activity);
   }
   const server = address.key ? pipeServer(address.key, accept) : createServer(accept);

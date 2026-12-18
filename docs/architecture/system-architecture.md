@@ -90,7 +90,7 @@ Management is only in the terminal. There it can ask for a password without Clau
 
 ## What is not there
 
-- No network port and no telemetry.
+- No network port and no telemetry. The only address Argos contacts by itself is GitHub, for the [daily check for a newer version](../install.md#update). You can turn that off.
 - No settings file. The old INI can be imported once.
 - No background connection checks. Argos talks to a database when a client or you ask for it.
 - No plugin system for databases. A new one is [an adapter in the source](database-layer.md#add-a-database).

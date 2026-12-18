@@ -13,6 +13,8 @@ The examples use the [installed executable](./install.md) on your path. To updat
 | `argos schema <db> [--refresh]` | Print permitted schema as JSON. Use a connection name or ID. Inspect `stale` even after refresh. |
 | `argos doctor` | Check installation metadata and a running service without starting one or connecting to a database. |
 | `argos install-plugin [--scope user\|project\|local] [--execute]` | Preview the Claude Code installation. Add `--execute` to apply it. |
+| `argos updates` | Look for a newer version now. |
+| `argos updates on` or `argos updates off` | Turn the daily check for a newer version on or off. |
 | `argos help` or `argos version` | Show usage or package version. |
 
 In `argos setup`, use Left and Right or Tab to change sections. Use Up and Down to select an action and Enter to open it. Short terminals show the active section above the action list. Select a section directly with `1` Connections, `2` Groups, `3` Security, `4` Redaction, `5` Files or `6` Activity. Press `i` to import an INI file or `p` to open redaction profiles from the setup home screen.

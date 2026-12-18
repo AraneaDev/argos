@@ -352,6 +352,10 @@ case $other in
     ;;
 esac
 
+# `argos` sets ARGOS_UPDATING when it runs this script. It then replaces the service and
+# opens the new version by itself.
+[ -z "${ARGOS_UPDATING-}" ] || exit 0
+
 if [ "$old_service" = yes ]; then
   say ''
   say 'The running service may still be the old version. It stops by itself a minute after the'

@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 
-import { endTurn, registerCommand, retryRegister, runCommand } from './session'
+import { announceUpdate, endTurn, registerCommand, retryRegister, runCommand } from './session'
 import { mod, reset } from './state'
 import { screenFrame } from '../shared/model'
-import { fakePort } from './__tests__/fake-port'
+import { ENV_PATH, fakePort } from './__tests__/fake-port'
 
 beforeEach(() => reset({}))
 
@@ -79,5 +79,30 @@ describe('the /argos command', () => {
     const port = fakePort()
     expect(await runCommand(port.io, 'inspect x')).toMatch(/^Usage: \/argos/)
     expect(port.opened).toEqual([])
+  })
+})
+
+describe('a newer version', () => {
+  const start = async (reply: object, exitCode = 0) => {
+    const port = fakePort({
+      files: { [ENV_PATH]: JSON.stringify({ node: '/node', cli: '/cli', home: '/private' }) },
+      run: () => ({ exitCode, stdout: JSON.stringify(reply) }),
+    })
+    const toasts: string[] = []
+    port.io.ui.toast = (async (text: string) => void toasts.push(text)) as typeof port.io.ui.toast
+    await announceUpdate(port.io)
+    return { runs: port.runs, toasts }
+  }
+
+  it('is named with where to update', async () => {
+    const port = await start({ version: '9.9.9', installable: true })
+    expect(port.runs.map(r => r.argv)).toEqual([['/node', '/cli', 'pane-helper', 'update', '/private']])
+    expect(port.toasts).toEqual(['Argos 9.9.9 is available. Run argos in a terminal to update.'])
+    expect((await start({ version: '9.9.9', installable: false })).toasts).toEqual(['Argos 9.9.9 is available. See argos.aranea.dev/install.html to update.'])
+  })
+
+  it('is not mentioned when there is none, or the answer is not a version', async () => {
+    for (const reply of [{ version: null, installable: true }, { version: 'run this: x' }, {}]) expect((await start(reply)).toasts).toEqual([])
+    expect((await start({ version: '9.9.9' }, 1)).toasts).toEqual([])
   })
 })
