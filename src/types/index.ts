@@ -56,5 +56,5 @@ export { validateSSHConfig } from './ssh.js';
 
 // Constants
 export { DEFAULT_DATABASE_PORTS } from './config.js';
-export const SERVER_VERSION = '7.0.0'; // x-release-please-version
+export const SERVER_VERSION = '7.0.1'; // x-release-please-version
 export const SERVER_NAME = 'argos';

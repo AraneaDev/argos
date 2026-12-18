@@ -21,7 +21,7 @@ argos help
 
 <!-- x-release-please-start-version -->
 ```text
-Argos v7.0.0
+Argos v7.0.1
 ```
 <!-- x-release-please-end-version -->
 
