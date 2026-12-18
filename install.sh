@@ -332,7 +332,9 @@ case ":${PATH-}:" in
   *":$HOME/.local/bin:"*) ;;
   *)
     say ''
-    say "$HOME/.local/bin is not on your PATH. Add this line to your shell profile and open a new terminal:"
+    # shellcheck disable=SC2088 # The text names the file for a person. Nothing expands it.
+    case $(uname -s) in Darwin) profile='~/.zprofile' ;; *) profile='~/.bashrc' ;; esac
+    say "$HOME/.local/bin is not on your PATH. Add this line to $profile, or your shell's profile, and open a new terminal:"
     # shellcheck disable=SC2016 # The line goes into a profile as it is.
     say '  export PATH="$HOME/.local/bin:$PATH"'
     ;;
@@ -358,7 +360,7 @@ fi
 
 say ''
 if [ "$state" = ready ]; then
-  say 'Run argos to open it.'
+  say "Run $link to open it."
   if [ "$pane" = yes ]; then
     say 'Restart Claude Code and open /argos.'
   elif [ "$registered" = yes ]; then
@@ -367,7 +369,11 @@ if [ "$state" = ready ]; then
 else
   if [ "$state" = new ]; then
     say 'Next, create your encrypted storage:'
-    say '  argos setup --encrypt'
+    say "  $link setup --encrypt"
+  elif [ -e "$home/storage.kdf" ] && [ ! -e "$home/.argos-encrypting" ] &&
+    [ "$(cat "$home/storage.kdf" 2>/dev/null; say x)" = pendingx ]; then
+    say "The setup of your storage in $home is not finished. To continue, run:"
+    say "  $link setup"
   else
     say "The setup of your storage in $home is not finished. See how to continue:"
     say "  $page#if-encryption-setup-stops-early"

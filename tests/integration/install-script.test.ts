@@ -200,6 +200,10 @@ describe('install.sh', () => {
     expect(box.version()).toBe('Argos v1.0.0');
     expect(readdirSync(box.share)).toEqual(['argos7']);
     expect(result.out).toContain('export PATH="$HOME/.local/bin:$PATH"');
+    expect(result.out).toContain(
+      process.platform === 'darwin' ? '~/.zprofile, or' : '~/.bashrc, or your shell'
+    );
+    expect(result.out).toContain(`  ${box.link} setup --encrypt\n`);
   });
 
   it('leaves out the PATH line when the directory is on PATH', async () => {
@@ -240,7 +244,7 @@ describe('install.sh', () => {
     expect(result).toMatchObject({ code: 0, err: '' });
     expect(box.calls()).toContain(`claude mcp add argos --scope user -- ${box.bin} serve\n`);
     expect(box.calls()).toContain('argos install-plugin --execute\n');
-    expect(result.out).toContain('Run argos to open it.');
+    expect(result.out).toContain(`Run ${box.link} to open it.`);
     expect(result.out).toContain('Restart Claude Code and open /argos.');
   });
 
@@ -441,7 +445,6 @@ describe('install.sh', () => {
   it.each([
     ['only service.lock', { 'service.lock': '' }],
     ['only .argos-encrypting', { '.argos-encrypting': '' }],
-    ['a pending passphrase', { 'argos.db': 'data', 'storage.kdf': 'pending' }],
     ['an empty database', { 'argos.db': '' }],
   ])('treats an interrupted setup as incomplete: %s', async (_, files) => {
     const box = sandbox();
@@ -451,6 +454,18 @@ describe('install.sh', () => {
     expect(result.code).toBe(0);
     expect(box.calls()).not.toMatch(/mcp add|install-plugin|setup/);
     expect(result.out).toContain(recovery);
+  });
+
+  it('tells you to continue setup when only a pending passphrase is left', async () => {
+    const box = sandbox();
+    mkdirSync(box.storage);
+    writeFileSync(join(box.storage, 'argos.db'), 'data');
+    writeFileSync(join(box.storage, 'storage.kdf'), 'pending');
+    const result = await box.run();
+    expect(result.code).toBe(0);
+    expect(box.calls()).not.toMatch(/mcp add|install-plugin|setup/);
+    expect(result.out).toContain(`not finished. To continue, run:\n  ${box.link} setup\n`);
+    expect(result.out).not.toContain(recovery);
   });
 
   it('rejects an old Node.js', async () => {
@@ -577,7 +592,9 @@ describe('install.sh', () => {
     expect(result.code).toBe(0);
     expect(box.calls()).toContain('setup --encrypt');
     expect(box.calls()).not.toMatch(/mcp add|install-plugin/);
-    expect(result.out).toContain(recovery);
+    // Only `pending` is told to continue with setup. Other unfinished states get the guide.
+    expect(result.out).toMatch(/To continue, run:\s+\S+\/argos setup\s/);
+    expect(result.out).not.toContain(recovery);
   });
 
   pty('does not open setup with --no-setup', async () => {

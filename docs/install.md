@@ -10,7 +10,7 @@ It installs Argos, opens setup so you can create encrypted storage, and connects
 
 You need Node.js 24.15 or newer, npm 10 or newer, `curl`, and `sha256sum` or `shasum`. If something is missing, the installer names it and stops before it changes anything. The standalone terminal works without Claude Code. The pane also needs the Claude Code CLI with plugin support.
 
-Use [the manual steps](#install-by-hand) on native Windows, with a custom managed home, for storage without encryption, or if you would rather not pipe a script to a shell.
+Use [the manual steps](#install-by-hand) on native Windows, with a custom managed home, or if you would rather not pipe a script to a shell. For storage without encryption, [skip setup in the installer](#storage-without-encryption).
 
 ## What the installer does
 
@@ -30,13 +30,25 @@ Setup comes before Claude Code for a reason. Claude Code starts the server by it
 
 The installer never deletes or overwrites the files in `~/.argos7`. It needs no `sudo` and does not edit your shell profile. If `~/.local/bin` is not on your path, it prints the line to add. If it finds a file or link of yours in a place it wants to use, it stops and names it. An `argos` server that Claude Code already has for your user stays as it is, so check with `claude mcp get argos` that it points to this installation.
 
+If you install Claude Code later, run the line again to register Argos.
+
+### Storage without encryption
+
+If you accept plaintext settings and activity on disk, skip setup in the installer, create the storage yourself, then run the line again to connect Claude Code:
+
+```sh
+curl -fsSL https://github.com/AraneaDev/argos/releases/latest/download/install.sh | sh -s -- --no-setup
+~/.local/bin/argos setup
+curl -fsSL https://github.com/AraneaDev/argos/releases/latest/download/install.sh | sh
+```
+
 ### Options
 
 | Option | Does |
 | --- | --- |
 | `--version=V` | Install version `V` instead of the latest |
 | `--no-claude` | Leave Claude Code alone: no registration and no pane |
-| `--no-setup` | Do not open setup, even in a terminal. The installer prints the command to run yourself |
+| `--no-setup` | Do not open setup, even in a terminal. If you have no storage yet, the installer prints the command to run yourself |
 | `--help` | Show the options |
 
 Pass options through the pipe with `sh -s --`:
@@ -111,7 +123,7 @@ argos setup --encrypt
 
 Select **Create encrypted storage**, review the limitations and press `y`. Enter and repeat a separate storage passphrase. Keep it somewhere safe. The default home is `~/.argos7`. To choose another, add `--managed-home /absolute/private/path` consistently to setup, the server, the pane installer and inspection commands.
 
-If you accept plaintext settings and activity on disk, [install by hand](#install-by-hand) and use `argos setup` instead. Even a normal server start can initialize an empty home this way. To move existing records to encrypted storage or recover a locked home, see [Backup and recovery](./operations/backup-recovery.md).
+If you accept plaintext settings and activity on disk, use `argos setup` instead, as [described above](#storage-without-encryption). Even a normal server start can initialize an empty home this way. To move existing records to encrypted storage or recover a locked home, see [Backup and recovery](./operations/backup-recovery.md).
 
 ### If encryption setup stops early
 
@@ -136,7 +148,7 @@ For any stdio MCP client, use the absolute path to the installed executable as i
 For Claude Code, use a fresh name or first save and remove the old registration in its original scope. The example uses user scope across projects.
 
 ```sh
-claude mcp add argos --scope user -- "$(command -v argos)" serve
+claude mcp add argos --scope user -- "$HOME/.local/bin/argos" serve
 argos install-plugin
 argos install-plugin --execute
 ```

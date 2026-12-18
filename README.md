@@ -43,7 +43,7 @@ Choose storage encryption **before** starting a server or opening a new home nor
 The installer registers the server and installs the pane once your storage exists. The terminal works independently. After a manual installation, or with `--no-claude`, register the server yourself, then preview and install the optional pane.
 
 ```sh
-claude mcp add argos --scope user -- "$(command -v argos)" serve
+claude mcp add argos --scope user -- "$HOME/.local/bin/argos" serve
 argos install-plugin
 argos install-plugin --execute
 ```
