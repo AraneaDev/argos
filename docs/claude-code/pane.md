@@ -52,7 +52,7 @@ Management lives in the terminal only: run `argos` and press `m`, or `argos setu
 
 In Standard mode both surfaces show what Claude can already read.
 
-- **Queries** lists each query with its time, connection, statement and tables. The details show the full statement as recorded, with literals replaced by `?`, then the client, row count and duration. Claude's newest query also shows its result rows, held in memory only. For an older query, ask Claude to run it again.
+- **Queries** lists each query with its time, connection, statement and tables. The details show the full statement as recorded, with literals replaced by `?`, then the client, row count and duration. Claude's newest query also shows its result rows, held in memory only. For an older query, ask Claude to run it again. With the newest query selected, the selection moves along when Claude runs the next one. It stays on an older query, and while you read details opened with Enter.
 
   ![Queries tab in the pane with three recorded queries, the newest statement and its four result rows](../images/claude-code/queries.png)
 

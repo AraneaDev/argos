@@ -8,6 +8,7 @@ import {
   visibleItems,
   type Action,
   type Screen,
+  type ScreenItem,
   type ViewState,
 } from './model.js';
 import { detailLimit } from './frame.js';
@@ -52,6 +53,26 @@ function open(v: ViewState, screen: Screen): ViewState {
   });
 }
 
+/**
+ * From the newest query the selection moves along to the next one, also while
+ * another tab is open. An older query, or details being read, stay put.
+ */
+function followNewest(v: ViewState, items: readonly ScreenItem[]): ViewState {
+  const before = v.items.queries?.[0]?.id;
+  const newest = items[0]?.id;
+  if (!before || !newest || before === newest) return v;
+  const follows = (at?: { selectedId: string | null; focus: string }) =>
+    at?.selectedId === before && at.focus === 'list';
+  if (v.screen === 'queries') return follows(v) ? { ...v, selectedId: newest, scroll: 0 } : v;
+  const kept = v.positions.queries;
+  return kept && follows(kept)
+    ? {
+        ...v,
+        positions: { ...v.positions, queries: { ...kept, selectedId: newest, scroll: 0 } },
+      }
+    : v;
+}
+
 /** Apply one interaction, anchoring each viewport by record identity. */
 export function reduce(state: ViewState, action: Action): ViewState {
   switch (action.type) {
@@ -74,7 +95,7 @@ export function reduce(state: ViewState, action: Action): ViewState {
         ];
       }
       return reconcile({
-        ...state,
+        ...(action.screen === 'queries' ? followNewest(state, action.items) : state),
         alerts,
         items: { ...state.items, [action.screen]: action.items },
         pendingCount: dimension(action.pendingCount ?? state.pendingCount),

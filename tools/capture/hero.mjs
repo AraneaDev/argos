@@ -253,9 +253,9 @@ async function record() {
       20
     );
     await film(() => sleep(6000), 20);
-    await key('Up', 0);
     await wait('rows on screen', String.raw`◇ Result.* of 8`);
     await hold(4);
+    await focusPane(session);
     await send(session, 'Right');
     await wait('schema', String.raw`■ Tables`);
     await hold(2.5);
