@@ -1,7 +1,7 @@
 {
   "name": "argos",
   "displayName": "Argos",
-  "version": "6.2.1",
+  "version": "7.0.0",
   "description": "Local SQL management, inspection and approval review in Claude Code.",
   "author": {
     "name": "AraneaDev",
