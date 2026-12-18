@@ -1,9 +1,11 @@
-import type { PluginOptions, Timer } from 'claude-code'
+import type { PluginOptions, PluginState, Timer } from 'claude-code'
 import { initialView } from '../shared/model'
 import type { CliAnswer, CliEnv } from './cli'
 
 export const PANE = 'argos'
-export const INITIAL = { managed: initialView() }
+/** The request shown above the prompt while the pane is closed. Never its SQL or parameters. */
+export type Popup = PluginState['argos']['popup'] & object
+export const INITIAL = { managed: initialView(), popup: null as Popup | null }
 
 function initialRegistration() {
   return {
@@ -21,12 +23,12 @@ function initialPopup() {
     /** Argos calls running now. */
     calls: 0,
     timer: null as Timer | null,
-    /** Requests already shown once. */
+    /** Requests the person put off, or opened from the pane. */
     seen: new Set<string>(),
-    /** Whether the open pane came up by itself. */
-    open: false,
-    /** Whether it is being opened now. Whoever opens it also takes it away when the call has ended. */
-    opening: false,
+    /** Requests announced by a toast because the popup was out of sight. */
+    said: new Set<string>(),
+    /** The request whose popup opened the pane. */
+    opened: null as string | null,
   }
 }
 

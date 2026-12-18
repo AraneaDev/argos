@@ -16,7 +16,7 @@ hero:
 ---
 
 <div class="kn-frame">
-<img src="./images/claude-code/hero.gif" width="1440" height="684" alt="Claude Code with the Argos pane: Claude queries a shop database and the pane shows the statement, rows and schema. Then, with the pane closed, a delete brings up an approval popup, its review and the approval.">
+<img src="./images/claude-code/hero.gif" width="1440" height="684" alt="Claude Code with the Argos pane: Claude queries a shop database and the pane shows the statement, rows and schema. Then, with the pane closed, a delete brings up a popup above the prompt, which opens the pane for the review and the approval.">
 </div>
 <div class="kn-caption">
 <span>/argos opens the pane beside the session. It follows Claude's newest query.</span>

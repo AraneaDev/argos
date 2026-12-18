@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Dev-only. Records docs/images/claude-code/hero.gif: a real Claude Code session
+ * Dev-only. Records docs/images/claude-code/hero.gif, and popup.png from it: a real Claude Code session
  * with the Argos 7 pane, in its own config dir, HOME and managed home.
  *
  *     npm run build && node tools/capture/hero.mjs
@@ -39,6 +39,7 @@ const run = promisify(execFile);
 const repo = fileURLToPath(new URL('../../', import.meta.url));
 const out = path.join(repo, 'tools/capture/out/hero');
 const gif = path.join(repo, 'docs/images/claude-code/hero.gif');
+const popup = path.join(repo, 'docs/images/claude-code/popup.png');
 const view = { cols: 180, rows: 44, theme: 'dark' };
 const FPS = 8;
 const ASK = 'Who are our best customers in shop?';
@@ -48,7 +49,7 @@ const SYSTEM = [
   'The connection is called shop (SQLite): customers(id, name, city), orders(id, customer_id, status, total).',
   'Answer each request with exactly one sql_query call on database shop and no other tool calls.',
   'For the best customers: name, city, number of orders and revenue, highest revenue first, limit 8, formatted over several lines. Then answer in one short sentence.',
-  'For a delete, run the DELETE directly with the id as a literal. Argos asks the user for approval itself. A write returns no rows, so its row count is always 0: an answer without an error means the statement ran. Order 2 exists. After the delete, answer with one short sentence saying it is deleted, and nothing about row counts.',
+  'For a delete, run the DELETE directly with the id as a literal. Argos asks the user for approval itself. Its rowCount is the number of deleted rows. After the delete, answer with one short sentence saying whether the order is deleted.',
 ].join(' ');
 
 // eslint-disable-next-line no-control-regex -- matching escape sequences is the point
@@ -105,6 +106,15 @@ async function focusPane(session, { prompt = false } = {}) {
 
 const pad = (n) => String(n).padStart(5, '0');
 
+/** The first `cols` characters of a line, with every colour change kept. */
+function cut(line, cols) {
+  let left = cols;
+  // eslint-disable-next-line no-control-regex -- matching escape sequences is the point
+  return line.replace(/\u001b\[[0-9;]*m|[^]/gu, (part) =>
+    part.length > 2 || left-- > 0 ? part : ''
+  );
+}
+
 async function build() {
   const names = (await readdir(out)).filter((f) => f.endsWith('.ansi')).sort();
   const frames = await Promise.all(names.map((f) => readFile(path.join(out, f), 'utf8')));
@@ -118,6 +128,12 @@ async function build() {
   );
   for (const [i, f] of frames.entries())
     await cp(pngs[unique.indexOf(f)], path.join(out, pad(i) + '.png'));
+  // The popup up to the prompt, from the last frame that shows it.
+  const lines = unique.findLast((f) => f.includes('Approve in the Argos pane')).split('\n');
+  const row = lines.findIndex((line) => line.includes('Approval required'));
+  const small = { ...view, cols: 104, rows: 10 };
+  const part = lines.slice(row - 1, row + 8).map((line) => cut(line, small.cols));
+  await renderPng([framePage(part.join('\n'), small)], [popup], small);
   const built = await buildGif(out, gif, { fps: FPS, width: 1440 });
   console.log(
     frames.length + ' frames, ' + (frames.length / FPS).toFixed(1) + ' s, ' + built.bytes + ' bytes'
@@ -316,7 +332,7 @@ async function record() {
     await hold(2.5);
     await key('Down', 2);
     await key('Left', 1);
-    // The delete comes with the pane closed: the request opens it by itself.
+    // The delete comes with the pane closed: a popup above the prompt leads to it.
     await focusPane(session, { prompt: true });
     await write('/argos ');
     await send(session, 'Enter');
@@ -325,9 +341,16 @@ async function record() {
     await write(DELETE);
     await sleep(300);
     await send(session, 'Enter');
-    await film(() => wait('approval', 'Approval required', 120000), 20);
-    await hold(3);
-    await focusPane(session);
+    await film(() => wait('popup', 'Approve in the Argos pane', 120000), 20);
+    await hold(4);
+    await send(session, 'C-x');
+    await sleep(100);
+    await send(session, 'Tab');
+    await hold(0.8);
+    await send(session, 'p');
+    await wait('approval', 'Review the exact statement');
+    await hold(2.5);
+    // Without Ctrl+X Tab: the popup has to hand its keys to the pane.
     await send(session, 'v');
     await wait('review', 'Approve once');
     await hold(4.5);
@@ -338,7 +361,10 @@ async function record() {
       () => wait('done', String.raw`Delete order 2 from shop\.[\s\S]*^● (?!Calling)\S`, 60000),
       16
     );
-    await hold(3);
+    await focusPane(session);
+    await send(session, '1');
+    await wait('the delete in the pane', '1 row changed');
+    await hold(4);
     // The last line of the demo has to be true.
     const db = new DatabaseSync(path.join(session.dataCopy, 'shop.sqlite'), { readOnly: true });
     const left = db.prepare('SELECT count(*) AS n FROM orders WHERE id = 2').get().n;

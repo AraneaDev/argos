@@ -59,6 +59,7 @@ export async function openPane(io: Port): Promise<string | null> {
   const env = await cliEnv(io)
   if (!env.ok) return env.reason
   await io.state.managed.update(() => INITIAL.managed)
+  await io.state.popup.update(() => null)
   try {
     await io.ui.open({ id: PANE, title: 'Argos', backgroundColor: 'transparent' })
   } catch {
@@ -82,8 +83,6 @@ async function paneOpen(io: Port): Promise<boolean> {
 export async function runCommand(io: Port, args: string): Promise<string> {
   try {
     if (args.trim() !== '') return USAGE
-    // From here on the pane is the person's.
-    mod.popup.open = false
     if (await paneOpen(io)) {
       await io.ui.close({ id: PANE })
       stopPolling()

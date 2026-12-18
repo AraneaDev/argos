@@ -2,10 +2,10 @@ import { beforeEach, expect, it, vi } from 'vitest'
 
 import { fakePort, ENV_PATH } from './__tests__/fake-port'
 import { stopPolling } from './loaders'
-import { ARGOS_CALL, watchCall } from './popup'
+import { ARGOS_CALL, popupPress, sayHidden, watchCall } from './popup'
 import { managedHandlers } from './actions'
 import { runCommand } from './session'
-import { mod, reset } from './state'
+import { reset } from './state'
 
 const id = '11111111-2222-4333-8444-555555555555'
 const snapshot = { serviceId: 'owner', sequence: 1, kind: 'snapshot', pendingCount: 0, connections: [] as unknown[], approvals: [] as unknown[] }
@@ -38,65 +38,128 @@ it('starts nothing for a call that ends quickly', async () => {
   expect(port.pending()).toBe(0)
 })
 
-it('opens on the waiting request and closes with the call', async () => {
+const shown = (port: ReturnType<typeof fakePort>) => port.io.state.popup.read()
+const helpers = (port: ReturnType<typeof fakePort>) => port.runs.filter(r => r.argv[3] === 'manage').map(r => r.argv[5])
+
+it('shows the waiting request without opening the pane, and goes with the call', async () => {
   const { port, answer } = fixture()
   const done = watchCall(port.io)
   await port.advance(1000)
-  expect(port.opened).toEqual([])
+  expect(await shown(port)).toBe(null)
   answer(waiting())
   await port.advance(1000)
-  await port.advance(1000)
-  expect(port.opened).toEqual(['argos'])
-  expect(await port.io.state.managed.read()).toMatchObject({ alerts: [id], pendingCount: 1 })
-  answer(snapshot)
+  expect(await shown(port)).toMatchObject({ id, name: 'DELETE on shop', more: 0 })
   await done()
-  expect(port.closed).toEqual(['argos'])
+  expect(await shown(port)).toBe(null)
+  expect(port.opened).toEqual([])
   await port.advance(5000)
   expect(port.pending()).toBe(0)
 })
 
-it('keeps a pane the person opened or started to use', async () => {
-  const { port, answer } = fixture()
-  answer(waiting())
-  let done = watchCall(port.io)
-  await port.advance(1000)
-  await port.io.state.managed.update(view => ({ ...view, screen: 'approvals' }))
-  await done()
-  expect(port.closed).toEqual([])
-
-  await port.io.ui.close({ id: 'argos' })
-  port.closed.length = 0
-  await runCommand(port.io, '')
-  done = watchCall(port.io)
-  await port.advance(1000)
-  await done()
-  expect(port.closed).toEqual([])
-})
-
-it('shows a request once, also when the person closed the popup', async () => {
+it('goes when the request is decided while the call still runs', async () => {
   const { port, answer } = fixture()
   answer(waiting())
   const done = watchCall(port.io)
   await port.advance(1000)
-  await port.io.ui.close({ id: 'argos' })
-  await port.advance(3000)
-  await port.advance(3000)
-  expect(port.opened).toEqual(['argos'])
+  answer(snapshot)
+  await port.advance(1000)
+  expect(await shown(port)).toBe(null)
   await done()
 })
 
-it('says how to open the pane where a popup does not fit', async () => {
+it('opens the pane with the keys on it, so the request can be decided there', async () => {
   const { port, answer } = fixture()
   answer(waiting())
-  const panes = port.io.ui.panes
-  port.io.ui.panes = async () => (await panes()).map((pane: object) => ({ ...pane, isPlaced: false }))
+  const done = watchCall(port.io)
+  await port.advance(1000)
   const toast = vi.spyOn(port.io.ui, 'toast')
+  await popupPress(port.io, id, 'pane')
+  expect(port.opened).toEqual(['argos'])
+  // Claude Code refuses the keys while the popup still holds them, so they are asked for after it has gone.
+  const panes = port.io.ui.panes
+  await port.advance(100)
+  expect(port.openedWith.at(-1)).toMatchObject({ id: 'argos', focus: true })
+  port.io.ui.panes = async () => (await panes()).map((pane: object) => ({ ...pane, isFocused: true }))
+  await port.advance(100)
+  const asked = port.opened.length
+  await port.advance(100)
+  expect(port.opened.length).toBe(asked)
+  expect(await shown(port)).toBe(null)
+  await port.advance(1000)
+  expect(await port.io.state.managed.read()).toMatchObject({ alerts: [id] })
+  expect(toast).not.toHaveBeenCalled()
+  expect(await shown(port)).toBe(null)
+  await done()
+  expect(port.closed).toEqual([])
+})
+
+it('hands the review or the denial of the drawn request to a private terminal', async () => {
+  const { port, answer } = fixture()
+  answer(waiting())
   const done = watchCall(port.io)
   await port.advance(1000)
-  expect(toast).toHaveBeenCalledWith('Argos needs your approval. Type /argos to review it.')
-  expect(port.closed).toEqual(['argos'])
-  expect(mod.popup.open).toBe(false)
+  await popupPress(port.io, id, 'review')
+  await popupPress(port.io, id, 'deny')
+  expect(helpers(port)).toEqual(['approval:' + id, 'approval-deny:' + id])
+  expect(port.opened).toEqual([])
+  // Left without a decision, the request still waits.
+  expect(await shown(port)).toMatchObject({ id })
   await done()
+})
+
+it('stays away after Later, but shows the next request', async () => {
+  const { port, answer } = fixture()
+  answer(waiting())
+  const done = watchCall(port.io)
+  await port.advance(1000)
+  await popupPress(port.io, id, 'later')
+  expect(await shown(port)).toBe(null)
+  await port.advance(1000)
+  expect(await shown(port)).toBe(null)
+  const other = id.replace('1111', '2222')
+  const both = waiting()
+  both.approvals.push({ ...both.approvals[0]!, id: other })
+  answer(both)
+  await port.advance(1000)
+  expect(await shown(port)).toMatchObject({ id: other, more: 1 })
+  await done()
+})
+
+it('leaves an open pane to show the request, and comes back when it closes undecided', async () => {
+  const { port, answer } = fixture()
+  await runCommand(port.io, '')
+  answer(waiting())
+  const done = watchCall(port.io)
+  await port.advance(1000)
+  await port.advance(1000)
+  expect(await shown(port)).toBe(null)
+  await runCommand(port.io, '')
+  await port.advance(1000)
+  expect(await shown(port)).toMatchObject({ id })
+  await done()
+})
+
+it('does not repeat a request put off in the pane', async () => {
+  const { port, answer } = fixture()
+  await runCommand(port.io, '')
+  answer(waiting())
+  const done = watchCall(port.io)
+  await port.advance(1000)
+  await port.advance(1000)
+  managedHandlers(port.io, await port.io.state.managed.read()).press('hotkey:escape')
+  await port.advance(1000)
+  await runCommand(port.io, '')
+  await port.advance(1000)
+  expect(await shown(port)).toBe(null)
+  await done()
+})
+
+it('says once how to get there when the popup cannot be seen', () => {
+  const { port } = fixture()
+  const toast = vi.spyOn(port.io.ui, 'toast')
+  sayHidden(port.io, id)
+  sayHidden(port.io, id)
+  expect(toast.mock.calls).toEqual([['Argos needs your approval. Type /argos to review it.']])
 })
 
 it('ignores a service that does not answer', async () => {
@@ -106,89 +169,20 @@ it('ignores a service that does not answer', async () => {
   await port.advance(1000)
   await port.advance(1000)
   await done()
-  expect(port.opened).toEqual([])
+  expect(await shown(port)).toBe(null)
   expect(port.pending()).toBe(0)
 })
 
-it('takes the popup away when the call ends while it is opening', async () => {
-  const { port, answer } = fixture()
-  answer(waiting())
+it('shows nothing when the call ends during the look', async () => {
+  const { port } = fixture()
   const done = watchCall(port.io)
-  const { open } = port.io.ui
-  port.io.ui.open = async (args: Parameters<typeof open>[0]) => {
-    const result = await open(args)
+  port.io.process.run = (async () => {
     await done()
-    return result
-  }
+    return { exitCode: 0, stdout: JSON.stringify(waiting()), stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
+  }) as never
   await port.advance(1000)
-  await port.advance(1000)
-  expect(port.opened).toEqual(['argos'])
-  expect(port.closed).toEqual(['argos'])
-  expect(mod.popup.open).toBe(false)
+  expect(await shown(port)).toBe(null)
   expect(port.pending()).toBe(0)
-})
-
-it('leaves the pane when the person asks for it while the popup is opening', async () => {
-  const { port, answer } = fixture()
-  answer(waiting())
-  const done = watchCall(port.io)
-  const { open } = port.io.ui
-  let asked = false
-  port.io.ui.open = async (args: Parameters<typeof open>[0]) => {
-    if (!asked) {
-      asked = true
-      await runCommand(port.io, '')
-    }
-    return open(args)
-  }
-  await port.advance(1000)
-  await done()
-  expect(port.closed).toEqual([])
-})
-
-it('keeps the popup after Later and any other key', async () => {
-  const { port, answer } = fixture()
-  answer(waiting())
-  const done = watchCall(port.io)
-  await port.advance(1000)
-  await port.advance(1000)
-  const press = async (key: string) => {
-    managedHandlers(port.io, await port.io.state.managed.read()).press('hotkey:' + key)
-    await port.advance(0)
-  }
-  await press('escape')
-  expect(mod.popup.open).toBe(true)
-  await press('down')
-  await done()
-  expect(port.closed).toEqual([])
-})
-
-it('does not repeat a request the person saw in their own pane', async () => {
-  const { port, answer } = fixture()
-  await runCommand(port.io, '')
-  answer(waiting())
-  const done = watchCall(port.io)
-  await port.advance(1000)
-  await port.advance(1000)
-  await runCommand(port.io, '')
-  await port.advance(3000)
-  expect(port.opened).toEqual(['argos'])
-  await done()
-})
-
-it('says nothing about a request whose call has ended', async () => {
-  const { port, answer } = fixture()
-  answer(waiting())
-  const done = watchCall(port.io)
-  const { panes } = port.io.ui
-  port.io.ui.panes = async () => {
-    if ((await panes()).length) await done()
-    return panes()
-  }
-  const toast = vi.spyOn(port.io.ui, 'toast')
-  await port.advance(1000)
-  expect(port.closed).toEqual(['argos'])
-  expect(toast).not.toHaveBeenCalledWith('Argos needs your approval. Type /argos to review it.')
 })
 
 it('an old call leaves the popup of a newer one alone after a reload', async () => {
@@ -198,9 +192,8 @@ it('an old call leaves the popup of a newer one alone after a reload', async () 
   answer(waiting())
   const done = watchCall(port.io)
   await port.advance(1000)
-  expect(mod.popup.open).toBe(true)
   await old()
-  expect(port.closed).toEqual([])
+  expect(await shown(port)).toMatchObject({ id })
   await done()
-  expect(port.closed).toEqual(['argos'])
+  expect(await shown(port)).toBe(null)
 })

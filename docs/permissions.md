@@ -46,7 +46,7 @@ Any restriction limits access to filtered discovery and simple reads from verifi
 
 ## Review a request
 
-When a statement needs your approval, **Approval required** appears over the current tab of `argos`. In Claude Code it also appears when the pane is closed, about a second after Claude’s call starts to wait. For that, the name of the MCP server in Claude Code has to contain `argos`, as it does after a normal install. The popup says what kind of statement waits, on which connection, who asked, and how long you have. SQL and parameters stay in the private review. If you’re typing in a field, finish or cancel the edit first.
+When a statement needs your approval, **Approval required** appears over the current tab of `argos`. In Claude Code it appears over the pane. With the pane closed, a popup comes up above the prompt instead, about a second after Claude’s call starts to wait. [Approve from Claude Code](./claude-code/pane.md#approve-with-the-pane-closed) shows its keys. For that popup, the name of the MCP server in Claude Code has to contain `argos`, as it does after a normal install. The popup says what kind of statement waits, on which connection, who asked, and how long you have. SQL and parameters stay in the private review. If you’re typing in a field, finish or cancel the edit first.
 
 ![Approval popup for a DELETE on shop with who asked, the time left and the keys Later, Review, Deny and Queue](./images/terminal/approval.png)
 

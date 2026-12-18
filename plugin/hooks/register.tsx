@@ -10,7 +10,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import { escapeIsBack, managedHandlers, paneKey } from './mod/actions'
 import { cliEnv } from './mod/cli'
 import { startPolling, stopPolling } from './mod/loaders'
-import { ARGOS_CALL, watchCall } from './mod/popup'
+import { ARGOS_CALL, drawPopup, sayHidden, watchCall } from './mod/popup'
 import type { Port } from './mod/port'
 import { drawManaged, failurePane } from './mod/render'
 import { endTurn, registerCommand, retryRegister, runCommand, openPane } from './mod/session'
@@ -18,6 +18,7 @@ import { INITIAL, mod, PANE, reset } from './mod/state'
 
 // Each atom starts as ./mod/state says: the engine takes `read` and `update` only on atoms declared in this file.
 const managed = atom({ plugin: 'argos', key: 'managed' } as const, INITIAL.managed)
+const popup = atom({ plugin: 'argos', key: 'popup' } as const, INITIAL.popup)
 /**
  * The engine as the mod's modules reach it, from this dispatch's `$`. The
  * engine follows `$` only into functions of this file and takes `read` and
@@ -41,6 +42,7 @@ function portOf($: EngineInterface): Port {
     plugin: { root: $.plugin.root },
     state: {
       managed: { read: () => read($, managed), update: change => update($, managed, change) },
+      popup: { read: () => read($, popup), update: change => update($, popup, change) },
     },
   }
 }
@@ -73,7 +75,7 @@ export const register: Register = (on, options) => {
     return result
   })
 
-  // With the pane closed, a call that waits for approval opens it as a popup. Watching never changes the call.
+  // With the pane closed, a call that waits for approval shows a popup above the prompt. Watching never changes the call.
   on('tool.call', { tool: ARGOS_CALL }, async ($, e, next) => {
     const done = watchCall(portOf($))
     try {
@@ -106,4 +108,15 @@ export const register: Register = (on, options) => {
     const io = portOf($)
     return drawManaged(io, $.ui.resolve(e), e.surface, e.props)
   }).catch(($, e) => failurePane(managedHandlers(portOf($), INITIAL.managed), $.ui.resolve(e), e.props?.bodyColumns ?? 40, e.surface === 'terminal', 'the draw failed'))
+
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    const io = portOf($)
+    const request = await io.state.popup.read()
+    if (!request) return next(e)
+    if (e.props.hasSurvey || e.props.isCollapsed) {
+      sayHidden(io, request.id)
+      return next(e)
+    }
+    return drawPopup(io, $.ui.resolve(e), request, e.props.bodyColumns)
+  }).catch(($, e, next) => next(e))
 }
