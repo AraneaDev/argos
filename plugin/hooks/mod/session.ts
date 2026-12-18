@@ -82,6 +82,8 @@ async function paneOpen(io: Port): Promise<boolean> {
 export async function runCommand(io: Port, args: string): Promise<string> {
   try {
     if (args.trim() !== '') return USAGE
+    // From here on the pane is the person's.
+    mod.popup.open = false
     if (await paneOpen(io)) {
       await io.ui.close({ id: PANE })
       stopPolling()

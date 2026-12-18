@@ -3,8 +3,9 @@ import { layoutFrame } from '../../../src/ui/frame.js';
 
 const item: ScreenItem = {
   id: 'c80d4f16-0000-4000-8000-000000000000',
-  name: 'Pending',
-  summary: 'Expires soon\x1b[2J',
+  name: 'DELETE on shop\x1b[2J',
+  summary: 'Asked by Claude Code',
+  deadline: Date.now() + 90_000,
 };
 const view = { ...initialView(80, 12), pendingCount: 1 };
 
@@ -22,7 +23,9 @@ test('the alert names the same keys in the pane and the terminal', () => {
       .join('\n');
   expect(text('terminal')).toContain('Esc Later');
   expect(text('pane')).toContain('Esc Later');
-  expect(text('pane')).toContain('Approvals (1) · c80d4f16');
+  expect(text('pane')).toContain('DELETE on shop');
+  expect(text('pane')).toContain('Asked by Claude Code');
+  expect(text('pane')).toMatch(/expires in 1:(30|2\d)/);
   expect(text('pane')).not.toContain('\x1b');
   expect(screenRows).toBeDefined();
 });

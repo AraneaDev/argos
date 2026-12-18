@@ -48,7 +48,7 @@ const SYSTEM = [
   'The connection is called shop (SQLite): customers(id, name, city), orders(id, customer_id, status, total).',
   'Answer each request with exactly one sql_query call on database shop and no other tool calls.',
   'For the best customers: name, city, number of orders and revenue, highest revenue first, limit 8, formatted over several lines. Then answer in one short sentence.',
-  'For a delete, run the DELETE directly with the id as a literal. Argos asks the user for approval itself.',
+  'For a delete, run the DELETE directly with the id as a literal. Argos asks the user for approval itself. A write returns no rows, so its row count is always 0: an answer without an error means the statement ran. Order 2 exists. After the delete, answer with one short sentence saying it is deleted, and nothing about row counts.',
 ].join(' ');
 
 // eslint-disable-next-line no-control-regex -- matching escape sequences is the point
@@ -95,7 +95,7 @@ async function focusPane(session, { prompt = false } = {}) {
       await sleep(100);
       await send(session, 'Tab');
     }
-    for (const end = Date.now() + 1500; Date.now() < end; ) {
+    for (const end = Date.now() + 1500; Date.now() < end;) {
       await sleep(150);
       if (await has()) return;
     }
@@ -153,6 +153,10 @@ async function shop(home, file) {
     },
     service.connections.revision()
   );
+  // The choice a person makes at the first start, so the approval goes straight to its review.
+  runtime.stores.config.set('security:management', {
+    settings: { mode: 'standard', idleMs: 300000 },
+  });
   const { signal } = new AbortController();
   const caller = { id: 'demo', channel: 'local', requestId: 'demo', signal, disconnected: signal };
   for (const [name, args] of [
@@ -312,12 +316,34 @@ async function record() {
     await hold(2.5);
     await key('Down', 2);
     await key('Left', 1);
+    // The delete comes with the pane closed: the request opens it by itself.
     await focusPane(session, { prompt: true });
+    await write('/argos ');
+    await send(session, 'Enter');
+    await wait('pane closed', 'Argos pane closed');
+    await hold(1);
     await write(DELETE);
     await sleep(300);
     await send(session, 'Enter');
     await film(() => wait('approval', 'Approval required', 120000), 20);
-    await hold(4);
+    await hold(3);
+    await focusPane(session);
+    await send(session, 'v');
+    await wait('review', 'Approve once');
+    await hold(4.5);
+    // The review ignores `y` for its first second.
+    await sleep(1100);
+    await send(session, 'y');
+    await film(
+      () => wait('done', String.raw`Delete order 2 from shop\.[\s\S]*^● (?!Calling)\S`, 60000),
+      16
+    );
+    await hold(3);
+    // The last line of the demo has to be true.
+    const db = new DatabaseSync(path.join(session.dataCopy, 'shop.sqlite'), { readOnly: true });
+    const left = db.prepare('SELECT count(*) AS n FROM orders WHERE id = 2').get().n;
+    db.close();
+    if (left !== 0) throw Error('The order is still there');
   } catch (error) {
     console.error(error.message + '\n' + (error.lastFrame ?? plain(await snap(session))));
     throw error;

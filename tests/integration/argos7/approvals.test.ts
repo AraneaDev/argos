@@ -235,13 +235,13 @@ test.each(['standard', 'protected'])(
   }
 );
 
-function terminal(client: LocalClient, target?: string) {
+function terminal(client: LocalClient, target?: string, rows = 24) {
   const input = Object.assign(new PassThrough(), {
     isTTY: true,
     isRaw: false,
     setRawMode: jest.fn(),
   });
-  const output = Object.assign(new PassThrough(), { isTTY: true, columns: 80, rows: 24 });
+  const output = Object.assign(new PassThrough(), { isTTY: true, columns: 80, rows });
   let all = '';
   output.on('data', (data) => (all += data.toString()));
   const running = runTerminal(client, { input, output }, target ? { target } : undefined);
@@ -255,6 +255,7 @@ function terminal(client: LocalClient, target?: string) {
   };
   return {
     wait,
+    done: running,
     send: (text: string) => input.write(text),
     last,
     output,
@@ -277,33 +278,45 @@ test('standalone notification, protected paging, pasted keys, resize, approval a
     expect(ui.last()).not.toContain(canary);
     ui.send('y\r\x1b[200~vnay\x1b[201~');
     expect(ui.last()).toContain('Approval required');
+    expect(ui.last()).toContain('SELECT, DELETE (2 statements) on Demo');
+    expect(ui.last()).toContain('Asked by Claude Code');
+    expect(ui.last()).toMatch(/expires in [12]:\d\d/);
+    ui.output.rows = 9;
+    ui.output.emit('resize');
     ui.send('v');
-    await ui.wait('Inspect exact input');
-    ui.output.rows = 7;
-    ui.output.emit('resize');
-    ui.send('d');
-    await ui.wait('Confirm');
-    ui.send('y');
-    await ui.wait('Input 1/');
+    await ui.wait('Review request 1/');
     ui.send('y\x1b[200~jjjjyyyy\x1b[201~');
-    expect(ui.last()).toContain('Input 1/');
+    expect(ui.last()).toContain('Review request 1/');
+    expect(ui.last()).not.toContain('Approve once');
     ui.send('j');
-    await ui.wait('Input 2/');
-    ui.output.rows = 25;
+    await ui.wait('Review request 2/');
+    ui.output.rows = 40;
     ui.output.emit('resize');
-    await ui.wait('Inspect exact input');
+    await ui.wait('Deny request');
     expect(ui.last()).not.toContain(canary);
     ui.send('d');
-    await ui.wait('Confirm');
-    ui.send('y');
     await ui.wait(canary);
+    expect(ui.last()).toContain('y Approve once');
     expect(ui.last()).not.toContain('\u202e');
+    // A key typed for something else as the review appears does not approve it.
     ui.send('y');
-    await ui.wait('Approve once');
-    expect(ui.last()).not.toContain(canary);
+    await delay(50);
+    expect(ui.last()).toContain('y Approve once');
+    // Neither does a sentence, nor a key that is held, also when its repeat starts late.
+    await delay(600);
+    ui.send('y');
+    await delay(50);
+    expect(ui.last()).toContain('y Approve once');
+    for (const key of 'erify that every yyyyyyyyyyyyyyyyyyyyyyyy') {
+      ui.send(key);
+      await delay(40);
+    }
+    expect(ui.last()).toContain('y Approve once');
+    await delay(1050);
     ui.send('y');
     await expect(wait).resolves.toBe(true);
-    await ui.wait('Approved');
+    await ui.wait('Approved once');
+    expect(ui.last()).not.toContain(canary);
   } finally {
     await ui.stop();
   }
@@ -314,46 +327,94 @@ test('local handoff can deny without disclosure, and a pending review does not d
   const wait = post();
   const [{ id }] = await pending();
   const ui = terminal(a, 'sqlite'),
-    pane = terminal(b, 'approval:' + id);
+    pane = terminal(b, 'approval-deny:' + id);
   try {
     await ui.wait('Approval required');
     ui.send('b');
     await ui.wait('Save offline');
     await ui.wait('Approvals (1)');
     ui.send('a');
-    await ui.wait('Pending');
+    await ui.wait('DELETE (2 statements) on Demo · ');
     ui.send('d');
-    await ui.wait('Inspect exact input');
+    await ui.wait('Review request');
     ui.send('q');
     await ui.wait('Save offline');
-    await pane.wait('Deny request');
-    pane.send('jd');
     await pane.wait('Confirm');
     expect(pane.last()).not.toContain(canary);
     pane.send('y');
     await expect(wait).resolves.toBe(false);
-    await pane.wait('Denied');
+    // A terminal opened for one request closes after the decision.
+    await pane.done;
   } finally {
     await ui.stop();
     await pane.stop();
   }
 }, 10000);
 
-test('resizing during inspection consent cannot send a large page to a smaller terminal', async () => {
-  const { a, post, pending } = await fixture();
+test('resizing during a password prompt cannot send a large page to a smaller terminal', async () => {
+  const { a, post, pending } = await fixture(false, 'strict');
   void post();
   const [{ id }] = await pending();
   const ui = terminal(a, 'approval:' + id);
   try {
-    await ui.wait('Inspect exact input');
-    ui.send('d');
-    await ui.wait('Confirm');
+    await ui.wait('Management password');
     ui.output.columns = 40;
-    ui.output.rows = 7;
+    ui.output.rows = 9;
     ui.output.emit('resize');
-    ui.send('y');
+    ui.send(password + '\r');
     await ui.wait('Cancelled');
     expect(ui.last()).not.toContain(canary);
+  } finally {
+    await ui.stop();
+  }
+});
+
+test.each(['standard', 'protected'])(
+  'a new terminal goes to the review without an empty sign-in, and %s keeps its password',
+  async (mode) => {
+    const { a, post, pending } = await fixture(false, mode);
+    const wait = post();
+    const [{ id }] = await pending();
+    await request(a, 'management.lock', null);
+    const ui = terminal(a, 'approval:' + id, 40);
+    try {
+      if (mode === 'protected') {
+        await ui.wait('Sign in');
+        expect(ui.last()).not.toContain(canary);
+        ui.send('d');
+        await ui.wait('Confirm');
+        ui.send('y');
+        await ui.wait('Management password');
+        ui.send(password + '\r');
+      }
+      await ui.wait(canary);
+      await delay(1050);
+      ui.send('y');
+      await expect(wait).resolves.toBe(true);
+      await ui.done;
+    } finally {
+      await ui.stop();
+    }
+  }
+);
+
+test('strict asks for the password twice, and shows no yes or no page around the review', async () => {
+  const { a, post, pending } = await fixture(false, 'strict');
+  const wait = post();
+  const [{ id }] = await pending();
+  const ui = terminal(a, 'approval:' + id, 40);
+  try {
+    await ui.wait('Management password');
+    expect(ui.last()).not.toContain(canary);
+    ui.send(password + '\r');
+    await ui.wait(canary);
+    await delay(1050);
+    ui.send('y');
+    await ui.wait('Management password');
+    expect(ui.last()).not.toContain(canary);
+    ui.send(password + '\r');
+    await expect(wait).resolves.toBe(true);
+    await ui.done;
   } finally {
     await ui.stop();
   }
@@ -365,10 +426,6 @@ test('a remote lock erases input while leaving the originating batch pending', a
   const [{ id }] = await pending();
   const ui = terminal(a, 'approval:' + id);
   try {
-    await ui.wait('Inspect exact input');
-    ui.send('d');
-    await ui.wait('Confirm');
-    ui.send('y');
     await ui.wait(canary);
     await request(b, 'management.lock', null);
     await ui.wait('Management locked');
@@ -505,28 +562,29 @@ test.each(['approve', 'deny'])(
   async (decision) => {
     const { a, b, post } = await fixture();
     const wait = post();
-    const ui = terminal(a);
+    const ui = terminal(a, undefined, 40);
     try {
-      await ui.wait('Approvals (1)');
+      await ui.wait('Approval required');
       ui.send('a');
       await ui.wait('v Review');
-      ui.send('v');
-      await ui.wait('Inspect exact input');
       if (decision === 'approve') {
-        ui.send('d');
-        await ui.wait('Confirm');
-        ui.send('y');
+        ui.send('v');
         await ui.wait(canary);
-        ui.send('y');
-        await ui.wait('Approve once');
+        await delay(1050);
       } else {
+        ui.send('v');
+        await ui.wait(canary);
+        ui.send('n');
+        await ui.wait('Deny request');
         ui.send('jd');
         await ui.wait('Confirm');
       }
       ui.send('y');
       await expect(wait).resolves.toBe(decision === 'approve');
-      await ui.wait(decision === 'approve' ? 'Approved once' : 'Denied');
-      ui.send('q');
+      if (decision === 'deny') {
+        await ui.wait('Denied');
+        ui.send('q');
+      }
       await expect(
         request(b, 'changes', { serviceId: 'owner', sequence: 1 })
       ).resolves.toMatchObject({ kind: 'unchanged', approvals: [] });
@@ -545,27 +603,17 @@ test.each(['expiry', 'withdrawal', 'another reviewer'])(
     const { a, b, origin, post, pending } = await fixture();
     const wait = post();
     const [{ id, deadline }] = await pending();
-    const ui = terminal(a, 'approval:' + id);
+    const ui = terminal(a, 'approval:' + id, 40);
     try {
-      await ui.wait('Inspect exact input');
+      await ui.wait(canary);
       if (reason === 'another reviewer') {
         await interactive(b, 'approval-deny', { id }, async () => ({}));
-      } else {
-        ui.send('d');
-        await ui.wait('Confirm');
-        ui.send('y');
-        await ui.wait(canary);
-        if (reason === 'expiry') jest.spyOn(Date, 'now').mockReturnValue(deadline + 1);
-        else {
-          ui.send('y');
-          await ui.wait('Approve once');
-          origin.abort();
-        }
-      }
+      } else if (reason === 'expiry') jest.spyOn(Date, 'now').mockReturnValue(deadline + 1);
+      else origin.abort();
       await ui.wait('› Back');
       await expect(wait).resolves.toBe(false);
       expect(ui.last()).toContain('Approvals');
-      expect(ui.last()).not.toMatch(/Pending|Inspect exact input|Deny request|Approve once/);
+      expect(ui.last()).not.toMatch(/Review request|Deny request|Approve once/);
       expect(ui.last()).not.toContain(canary);
     } finally {
       jest.restoreAllMocks();
@@ -578,10 +626,8 @@ test('withdrawal during a password prompt discards the rest of the input before 
   const { a, origin, post, pending } = await fixture(false, 'strict');
   const wait = post();
   const [{ id }] = await pending();
-  const ui = terminal(a, 'approval:' + id);
+  const ui = terminal(a, 'approval-deny:' + id);
   try {
-    await ui.wait('Inspect exact input');
-    ui.send('jd');
     await ui.wait('Confirm');
     ui.send('y');
     await ui.wait('Management password');
@@ -655,15 +701,10 @@ test('a popup waits for input to finish, denial needs confirmation, and the draf
     await ui.wait('Approval required');
     expect(ui.last()).not.toContain(canary);
     ui.send('n');
-    await ui.wait('› Deny request');
-    expect(await pending()).toHaveLength(1);
-    ui.send('\r');
     await ui.wait('y Confirm');
     expect(await pending()).toHaveLength(1);
     ui.send('y');
     await expect(decision).resolves.toBe(false);
-    await ui.wait('Denied');
-    ui.send('q');
     await ui.wait('New name');
   } finally {
     await ui.stop();

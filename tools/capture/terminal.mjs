@@ -225,7 +225,7 @@ async function insight(runtime, service, signal) {
           disconnected: caller.signal,
         },
         'sql_query',
-        { database: row.id, query: 'DELETE FROM orders WHERE id = ?', params: [2] }
+        { database: row.id, query: 'DELETE FROM orders\nWHERE id = ?', params: [2] }
       )
       .catch(() => undefined);
     try {
@@ -242,15 +242,14 @@ async function insight(runtime, service, signal) {
       await pane('approvals', 20);
 
       capture('approval', await tui.shot(12));
-      await tui.press('v');
-      await tui.until('Inspect exact input');
-      capture('approval-request', await tui.shot(12));
       // A review belongs to one window size, so the window gets its size first.
       await tui.shot(REVIEW_ROWS);
-      await tui.select('Inspect exact input');
-      await tui.press('enter', 'y');
-      await tui.until('(JSON)');
+      await tui.press('v');
+      await tui.until('Approve once');
       capture('approval-review', tui.frame());
+      await tui.press('n');
+      await tui.until('Deny request');
+      capture('approval-request', await tui.shot(12));
     } finally {
       caller.abort();
       await asked;
@@ -258,7 +257,7 @@ async function insight(runtime, service, signal) {
   }
 }
 
-const REVIEW_ROWS = 40;
+const REVIEW_ROWS = 20;
 
 /** The management pages, reached with the keys a person would press. */
 async function management(tui) {

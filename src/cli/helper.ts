@@ -171,7 +171,13 @@ async function answer(args: string[]) {
     );
     const { serviceId, sequence, kind } = reply;
     // Explicit projection, including nested records. No session identifiers or future fields.
-    const approvals = reply.approvals?.map(({ id, deadline }) => ({ id, deadline })) ?? [];
+    const approvals =
+      reply.approvals?.map(({ id, deadline, title, client }) => ({
+        id,
+        deadline,
+        title,
+        client,
+      })) ?? [];
     const cursor = {
       serviceId,
       sequence,
