@@ -52,11 +52,12 @@ export async function refreshView(io: Port, since: number): Promise<void> {
   if (generation !== gen) return
   const old = previous.items.approvals
   const arrived = pending.some(item => !old?.some(row => row.id === item.id))
-  if (items !== null || previous.pendingCount !== pendingCount || arrived || old?.length !== pending.length) {
-    await io.state.managed.update(v => generation !== gen ? v : reduce(
+  // With a request pending, every poll redraws its countdown.
+  if (pending.length || items !== null || previous.pendingCount !== pendingCount || arrived || old?.length !== pending.length) {
+    await io.state.managed.update(v => generation !== gen ? v : { ...reduce(
       items === null ? v : reduce(v, { type: 'refresh', screen: 'connections', items }),
       { type: 'refresh', screen: 'approvals', items: pending, pendingCount },
-    ))
+    ), now: Date.now() })
   }
   if (generation !== gen) return
   cursor = { serviceId, sequence }

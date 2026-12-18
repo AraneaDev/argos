@@ -31,18 +31,47 @@ export interface ScreenItem {
   revision?: number;
   summary?: string;
   details?: readonly string[];
+  /** When a pending approval ends, in milliseconds since the epoch. */
+  deadline?: number;
 }
 export const approvalId = (id: string) => /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id);
 /** Public metadata only. Never copy a service response into plugin state. */
-export function approvalItem({ id, deadline }: { id: string; deadline: number }): ScreenItem {
-  if (typeof id !== 'string' || !approvalId(id) || !Number.isSafeInteger(deadline))
+export function approvalItem({
+  id,
+  deadline,
+  title,
+  client,
+}: {
+  id: string;
+  deadline: number;
+  title?: string;
+  client?: string;
+}): ScreenItem {
+  const text = (value: unknown) => value === undefined || typeof value === 'string';
+  if (
+    typeof id !== 'string' ||
+    !approvalId(id) ||
+    !Number.isSafeInteger(deadline) ||
+    !text(title) ||
+    !text(client)
+  )
     throw Error('Invalid approval');
   return {
     id,
-    name: 'Pending ' + id.slice(0, 8),
-    summary: 'Expires ' + new Date(deadline).toISOString(),
-    details: [id],
+    // A service from before 7.1 sends no title.
+    name: title?.slice(0, 200) || 'Pending ' + id.slice(0, 8),
+    // The service records every stdio client as MCP: it has no name it could vouch for.
+    summary: !client
+      ? ''
+      : 'Asked by ' + (client === 'MCP' ? 'an MCP client' : client.slice(0, 100)),
+    details: ['Request ' + id],
+    deadline,
   };
+}
+/** What is left until `deadline`, such as `expires in 1:52`. */
+export function expiresIn(deadline: number, now = Date.now()) {
+  const seconds = Math.max(0, Math.ceil((deadline - now) / 1000));
+  return 'expires in ' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
 }
 export type Focus = 'list' | 'detail';
 interface Position {
@@ -53,6 +82,8 @@ interface Position {
 }
 export interface ViewState extends Position {
   alerts?: string[];
+  /** When the pane last polled: it redraws only for a changed state, and a countdown has to run. */
+  now?: number;
   width: number;
   height: number;
   screen: Screen;
@@ -321,13 +352,14 @@ export function approvalAlert(view: ViewState) {
 
 /** Short labels keep the decision shortcuts usable in a narrow pane. */
 export function alertLines(view: ViewState, item: ScreenItem) {
-  const count = 'Approvals (' + view.pendingCount + ')';
+  const more = view.pendingCount - 1;
   return [
     'Approval required',
-    count + ' · ' + item.id.slice(0, 8),
+    printable(item.name),
     printable(item.summary ?? ''),
-    'Review exact input before approving.',
-    'Later keeps this request pending.',
+    ' ',
+    'Review the exact statement before you approve.',
+    more > 0 ? more + ' more waiting in the queue.' : '',
   ];
 }
 
@@ -336,6 +368,8 @@ export function alertFrame(view: ViewState, item: ScreenItem): Frame {
   const [title, ...lines] = alertLines(view, item);
   return {
     title,
+    status: item.deadline === undefined ? undefined : expiresIn(item.deadline, view.now),
+    statusRole: 'warning',
     nav: [],
     list: [],
     scroll: 0,

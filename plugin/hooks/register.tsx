@@ -10,6 +10,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import { escapeIsBack, managedHandlers, paneKey } from './mod/actions'
 import { cliEnv } from './mod/cli'
 import { startPolling, stopPolling } from './mod/loaders'
+import { ARGOS_CALL, watchCall } from './mod/popup'
 import type { Port } from './mod/port'
 import { drawManaged, failurePane } from './mod/render'
 import { endTurn, registerCommand, retryRegister, runCommand, openPane } from './mod/session'
@@ -71,6 +72,16 @@ export const register: Register = (on, options) => {
     await endTurn(portOf($), e.agentId).catch(() => undefined)
     return result
   })
+
+  // With the pane closed, a call that waits for approval opens it as a popup. Watching never changes the call.
+  on('tool.call', { tool: ARGOS_CALL }, async ($, e, next) => {
+    const done = watchCall(portOf($))
+    try {
+      return await next(e)
+    } finally {
+      await done().catch(() => undefined)
+    }
+  }).catch(($, e, next) => next(e))
 
   // runCommand says its own failures; a hook that fails anyway answers rather than leave /argos unanswered.
   on('command.run', { command: 'argos' }, async ($, e) => {

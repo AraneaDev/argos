@@ -60,6 +60,8 @@ export interface Frame {
   status?: string;
   /** Makes the status a button with this press id. */
   statusPress?: string;
+  /** `badge` unless set. */
+  statusRole?: Role;
   nav: NavEntry[];
   /** The connections, as chips in the header. The current one is marked. */
   chips?: { label: string; current?: boolean }[];
@@ -183,7 +185,10 @@ function headerRow(frame: Frame, width: number): ScreenSegment[] {
     first = false;
   }
   if (!badge) return padded(out, width);
-  return [...padded(out, width - cells(badge)), seg(badge, 'badge', frame.statusPress)];
+  return [
+    ...padded(out, width - cells(badge)),
+    seg(badge, frame.statusRole ?? 'badge', frame.statusPress),
+  ];
 }
 
 /** One row of tabs; slides so the current one stays visible. A group change draws a divider. */

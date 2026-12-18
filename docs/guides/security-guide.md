@@ -63,7 +63,7 @@ Developer allows inserts and updates **without** asking. For production, duplica
 
 ## Review an approval properly
 
-![Private review of a pending delete with its target, client, policy, SQL and parameter](../images/terminal/approval-review.png)
+![Review of a delete: the SQL first, then the parameter, then the client, policy, connection and request](../images/terminal/approval-review.png)
 
 Check four things before you press `y`:
 

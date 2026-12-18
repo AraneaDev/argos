@@ -90,11 +90,11 @@ Ask again:
 
 Argos holds the statement and shows a popup.
 
-![Terminal approval popup with a request ID, expiry time and shortcuts for Review, Deny, Later and Queue](../images/terminal/approval.png)
+![Approval popup for a DELETE on shop with who asked, the time left and the keys Later, Review, Deny and Queue](../images/terminal/approval.png)
 
-Press `v` to review. You see the target, the exact SQL and every value before you can approve.
+Press `v` to review. You see the exact SQL, every value and the target. Press `y` to approve once.
 
-![Exact input of a pending delete: target, client, policy, SQL and parameter](../images/terminal/approval-review.png)
+![Review of a delete: the SQL first, then the parameter, then the client, policy, connection and request](../images/terminal/approval-review.png)
 
 Approval covers this one request. You have two minutes, after which it expires and Claude hears that it was refused. [Review a request](../permissions.md#review-a-request) explains each step.
 

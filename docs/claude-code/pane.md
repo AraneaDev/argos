@@ -31,9 +31,11 @@ The title, the connections and the pending approvals count sit on top, the tabs 
 
 The terminal uses the colours the pane takes from Claude Code's default dark theme, so both look alike. Terminals advertising `COLORTERM=truecolor` or `COLORTERM=24bit` show the exact colours, other terminals the nearest of 256. Your terminal controls the background. Run `NO_COLOR=1 argos tui` to turn off colours.
 
-With the pane open, a new request brings up **Approval required** on any tab. Use Ctrl+X Tab to focus the pane if needed. Press `v` to review, `n` to start a denial, or Esc to return to your work and leave the request pending. Both decisions require confirmation in a private local terminal. [Review a request](../permissions.md#review-a-request)
+A request that needs your approval brings up **Approval required** on any tab. The popup also appears when the pane is closed, about a second after Claude’s call starts to wait, and goes away again after the decision. If you start using the pane in the meantime, it stays open. In a window narrower than 144 columns Claude Code may not place a pane you did not open. You then get a short message: type `/argos` to see the request.
 
-![Approval popup in the pane with the Review, Deny, Later and Queue keys](../images/claude-code/approval.png)
+Use Ctrl+X Tab to focus the pane if needed. Press `v` to review, `n` to start a denial, or Esc to return to your work and leave the request pending. The review opens in a private local terminal, where `y` on the last page approves. [Review a request](../permissions.md#review-a-request)
+
+![Approval popup for a DELETE on shop with who asked, the time left and the keys Later, Review, Deny and Queue](../images/claude-code/approval.png)
 
 The pane and the terminal take the same keys once the pane has the focus:
 
