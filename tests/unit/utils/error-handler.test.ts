@@ -4,25 +4,14 @@
 
 import {
   SQLMCPError,
-  SecurityViolationError,
-  NameCheckError,
   ConnectionError,
   ConfigurationError,
-  ValidationError,
   getErrorMessage,
   sanitizeError,
   sanitizeMessage,
 } from '../../../src/utils/error-handler.js';
 
 describe('error-handler', () => {
-  it('NameCheckError carries its correction and sanitizeError leaves it unchanged', () => {
-    const err = new NameCheckError('m', 'c', { k: 1 });
-    expect(err._code).toBe('NAME_CHECK');
-    expect(err.correction).toBe('c');
-    expect(err.name).toBe('NameCheckError');
-    expect(sanitizeError(err)).toBe('m');
-  });
-
   beforeEach(() => {
     jest.clearAllMocks();
   });
@@ -51,19 +40,6 @@ describe('error-handler', () => {
     });
   });
 
-  describe('SecurityViolationError', () => {
-    it('should set correct code and name', () => {
-      const err = new SecurityViolationError('forbidden');
-      expect(err._code).toBe('SECURITY_VIOLATION');
-      expect(err.name).toBe('SecurityViolationError');
-    });
-
-    it('should accept details', () => {
-      const err = new SecurityViolationError('forbidden', { query: 'DROP TABLE' });
-      expect(err._details).toEqual({ query: 'DROP TABLE' });
-    });
-  });
-
   describe('ConnectionError', () => {
     it('should set correct code and name', () => {
       const err = new ConnectionError('refused');
@@ -77,26 +53,6 @@ describe('error-handler', () => {
       const err = new ConfigurationError('bad config');
       expect(err._code).toBe('CONFIGURATION_ERROR');
       expect(err.name).toBe('ConfigurationError');
-    });
-  });
-
-  describe('ValidationError', () => {
-    it('should set correct code, name, and field', () => {
-      const err = new ValidationError('invalid input', 'email');
-      expect(err._code).toBe('VALIDATION_ERROR');
-      expect(err.name).toBe('ValidationError');
-      expect(err.field).toBe('email');
-      expect(err._details).toEqual({ field: 'email' });
-    });
-
-    it('should default field to unknown', () => {
-      const err = new ValidationError('bad');
-      expect(err.field).toBe('unknown');
-    });
-
-    it('should merge details with field', () => {
-      const err = new ValidationError('bad', 'name', { extra: 'data' });
-      expect(err._details).toEqual({ field: 'name', extra: 'data' });
     });
   });
 
@@ -122,11 +78,6 @@ describe('error-handler', () => {
   // ============================================================================
 
   describe('sanitizeError', () => {
-    it('should return message as-is for SecurityViolationError', () => {
-      const err = new SecurityViolationError('security issue');
-      expect(sanitizeError(err)).toBe('security issue');
-    });
-
     it('should remove password from message', () => {
       const err = new Error('connection failed password=secret123 next');
       const sanitized = sanitizeError(err);
@@ -339,13 +290,6 @@ describe('error-handler', () => {
     it('truncates messages to 500 characters', () => {
       const long = 'a'.repeat(600);
       expect(sanitizeMessage(long)).toBe('a'.repeat(500));
-    });
-  });
-
-  describe('sanitizeError security-violation passthrough', () => {
-    it('returns SecurityViolationError messages verbatim without sanitization', () => {
-      const raw = 'Blocked query containing password=abc123';
-      expect(sanitizeError(new SecurityViolationError(raw))).toBe(raw);
     });
   });
 });

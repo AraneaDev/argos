@@ -64,10 +64,9 @@ async function probe(
   const local = config.type === 'sqlite';
   const ssh = !!(row.sshProfileId || config.ssh_host);
   let stage: Stage = 'credentials';
-  const manager = new ConnectionManager(tunnels, undefined, undefined, {
+  const manager = new ConnectionManager(tunnels, {
     id,
     signal,
-    maxBatchSize: row.extension.max_batch_size,
     async resolve() {
       const resolved = await service.references.resolve(row);
       signal.throwIfAborted();
@@ -108,7 +107,7 @@ async function probe(
     manager.initialize({ [id]: config });
     await manager.getConnection(id);
     signal.throwIfAborted();
-    if (!local) await manager.executeQuery(id, 'SELECT 1');
+    if (!local) await manager.ping(id);
     checks.set('database', 'passed');
   } catch {
     if (!manager.getPrivileges(id)) checks.set(stage, 'failed');

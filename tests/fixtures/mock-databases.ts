@@ -1,10 +1,5 @@
 import { DatabaseAdapter } from '../../src/database/adapters/base.js';
-import type {
-  DatabaseConfig,
-  QueryResult,
-  DatabaseSchema,
-  DatabaseConnection,
-} from '../../src/types/database.js';
+import type { DatabaseConfig, QueryResult, DatabaseConnection } from '../../src/types/database.js';
 
 /**
  * Mock database adapter for testing
@@ -15,7 +10,6 @@ export class MockDatabaseAdapter extends DatabaseAdapter {
   private shouldTimeout = false;
   private connectionDelay = 100;
   private queryDelay = 50;
-  private mockSchema: DatabaseSchema | null = null;
   private queryHistory: Array<{ query: string; params?: any[]; timestamp: Date }> = [];
 
   constructor(config: DatabaseConfig) {
@@ -30,13 +24,11 @@ export class MockDatabaseAdapter extends DatabaseAdapter {
     shouldTimeout?: boolean;
     connectionDelay?: number;
     queryDelay?: number;
-    mockSchema?: DatabaseSchema;
   }): void {
     this.shouldFailConnection = options.shouldFailConnection ?? false;
     this.shouldTimeout = options.shouldTimeout ?? false;
     this.connectionDelay = options.connectionDelay ?? 100;
     this.queryDelay = options.queryDelay ?? 50;
-    this.mockSchema = options.mockSchema ?? null;
   }
 
   async connect(): Promise<DatabaseConnection> {
@@ -108,14 +100,6 @@ export class MockDatabaseAdapter extends DatabaseAdapter {
     // Mock transaction rollback
   }
 
-  buildExplainQuery(query: string): string {
-    return `EXPLAIN ${query}`;
-  }
-
-  fingerprintQuery(): string {
-    return 'SELECT 1 AS argos_fingerprint';
-  }
-
   protected extractFieldNames(result: unknown): string[] {
     if (typeof result === 'object' && result !== null && 'fields' in result) {
       return (result as any).fields || [];
@@ -128,151 +112,6 @@ export class MockDatabaseAdapter extends DatabaseAdapter {
       return (result as any).rows || [];
     }
     return [];
-  }
-
-  async captureSchema(connection: DatabaseConnection): Promise<DatabaseSchema> {
-    if (this.mockSchema) {
-      return this.mockSchema;
-    }
-
-    // Return default mock schema
-    const schema: DatabaseSchema = {
-      database: 'mock_database',
-      type: 'postgresql',
-      captured_at: new Date().toISOString(),
-      tables: {
-        users: {
-          name: 'users',
-          type: 'table',
-          comment: 'User accounts table',
-          columns: [
-            {
-              name: 'id',
-              type: 'integer',
-              nullable: false,
-              default: "nextval('users_id_seq'::regclass)",
-              max_length: null,
-              precision: null,
-              scale: null,
-              comment: 'Primary key',
-              key: 'PRI',
-              extra: 'auto_increment',
-            },
-            {
-              name: 'name',
-              type: 'varchar',
-              nullable: false,
-              default: null,
-              max_length: 255,
-              precision: null,
-              scale: null,
-              comment: 'User full name',
-              key: '',
-              extra: '',
-            },
-            {
-              name: 'email',
-              type: 'varchar',
-              nullable: true,
-              default: null,
-              max_length: 255,
-              precision: null,
-              scale: null,
-              comment: 'User email address',
-              key: 'UNI',
-              extra: '',
-            },
-          ],
-        },
-        posts: {
-          name: 'posts',
-          type: 'table',
-          comment: 'Blog posts table',
-          columns: [
-            {
-              name: 'id',
-              type: 'integer',
-              nullable: false,
-              default: "nextval('posts_id_seq'::regclass)",
-              max_length: null,
-              precision: null,
-              scale: null,
-              comment: 'Primary key',
-              key: 'PRI',
-              extra: 'auto_increment',
-            },
-            {
-              name: 'user_id',
-              type: 'integer',
-              nullable: false,
-              default: null,
-              max_length: null,
-              precision: null,
-              scale: null,
-              comment: 'Foreign key to users table',
-              key: 'MUL',
-              extra: '',
-            },
-            {
-              name: 'title',
-              type: 'varchar',
-              nullable: false,
-              default: null,
-              max_length: 255,
-              precision: null,
-              scale: null,
-              comment: 'Post title',
-              key: '',
-              extra: '',
-            },
-            {
-              name: 'content',
-              type: 'text',
-              nullable: true,
-              default: null,
-              max_length: null,
-              precision: null,
-              scale: null,
-              comment: 'Post content',
-              key: '',
-              extra: '',
-            },
-          ],
-        },
-      },
-      views: {
-        user_post_count: {
-          name: 'user_post_count',
-          type: 'view',
-          comment: 'View showing user post counts',
-          columns: [
-            { name: 'id', type: 'integer', nullable: false, default: null, comment: 'User ID' },
-            {
-              name: 'name',
-              type: 'varchar',
-              nullable: false,
-              default: null,
-              max_length: 255,
-              comment: 'User name',
-            },
-            {
-              name: 'post_count',
-              type: 'bigint',
-              nullable: false,
-              default: null,
-              comment: 'Number of posts',
-            },
-          ],
-        },
-      },
-      summary: {
-        table_count: 2,
-        view_count: 1,
-        total_columns: 8,
-      },
-    };
-
-    return schema;
   }
 
   private generateMockResult(query: string, params: unknown[] = []): QueryResult {

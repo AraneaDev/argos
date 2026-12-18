@@ -34,16 +34,6 @@ export function stopPolling() {
   insight.reset()
 }
 
-export async function refreshOverview(io: Port): Promise<void> {
-  port = io
-  await insight.refreshOverview()
-}
-
-export async function refreshDetail(io: Port): Promise<void> {
-  port = io
-  await insight.refreshDetail()
-}
-
 async function stillOpen(io: Port, gen: number) {
   const panes = await io.ui.panes()
   if (generation !== gen) return false

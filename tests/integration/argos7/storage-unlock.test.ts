@@ -248,8 +248,7 @@ test('reviewed plaintext conversion publishes an independent encrypted backup wi
     secret,
     readFileSync(join(destination, 'storage.kdf'), 'utf8').slice(3)
   );
-  const restored = await openStores(join(root, 'restore'), key);
-  restored.restore(destination);
+  const restored = await openStores(destination, key);
   expect(restored.cache.get('k')).toBe(canary);
   expect(restored.activity.get('k')).toBe(canary);
   expect(restored.config.entries('audit:').map(([, event]) => event)).toContainEqual(

@@ -2,15 +2,7 @@
  * RedactionManager - Handles field redaction for sensitive data protection
  */
 
-import type {
-  DatabaseRedactionConfig,
-  FieldRedactionRule,
-  QueryResult,
-  QueryResultWithRedaction,
-  RedactionResult,
-} from '../types/index.js';
-import { getLogger } from '../utils/logger.js';
-import { getErrorMessage } from '../utils/error-handler.js';
+import type { DatabaseRedactionConfig, FieldRedactionRule } from '../types/index.js';
 
 // ============================================================================
 // Redaction Pattern Implementations
@@ -170,192 +162,16 @@ export class RedactionPatterns {
  */
 export class RedactionManager {
   private rules: Map<string, FieldRedactionRule>;
-  private defaultRedaction?: DatabaseRedactionConfig['default_redaction'];
-  private logAccess: boolean;
-  private auditQueries: boolean;
   private caseSensitive: boolean;
-  private readonly logger?: ReturnType<typeof getLogger>;
 
-  constructor(config: DatabaseRedactionConfig, quiet = false) {
-    if (!quiet) this.logger = getLogger();
+  constructor(config: DatabaseRedactionConfig) {
     this.rules = new Map();
-    this.logAccess = config.log_redacted_access ?? false;
-    this.auditQueries = config.audit_redacted_queries ?? false;
     this.caseSensitive = config.case_sensitive_matching ?? false;
-    this.defaultRedaction = config.default_redaction;
 
     // Build rules map for efficient lookups
     for (const rule of config.rules) {
       this.addRule(rule);
     }
-
-    this.logger?.info('RedactionManager initialized', {
-      ruleCount: this.rules.size,
-      logAccess: this.logAccess,
-      auditQueries: this.auditQueries,
-      caseSensitive: this.caseSensitive,
-    });
-  }
-
-  /**
-   * Apply redaction rules to a query result.
-   * @param results - the query result to redact
-   * @param query - the executed SQL (optional); used to resolve aliased/expression columns
-   *   back to their source column so `SELECT ssn AS x` cannot bypass a rule keyed on `ssn`.
-   */
-  redactResults(results: QueryResult, query?: string): QueryResultWithRedaction {
-    if (!results.rows || results.rows.length === 0) {
-      return results;
-    }
-
-    const redactionResult: RedactionResult = {
-      fields_redacted: [],
-      redaction_count: 0,
-      rules_applied: [],
-      warnings: [],
-    };
-
-    // Map any output alias whose source expression references a protected column to the
-    // matching rule, so aliasing/wrapping a redacted column still redacts the output.
-    const aliasedRules = this.computeAliasedRules(query);
-
-    // Process each row
-    const redactedRows = results.rows.map((row) =>
-      this.redactRow(row, results.fields, redactionResult, aliasedRules)
-    );
-
-    // Remove duplicates from tracking arrays
-    redactionResult.fields_redacted = [...new Set(redactionResult.fields_redacted)];
-    redactionResult.rules_applied = [...new Set(redactionResult.rules_applied)];
-
-    // Log redacted access if configured
-    if (this.logAccess && redactionResult.redaction_count > 0) {
-      this.logger?.info('Redacted field access', {
-        fields_redacted: redactionResult.fields_redacted,
-        redaction_count: redactionResult.redaction_count,
-        rules_applied: redactionResult.rules_applied,
-      });
-    }
-
-    return {
-      ...results,
-      rows: redactedRows,
-      redaction: redactionResult.redaction_count > 0 ? redactionResult : undefined,
-    };
-  }
-
-  /**
-   * Build a map of output-alias -> redaction rule for any top-level SELECT-list item whose
-   * source expression references a protected column. Defeats the `SELECT ssn AS x` /
-   * `SELECT substr(ssn,1,9) AS c` alias bypass (FIND-104). Best-effort regex parsing: it
-   * covers explicit `AS` aliases and expression aliases in the outer select list. It does
-   * NOT resolve columns renamed inside subqueries/CTEs — a documented residual limitation;
-   * database column-level GRANTs remain the robust control.
-   * @param query - the executed SQL (may be undefined)
-   * @returns map of aliased output field name to the rule that should redact it
-   */
-  private computeAliasedRules(query?: string): Map<string, FieldRedactionRule> {
-    const map = new Map<string, FieldRedactionRule>();
-    if (!query || typeof query !== 'string') return map;
-
-    // Isolate the top-level SELECT list (between the first SELECT and its FROM).
-    const m = query.match(/\bSELECT\b(?:\s+(?:ALL|DISTINCT))?([\s\S]*?)\bFROM\b/i);
-    if (!m || !m[1]) return map;
-
-    // Split the list on top-level commas (ignore commas nested inside parentheses).
-    const items: string[] = [];
-    let depth = 0;
-    let current = '';
-    for (const ch of m[1]) {
-      if (ch === '(') depth++;
-      else if (ch === ')') depth = Math.max(0, depth - 1);
-      if (ch === ',' && depth === 0) {
-        items.push(current);
-        current = '';
-      } else {
-        current += ch;
-      }
-    }
-    if (current.trim()) items.push(current);
-
-    for (const raw of items) {
-      const item = raw.trim();
-      if (!item || item === '*') continue;
-
-      let alias: string | undefined;
-      let source = item;
-      const asMatch = item.match(/^([\s\S]*?)\s+AS\s+["'`[]?([A-Za-z_]\w*)["'`\]]?\s*$/i);
-      if (asMatch) {
-        source = asMatch[1];
-        alias = asMatch[2];
-      } else {
-        // Bare alias only when the item is clearly an expression (operator/call/paren/dot)
-        // followed by a trailing identifier — avoids misreading a plain column name.
-        const bare = item.match(/^([\s\S]*[\s)])([A-Za-z_]\w*)$/);
-        if (bare && /[()+\-*/%.]|\bCASE\b|\bWHEN\b/i.test(bare[1])) {
-          source = bare[1];
-          alias = bare[2];
-        }
-      }
-      if (!alias) continue;
-
-      // If any identifier in the source expression matches a redaction rule, redact the alias.
-      const identifiers = source.match(/[A-Za-z_]\w*/g) || [];
-      for (const id of identifiers) {
-        const rule = this.shouldRedactField(id);
-        if (rule) {
-          map.set(alias, rule);
-          break;
-        }
-      }
-    }
-
-    return map;
-  }
-
-  /**
-   * Apply redaction rules to a single row
-   */
-  private redactRow(
-    row: Record<string, unknown>,
-    fieldNames: string[],
-    redactionResult: RedactionResult,
-    aliasedRules?: Map<string, FieldRedactionRule>
-  ): Record<string, unknown> {
-    const redactedRow = { ...row };
-
-    for (const fieldName of fieldNames) {
-      // Match on the output field name, OR — when the query aliased/wrapped a protected
-      // source column under this output name — the rule resolved from that source (FIND-104).
-      const rule = this.shouldRedactField(fieldName) ?? aliasedRules?.get(fieldName) ?? null;
-      if (rule && fieldName in row) {
-        const originalValue = row[fieldName];
-
-        // Only redact non-null values (but redact empty strings)
-        if (originalValue !== null && originalValue !== undefined) {
-          try {
-            const redactedValue = this.applyRedaction(originalValue, rule);
-
-            redactedRow[fieldName] = redactedValue;
-            redactionResult.fields_redacted.push(fieldName);
-            redactionResult.redaction_count++;
-            redactionResult.rules_applied.push(rule.field_pattern);
-          } catch (error) {
-            // Fail closed: if redaction throws, do NOT return the original sensitive
-            // value. Replace it with a safe placeholder so nothing leaks.
-            redactedRow[fieldName] = '[REDACTION_ERROR]';
-            redactionResult.fields_redacted.push(fieldName);
-            redactionResult.redaction_count++;
-            const errorMsg = `Failed to redact field '${fieldName}': ${getErrorMessage(error)}`;
-            redactionResult.warnings = redactionResult.warnings || [];
-            redactionResult.warnings.push(errorMsg);
-            this.logger?.warning('Redaction error', { field: fieldName, error: errorMsg });
-          }
-        }
-      }
-    }
-
-    return redactedRow;
   }
 
   /**
@@ -394,8 +210,8 @@ export class RedactionManager {
           if (regex.test(fieldName)) {
             return rule;
           }
-        } catch (error) {
-          this.logger?.warning('Invalid regex pattern in redaction rule', { pattern, error });
+        } catch {
+          // An invalid pattern matches nothing.
         }
       }
     }
@@ -436,12 +252,10 @@ export class RedactionManager {
             rule.replacement_text || '[REDACTED]'
           );
         } else {
-          this.logger?.warning('Custom redaction rule missing custom_pattern', { rule });
           return RedactionPatterns.fullMask(stringValue, maskChar);
         }
 
       default:
-        this.logger?.warning('Unknown redaction type', { redaction_type: rule.redaction_type });
         return RedactionPatterns.fullMask(stringValue, maskChar);
     }
   }
@@ -472,7 +286,6 @@ export class RedactionManager {
   private addRule(rule: FieldRedactionRule): void {
     // Validate rule
     if (!rule.field_pattern) {
-      this.logger?.warning('Redaction rule missing field_pattern', { rule });
       return;
     }
 

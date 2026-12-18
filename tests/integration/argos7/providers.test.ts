@@ -66,16 +66,14 @@ test('external identity unavailable at connection time', async () => {
   );
 });
 
-test('explicit connection override reads current service environment each time', async () => {
+test('an environment reference reads current service environment each time', async () => {
   const env = { EXAMPLE: 'one' };
   const providers = createProviders(stores.config, {
     env,
     lookup: () => ({ provider: 'environment', name: 'EXAMPLE' }),
   });
-  const override = { provider: 'environment', id: 'example' } as const;
-  const connection = { credential: override };
-  const resolve = () =>
-    providers.resolveForConnection(stagedRef('vault', owner), connection.credential);
+  const ref = { provider: 'environment', id: 'example' } as const;
+  const resolve = () => providers.resolveSecret(ref);
   expect(Buffer.from(await resolve()).toString()).toBe('one');
   env.EXAMPLE = 'two';
   expect(Buffer.from(await resolve()).toString()).toBe('two');

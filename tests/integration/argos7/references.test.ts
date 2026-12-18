@@ -169,17 +169,13 @@ test('agent socket reaches ssh2 and stays out of stored metadata', async () => {
     );
   const { connectionManager, sshTunnelManager } = await service.acquire('alpha', 7);
   const tunnel = jest.spyOn(sshTunnelManager, 'createTunnel').mockRejectedValue(Error('stop'));
-  await expect(connectionManager.createConnection('alpha', row.config)).rejects.toThrow(
-    /connection failed/i
-  );
+  await expect(connectionManager.createConnection('alpha')).rejects.toThrow(/connection failed/i);
   const options = await sshTunnelManager['buildSSHConnectOptions'](
     tunnel.mock.calls[0][1].sshConfig
   );
   expect(options.agent).toBe('/agent-socket');
   expect(options.agentForward).toBeFalsy();
-  expect(
-    JSON.stringify([connectionManager.getDatabaseConfig('alpha'), references.catalog()])
-  ).not.toMatch(/canary|agent-socket/);
+  expect(JSON.stringify(references.catalog())).not.toMatch(/canary|agent-socket/);
 });
 
 test('imported limits, credentials and inline SSH survive activation', async () => {
@@ -215,18 +211,16 @@ max_batch_size=1`,
     max_rows: 17,
   });
   await connections.saveConnection({ ...row, enabled: true }, 1);
-  const { securityManager, connectionManager } = await service.acquire(row.id, 2);
+  const { securityManager } = await service.acquire(row.id, 2);
   expect(
     securityManager.validateSelectOnlyQuery(
       'SELECT * FROM a JOIN b ON a.id=b.id JOIN c ON b.id=c.id'
     ).allowed
   ).toBe(false);
-  await expect(
-    connectionManager.executeBatch(row.id, [{ query: 'SELECT 1' }, { query: 'SELECT 2' }])
-  ).rejects.toThrow(/batch size/i);
+  expect(row.extension.max_batch_size).toBe(1);
 });
 
-test('rotation fences active batches before statement two and drains the old pool', async () => {
+test('rotation retires an open connection and drains its pool', async () => {
   const { connections, references } = service;
   const row = newConnection('postgresql');
   row.name = 'db';
@@ -247,22 +241,18 @@ test('rotation fences active batches before statement two and drains the old poo
   Object.assign(row.config, { host: 'db', database: 'app', username: 'reader' });
   await connections.saveConnection(row, 2);
   const { connectionManager } = await service.acquire(row.id, 3);
-  const executeQuery = jest.fn(async () => {
-    await references.replaceReference(database.id, 3, next);
-    return { rows: [] };
-  });
   const destroyPool = jest.fn(async () => undefined);
   jest.spyOn(AdapterFactory, 'createAdapter').mockReturnValue({
     connect: async () => ({}),
     probePrivileges: async () => ({ error: 'unknown' }),
     disconnect: async () => undefined,
-    executeQuery,
+    isConnected: () => true,
     destroyPool,
   } as unknown as ReturnType<typeof AdapterFactory.createAdapter>);
-  await expect(
-    connectionManager.executeBatch(row.id, [{ query: 'SELECT 1' }, { query: 'SELECT 2' }])
-  ).rejects.toThrow(/revision/);
-  expect(executeQuery).toHaveBeenCalledTimes(1);
+  await connectionManager.getConnection(row.id);
+  expect(connectionManager.getAdapter(row.id)).toBeDefined();
+  await references.replaceReference(database.id, 3, next);
+  expect(connectionManager.getAdapter(row.id)).toBeUndefined();
   await expect(connectionManager.getConnection(row.id)).rejects.toThrow(/revision/);
   expect((await service.acquire(row.id, 4)).connectionManager).not.toBe(connectionManager);
   await service.close();

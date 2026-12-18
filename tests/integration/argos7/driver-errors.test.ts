@@ -23,10 +23,9 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks());
 
 test('a disconnect while checked out is contained and only the next request reopens', async () => {
-  const manager = new ConnectionManager(new EnhancedSSHTunnelManager(), undefined, undefined, {
+  const manager = new ConnectionManager(new EnhancedSSHTunnelManager(), {
     id: 'db',
     signal: new AbortController().signal,
-    maxBatchSize: 1,
     resolve: async () => config,
   });
   manager.initialize({ db: config });

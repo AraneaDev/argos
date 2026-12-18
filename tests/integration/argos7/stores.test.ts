@@ -96,15 +96,14 @@ test('live journals, temp files and verified backups contain no application plai
     for (const store of [stores.config, stores.activity, stores.cache]) store.clear();
     expect(scan().filter((file) => file.endsWith('-journal'))).toHaveLength(3);
   });
-  stores.restore(backup);
-  expect(stores.cache.get(canary)).toBe(canary.repeat(500));
+  const copy = await openStores(backup, key);
+  expect(copy.cache.get(canary)).toBe(canary.repeat(500));
+  copy.close();
   scan();
   const db = new DatabaseSync(join(backup, 'cache.db'));
   db.exec('UPDATE records SET payload=zeroblob(50)');
   db.close();
-  stores.config.set('after', 1);
-  expect(() => stores.restore(backup)).toThrow();
-  expect(stores.config.get('after')).toBe(1);
+  await expect(openStores(backup, key).then((damaged) => damaged.verify())).rejects.toThrow();
 });
 
 test('plain stores require explicit conversion', async () => {
@@ -201,21 +200,13 @@ test('a backup cannot inherit cleanup authority over a native credential being s
   }
 });
 
-test('restore rejects pending cleanup in either home and backup rejects interrupted cleanup', async () => {
+test('backup rejects interrupted credential cleanup', async () => {
   stores = await openStores(home, key);
-  const backup = join(home, 'copy');
   const pending = 'migration:pending:cleanup';
-  stores.backup(backup);
   stores.config.set(pending, 'vault');
-  expect(() => stores.restore(backup)).toThrow(/credential/i);
   expect(() => stores.backup(join(home, 'new'))).toThrow(/credential/i);
   expect(stores.config.delete(pending)).toBe(true);
-  const old = await openStores(backup, key);
-  old.config.set(pending, 'native');
-  old.close();
-  stores.config.set('sentinel', 1);
-  expect(() => stores.restore(backup)).toThrow(/credential/i);
-  expect(stores.config.get('sentinel')).toBe(1);
+  expect(() => stores.backup(join(home, 'new'))).not.toThrow();
 });
 
 test.each([false, true])(
@@ -256,11 +247,9 @@ test.each([false, true])(
       ['connection:a', 1],
       ['connection:b', 2],
     ]);
-    const backup = join(home, 'copy');
-    stores.backup(backup);
     stores.config.delete('connection:a');
     expect(list()).toEqual([['connection:b', 2]]);
-    stores.restore(backup);
+    stores.config.set('connection:a', 1);
     checkReads();
     stores.close();
     stores = await openStores(home, storageKey);

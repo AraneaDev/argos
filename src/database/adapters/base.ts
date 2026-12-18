@@ -6,11 +6,8 @@ import type {
   DatabaseConnection,
   DatabaseConfig,
   QueryResult,
-  DatabaseSchema,
-  ForeignKey,
   DatabaseTypeString,
 } from '../../types/index.js';
-import { RedactionManager } from '../../classes/RedactionManager.js';
 import type { PrivilegeReport } from '../privileges.js';
 
 // ============================================================================
@@ -28,7 +25,6 @@ export interface ManagedQuery {
 export abstract class DatabaseAdapter {
   protected config: DatabaseConfig;
   protected connectionTimeout: number;
-  protected redactionManager?: RedactionManager;
 
   /** Whether opening this adapter requires TLS, after tunnel host substitution. */
   requiresTls(): boolean {
@@ -43,11 +39,6 @@ export abstract class DatabaseAdapter {
         : typeof config.timeout === 'string'
           ? parseInt(config.timeout, 10) || 30000
           : 30000;
-
-    // Initialize redaction manager if configured
-    if (config.redaction?.enabled) {
-      this.redactionManager = new RedactionManager(config.redaction);
-    }
   }
 
   // ============================================================================
@@ -77,10 +68,8 @@ export abstract class DatabaseAdapter {
    */
   abstract disconnect(_connection: DatabaseConnection): Promise<void>;
 
-  /**
-   * Capture schema information from the database
-   */
-  abstract captureSchema(_connection: DatabaseConnection): Promise<DatabaseSchema>;
+  /** Close the pool behind the connection. Only pooled drivers have one. */
+  destroyPool?(): Promise<void>;
 
   /**
    * Test if the connection is still alive
@@ -113,48 +102,11 @@ export abstract class DatabaseAdapter {
   abstract rollbackTransaction(_connection: DatabaseConnection): Promise<void>;
 
   /**
-   * Build an EXPLAIN query for performance analysis
-   */
-  abstract buildExplainQuery(_query: string): string;
-
-  /**
-   * Cheap query returning one row with a column named argos_fingerprint (plus an optional n)
-   * that changes whenever the schema changes.
-   */
-  abstract fingerprintQuery(): string;
-
-  /**
    * Ask the database what this connection's role may do, with read-only queries.
    * Engines without a probe say so by throwing; the caller treats that as unknown.
    */
   public async probePrivileges(_connection: DatabaseConnection): Promise<PrivilegeReport> {
     throw new Error(`no privilege probe for ${this.config.type}`);
-  }
-
-  // ============================================================================
-  // Performance Analysis
-  // ============================================================================
-
-  /**
-   * Produce dialect-specific advice about the plan that buildExplainQuery() asked for.
-   * The adapter owns this because only it knows the shape of its own EXPLAIN output.
-   * Adapters with nothing dialect-specific to say inherit this empty default.
-   * @param _explainResult - the result of running buildExplainQuery()
-   * @param _query - the original query the plan was produced for
-   * @returns zero or more recommendation lines
-   */
-  public getPerformanceRecommendations(_explainResult: QueryResult, _query: string): string[] {
-    return [];
-  }
-
-  /**
-   * Flatten an execution plan into a single lowercase string for keyword matching.
-   */
-  protected flattenExplainPlan(explainResult: QueryResult): string {
-    return explainResult.rows
-      .map((row) => Object.values(row).join(' '))
-      .join(' ')
-      .toLowerCase();
   }
 
   // ============================================================================
@@ -303,15 +255,13 @@ export abstract class DatabaseAdapter {
    * @param observedRowCount - number of rows actually seen (>= rows.length)
    * @param truncated - whether more rows existed beyond the cap
    * @param startTime - Date.now() captured at query start
-   * @param query - the executed SQL (for alias-aware redaction)
-   * @returns the normalized, optionally-redacted result
+   * @returns the normalized result
    */
   protected buildStreamedResult(
     rows: Record<string, unknown>[],
     observedRowCount: number,
     truncated: boolean,
-    startTime: number,
-    query?: string
+    startTime: number
   ): QueryResult {
     // No length check: Object.keys of the ?? {} fallback is already [] for an
     // empty result, so guarding on rows.length only restated it.
@@ -323,23 +273,15 @@ export abstract class DatabaseAdapter {
       truncated,
       execution_time_ms: Date.now() - startTime,
     };
-    if (this.redactionManager) {
-      return this.redactionManager.redactResults(baseResult, query);
-    }
     return baseResult;
   }
 
   /**
-   * Normalize query result to standard format with optional redaction
+   * Normalize query result to standard format
    */
-  protected normalizeQueryResult(
-    rawResult: unknown,
-    startTime: number,
-    maxRows?: number,
-    query?: string
-  ): QueryResult {
+  protected normalizeQueryResult(rawResult: unknown, startTime: number): QueryResult {
     const executionTime = Date.now() - startTime;
-    const cap = maxRows ?? this.getMaxRows();
+    const cap = this.getMaxRows();
 
     // Extract rows - implementation varies by adapter
     const rawRows = this.extractRawRows(rawResult);
@@ -357,12 +299,6 @@ export abstract class DatabaseAdapter {
       execution_time_ms: executionTime,
     };
 
-    // Apply redaction if configured
-    if (this.redactionManager) {
-      const redactedResult = this.redactionManager.redactResults(baseResult, query);
-      return redactedResult;
-    }
-
     return baseResult;
   }
 
@@ -370,68 +306,4 @@ export abstract class DatabaseAdapter {
    * Extract raw rows from database-specific result (implementation varies by adapter)
    */
   protected abstract extractRawRows(_result: unknown): unknown[];
-
-  // ============================================================================
-  // Helper Methods for Schema Capture
-  // ============================================================================
-
-  /**
-   * Create a base schema object
-   */
-  protected createBaseSchema(databaseName: string): DatabaseSchema {
-    return {
-      database: databaseName,
-      type: this.getType(),
-      captured_at: new Date().toISOString(),
-      tables: {},
-      views: {},
-      summary: {
-        table_count: 0,
-        view_count: 0,
-        total_columns: 0,
-      },
-    };
-  }
-
-  /**
-   * Update schema summary statistics
-   */
-  protected updateSchemaSummary(schema: DatabaseSchema): void {
-    schema.summary.table_count = Object.keys(schema.tables).length;
-    schema.summary.view_count = Object.keys(schema.views).length;
-    schema.summary.total_columns = [
-      ...Object.values(schema.tables),
-      ...Object.values(schema.views),
-    ].reduce((total, table) => total + table.columns.length, 0);
-  }
-
-  /**
-   * Attach primary keys, foreign keys and row estimates to the captured base
-   * tables. Missing or negative estimates (engines report -1 for "unknown")
-   * become null.
-   */
-  protected applyTableRelations(
-    schema: DatabaseSchema,
-    primaryKeys: Map<string, string[]>,
-    foreignKeys: Map<string, ForeignKey[]>,
-    estimates: Map<string, unknown>
-  ): void {
-    for (const table of Object.values(schema.tables)) {
-      const pk = primaryKeys.get(table.name) ?? [];
-      table.primary_key = pk;
-      table.foreign_keys = foreignKeys.get(table.name) ?? [];
-      const raw = estimates.get(table.name);
-      const estimate = raw === null || raw === undefined ? NaN : Number(raw);
-      table.row_estimate = Number.isFinite(estimate) && estimate >= 0 ? estimate : null;
-      for (const column of table.columns) {
-        if (pk.includes(column.name)) {
-          column.key = 'PRI';
-        }
-      }
-    }
-  }
-
-  // ============================================================================
-  // Redaction Management Methods
-  // ============================================================================
 }

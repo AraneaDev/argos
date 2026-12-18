@@ -34,7 +34,6 @@ export interface Stores {
   backup(destination: string, newKey?: Uint8Array): void;
   verify(): void;
   checkPermissions(): void;
-  restore(source: string): void;
   close(): void;
 }
 
@@ -314,19 +313,6 @@ function openPaths(home: string, paths: string[], fresh: boolean, input?: Uint8A
         } catch (error) {
           rmSync(staged, { recursive: true, force: true });
           throw error;
-        }
-      },
-      restore(source: string) {
-        check();
-        if (ensurePrivateHome(source) === home) throw new Error('Expected independent backup');
-        const copy = connect(source, key, true);
-        try {
-          copy.transaction(() => {
-            copy.verify();
-            replace(copy);
-          });
-        } finally {
-          copy.close();
         }
       },
     };
