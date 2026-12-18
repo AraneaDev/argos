@@ -97,14 +97,14 @@ test('the pane colours preserve the same controls and focus in every terminal mo
     delete process.env.NO_COLOR;
     delete process.env.COLORTERM;
     const basic = draw();
-    expect(basic).toContain('\x1b[1;38;5;173margos');
-    expect(basic).toContain('\x1b[38;5;246m');
+    expect(basic).toContain('\x1b[1;38;5;174margos');
+    expect(basic).toContain('\x1b[38;5;248m');
     for (const mode of ['truecolor', '24bit']) {
       process.env.COLORTERM = mode;
       const rich = draw();
       expect(rich).toContain('\x1b[1;38;2;215;119;87margos');
-      expect(rich).toContain('\x1b[38;2;153;153;153m');
-      expect(rich).toContain('48;2;55;55;55m› ');
+      expect(rich).toContain('\x1b[38;2;168;168;168m');
+      expect(rich).toContain('48;2;48;48;48m› ');
       expect(stripVTControlCharacters(rich)).toBe(stripVTControlCharacters(basic));
     }
     process.env.NO_COLOR = '1';

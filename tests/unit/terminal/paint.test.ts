@@ -23,7 +23,7 @@ describe('paintRows', () => {
     process.env.COLORTERM = 'truecolor';
     delete process.env.NO_COLOR;
     const [, body] = paintRows(rows);
-    expect(body).toContain('\x1b[1;38;2;177;185;249;48;2;55;55;55m› analytics\x1b[0m');
+    expect(body).toContain('\x1b[1;38;2;177;185;249;48;2;48;48;48m› analytics\x1b[0m');
   });
 
   it('draws plain text under NO_COLOR and keeps the selection marker', () => {
@@ -74,5 +74,27 @@ describe('trailing padding', () => {
     ]);
     expect(plain).toBe('text ');
     expect(selected).toBe('› item  ');
+  });
+});
+
+describe('the open tab and the approvals badge', () => {
+  const saved = { ...process.env };
+  afterEach(() => {
+    process.env = { ...saved };
+  });
+  it('are coloured text without a fill, which some themes make unreadable', () => {
+    process.env.COLORTERM = 'truecolor';
+    delete process.env.NO_COLOR;
+    const [line] = paintRows([
+      {
+        key: 'x',
+        segments: [
+          { text: '1 Queries', role: 'tab' },
+          { text: 'Approvals (0)', role: 'badge' },
+        ],
+      },
+    ]);
+    expect(line).toContain('1 Queries');
+    expect(line).not.toContain('48;2;');
   });
 });
