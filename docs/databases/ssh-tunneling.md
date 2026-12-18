@@ -3,8 +3,8 @@
 Reach a database on a private network through a bastion. Argos opens the tunnel, verifies the server and closes it again. You do not need to run `ssh -L` yourself.
 
 ```text
-Argos service  --SSH-->  bastion.example.test  --TCP-->  db.internal:5432
-127.0.0.1                 checks your key                  sees the bastion
+Argos  --SSH-->  bastion.example.test  --TCP-->  db.internal:5432
+                 checks your key                 sees the bastion
 ```
 
 ## Before you start

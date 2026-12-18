@@ -1,541 +1,129 @@
 # Contributing to Argos
 
-Thank you for your interest in contributing to Argos! This guide covers coding standards, project structure, and the review expectations for a change.
+Bug reports, documentation, tests and code are all welcome. This page takes you from an idea to a merged change. [CONTRIBUTING.md](../../CONTRIBUTING.md) in the repository has the details of commits, hooks and releases.
 
-> For the mechanics — commit message format, the git hooks, and how a release is cut — see [CONTRIBUTING.md](../../CONTRIBUTING.md) in the repository root.
+## Ways to help
 
-## How to Contribute
+- **Report a bug.** A good report is often half the fix.
+- **Improve a page.** If you had to look something up twice, the docs can be better.
+- **Add a test** for something that could break unnoticed.
+- **Fix or build something.** For anything larger than a small fix, open an issue first. Then you know it fits before you spend an evening on it.
 
-There are many ways to contribute to this project:
+Read [the design decisions](../architecture/design-decisions.md) before you propose a new feature. Some things are left out on purpose, such as an SQL editor and automatic retries.
 
-- ** Report bugs** - Help us identify and fix issues
-- ** Suggest features** - Propose new functionality or improvements
-- ** Improve documentation** - Help make our docs clearer and more comprehensive
-- ** Submit code** - Fix bugs, implement features, or optimize performance
-- ** Write tests** - Improve test coverage and reliability
-- ** Enhance UI/UX** - Improve the managed terminal and user experience
+## Set up
 
-## Getting Started
+```bash
+git clone https://github.com/AraneaDev/argos.git
+cd argos
+npm install
+npm run build
+```
 
-### Prerequisites
+[Development setup](development-setup.md) covers a separate managed home for testing and the scripts you will use.
 
-- **Node.js 24.15+** and **npm 10+**
-- **Git** for version control
-- **TypeScript** knowledge for code contributions
-- Access to test databases (PostgreSQL, MySQL, SQLite, SQL Server)
+## Make a change
 
-### Development Setup
+1. Create a branch. The pre-commit hook refuses commits on `main`.
 
-1. **Clone the Repository**
- ```bash
- git clone <repository-url>
- cd argos
- ```
+```bash
+git checkout -b fix/short-description
+```
 
-2. **Install Dependencies**
- ```bash
- npm install
- ```
+2. Make the change and add a test that fails without it. [Testing guide](testing-guide.md) helps you choose the kind of test.
+3. Update the docs if behaviour, a message or a screen changed.
+4. Run everything:
 
-3. **Build the Project**
- ```bash
- # Development build with watch mode
- npm run dev
- 
- # Or one-time build
- npm run build
- ```
+```bash
+npm run validate
+npm run validate-docs
+```
 
-4. **Set Up Test Environment**
- ```bash
- node dist/cli.js setup --encrypt --managed-home "$(mktemp -d)"
- ```
+5. Commit with a [Conventional Commit](../../CONTRIBUTING.md#commits) message and open a pull request.
 
-5. **Run Tests**
- ```bash
- # Run all tests
- npm test
- 
- # Run with coverage
- npm run test:coverage
- 
- # Watch mode for development
- npm run test:watch
- ```
+```bash
+git add src/policy/evaluate.ts tests/unit/security-manager.test.ts
+git commit -m "fix: refuse a comment that hides a second statement"
+```
 
-### Development Workflow
+Add files by name. `git add .` also takes a stray configuration file along.
 
-1. **Create a feature branch**
- ```bash
- git checkout -b feature/your-feature-name
- # or
- git checkout -b fix/issue-number-description
- ```
+| Type | For | Release |
+| --- | --- | --- |
+| `feat` | Something new | Minor |
+| `fix` | A bug | Patch |
+| `refactor` | Better code, same behaviour | Patch |
+| `docs`, `test`, `chore` | No change in the program | None |
 
-2. **Make your changes**
- - Write code following our [coding standards](#coding-standards)
- - Add/update tests as needed
- - Update documentation if applicable
+The title of the pull request becomes the commit on `main`, and the next version number follows from it.
 
-3. **Test your changes**
- ```bash
- # Run all tests
- npm test
- 
- # Check TypeScript compilation
- npm run type-check
- 
- # Run linting
- npm run lint
- 
- # Test the build
- npm run build:production
- ```
+## What a review looks at
 
-4. **Commit your changes**
- ```bash
- # Stage your changes
- git add .
- 
- # Commit with descriptive message
- git commit -m "feat: add support for Oracle database adapter
- 
- - Implement OracleAdapter class with full CRUD operations
- - Add Oracle-specific schema capture logic
- - Include comprehensive test coverage
- - Update documentation with Oracle examples
- 
- Closes #123"
- ```
+- Does it do what the title says, and nothing else?
+- Can it let a statement through that was refused before?
+- Can a value, a path or a password end up in an error, the history or a reply?
+- Is there a test that fails without the change?
+- Is there code left that nobody calls?
 
-5. **Push changes**
- ```bash
- git push origin feature/your-feature-name
- ```
+[Code standards](code-standards.md) explains the choices behind this.
 
-## Development Guidelines
+## Report a bug
 
-### Before Submitting Changes
-
-- **Tests pass**: All existing and new tests must pass
-- **Coverage requirements met**: 90%+ line coverage, 95%+ for new code
-- **Linting passes**: Code follows our style guidelines 
-- **TypeScript compiles**: No type errors
-- **Documentation updated**: If you changed functionality
-- **Performance testing**: For core components and database operations
-
-### Code Guidelines
-
-1. **Clear Commit Messages**: Conventional Commits are enforced by a `commit-msg` hook, and pull request titles are checked in CI — a squash merge takes the PR title as the commit subject, and release-please parses it.
- - `feat: add new feature`
- - `fix: resolve issue with X`
- - `docs: update installation guide`
- - `test: add tests for Y`
- - `refactor: improve Z performance`
-
- Full list of types and the release rules: [CONTRIBUTING.md](../../CONTRIBUTING.md#commits).
-
-2. **Small, Focused Changes**: Keep changes focused on a single feature/fix
-
-3. **Update Tests**: Include tests for new functionality and ensure 90%+ coverage
-
-4. **Test Coverage Requirements**:
- - **New functions**: 100% line and branch coverage
- - **New classes**: 95%+ overall coverage
- - **Modified functions**: Cannot decrease existing coverage
- - **Bug fixes**: Must include regression tests
- - **Database operations**: Performance and error handling tests required
-
-## Project Structure
-
-See the [managed project layout](./development-setup.md#layout).
-
-## Coding Standards
-
-### TypeScript Guidelines
-
-1. **Strict Type Safety**
- ```typescript
- // Good: Explicit types
- interface DatabaseConfig {
- host: string;
- port: number;
- ssl?: boolean;
- }
- 
- function connect(config: DatabaseConfig): Promise<Connection> {
- // implementation
- }
- 
- // Bad: Any types
- function connect(config: any): Promise<any> {
- // implementation
- }
- ```
-
-2. **Use Interfaces for Contracts**
- ```typescript
- // Good: Clear interface definition
- interface DatabaseAdapter {
- connect(): Promise<DatabaseConnection>;
- executeQuery(query: string): Promise<QueryResult>;
- disconnect(): Promise<void>;
- }
- 
- // Good: Implementation
- class PostgreSQLAdapter implements DatabaseAdapter {
- async connect(): Promise<Client> { /* ... */ }
- async executeQuery(query: string): Promise<QueryResult> { /* ... */ }
- async disconnect(): Promise<void> { /* ... */ }
- }
- ```
-
-3. **Proper Error Handling**
- ```typescript
- // Good: Specific error types
- class ConnectionError extends Error {
- constructor(message: string, public details?: Record<string, unknown>) {
- super(message);
- this.name = 'ConnectionError';
- }
- }
- 
- async function connect(): Promise<Connection> {
- try {
- return await database.connect();
- } catch (error) {
- throw new ConnectionError('Failed to connect', { 
- originalError: error.message 
- });
- }
- }
- ```
-
-### Code Style
-
-1. **Use ESLint Configuration**
- ```bash
- # Check and fix linting issues
- npm run lint
- 
- # Check only (no fixes)
- npm run lint:check
- ```
-
-2. **Naming Conventions**
- - **Classes**: PascalCase (`DatabaseAdapter`, `SecurityManager`)
- - **Functions/Variables**: camelCase (`executeQuery`, `connectionTimeout`)
- - **Constants**: UPPER_SNAKE_CASE (`MAX_CONNECTIONS`, `DEFAULT_TIMEOUT`)
- - **Files**: kebab-case (`database-adapter.ts`, `security-manager.ts`)
-
-3. **Documentation**
- ```typescript
- /**
- * Execute a SQL query with security validation
- * @param query - The SQL query to execute
- * @param params - Optional parameters for prepared statements
- * @returns Promise resolving to query results
- * @throws {SecurityViolationError} When query violates security rules
- * @throws {ConnectionError} When database connection fails
- */
- async executeQuery(query: string, params?: unknown[]): Promise<QueryResult> {
- // implementation
- }
- ```
-
-### Testing Standards
-
-1. **Comprehensive Test Coverage (90%+ Required)**
- ```typescript
- describe('SecurityManager', () => {
- let securityManager: SecurityManager;
- 
- beforeEach(() => {
- securityManager = new SecurityManager(testConfig);
- });
- 
- afterEach(async () => {
- await securityManager.cleanup();
- });
- 
- describe('query validation', () => {
- test('should allow safe SELECT queries', async () => {
- const result = securityManager.validateSelectOnlyQuery('SELECT * FROM users');
- expect(result.allowed).toBe(true);
- expect(result.confidence).toBeGreaterThan(0.8);
- });
- 
- test('should block dangerous operations', async () => {
- const result = securityManager.validateSelectOnlyQuery('DROP TABLE users');
- expect(result.allowed).toBe(false);
- expect(result.reason).toContain('DROP');
- });
- 
- test('should handle edge cases and errors', async () => {
- expect(securityManager.validateSelectOnlyQuery('').allowed).toBe(false);
- 
- const malformedResult = securityManager.validateSelectOnlyQuery('SELCT * FROM');
- expect(malformedResult.allowed).toBe(false);
- });
- });
- });
- ```
-
-2. **Test Categories Required**
- - **Unit Tests**: Test individual functions/classes in isolation
- - **Integration Tests**: Test component interactions 
- - **Performance Tests**: For database operations and core functionality
- - **Error Handling Tests**: All failure scenarios must be tested
- - **Edge Case Tests**: Boundary conditions and unusual inputs
-
-3. **Database Adapter Testing Requirements**
- ```typescript
- describe('DatabaseAdapter Tests', () => {
- // Must test all these scenarios:
- test('connection management lifecycle');
- test('query execution success and failure');
- test('schema introspection accuracy');
- test('performance analysis features');
- test('error recovery and cleanup');
- test('database-specific feature support');
- test('concurrent operation handling');
- });
- ```
-
-4. **Mock External Dependencies**
- ```typescript
- // Use provided mock factories
- import { MockDatabaseFactory } from '../../tests/fixtures/mock-databases.js';
- import { MockSSHFactory } from '../../tests/fixtures/mock-ssh.js';
- 
- const mockAdapter = MockDatabaseFactory.createMockAdapter('postgresql');
- const mockTunnel = MockSSHFactory.createTunnelConfig();
- ```
-
-5. **Test Documentation Requirements**
- - Describe what the test validates
- - Include error scenarios 
- - Explain any complex setup
- - Document performance expectations
-
-## Bug Reports
-
-### How to Report a Bug
-
-1. **Check existing documentation** first to see if it's a configuration issue
-2. **Provide detailed information**:
- - Steps to reproduce
- - Expected behavior
- - Actual behavior
- - Environment details
- - Configuration (sanitized)
- - Logs/error messages
-
-### Bug Report Format
-
-When reporting bugs, include:
+Search the [open issues](https://github.com/AraneaDev/argos/issues) and the [troubleshooting guide](../guides/troubleshooting-guide.md) first. Then open an issue with:
 
 ```markdown
-**Bug Description**
-A clear description of what the bug is.
+**What happened**
 
-**To Reproduce**
-Steps to reproduce the behavior:
-1. Configure database with '...'
-2. Run command '...'
-3. Execute query '...'
-4. See error
+**What I expected**
 
-**Expected Behavior**
-What you expected to happen.
-
-**Actual Behavior**
-What actually happened.
+**Steps**
+1.
+2.
 
 **Environment**
-- OS: [e.g. macOS 12.0, Ubuntu 20.04]
-- Node.js version: [e.g. 24.15.0]
-- Server version: [e.g. 2.0.0]
-- Database type: [e.g. PostgreSQL 13]
+- Argos: (argos version)
+- Node.js: (node --version)
+- Operating system:
+- Database and version:
+- Client: Claude Code, other
 
-**Configuration**
-Describe the adapter, management mode and relevant settings. Omit credentials,
-connection strings, real endpoints and exported configuration files.
-
-**Error Messages**
-Include the sanitized status and failing step. Omit SQL and query results.
-
-**Additional Context**
-Any other context about the problem.
+**Report**
+(output of argos doctor)
 ```
 
-## Feature Requests
+Leave out passwords, connection strings, real host names and query results. Nobody needs them to find a bug, and an issue is public.
 
-### Proposing New Features
+Found a security problem? Do not open an issue. Use **Report a vulnerability** under [Security](https://github.com/AraneaDev/argos/security).
 
-When suggesting features, provide:
+## Propose a feature
 
-- **Clear description** of the feature
-- **Use cases and benefits**
-- **Implementation considerations**
-- **Potential drawbacks or concerns**
+Describe the situation you are in, not only the solution. "I have to approve twenty updates that belong together" is more useful than "add an approve-all button", because there may be a better answer. Say what it costs too: an extra setting is something everyone has to understand.
 
-### Feature Request Format
+## Add a database
 
-```markdown
-**Feature Description**
-A clear description of the feature you'd like to see.
+1. Copy `examples/custom-adapters/adapter-template.ts` and implement the methods.
+2. Add the type, the reading rules for its SQL and the catalog queries. [Database layer](../architecture/database-layer.md#add-a-database) lists the files.
+3. Test that a limit and a cancel really stop the statement on the server.
+4. Test that Argos reads strings, comments and quoted names the way the database does.
+5. Write a page in `docs/databases` and add it to `docs/README.md`.
 
-**Use Case**
-Describe the problem this feature would solve or the workflow it would improve.
+## Write documentation
 
-**Proposed Solution**
-Describe how you envision this feature working.
+The pages in `docs` are the website. `docs/README.md` is also its menu, so a page that is not listed there makes the build fail.
 
-**Alternative Solutions**
-Describe any alternative approaches you've considered.
+- Start with what the reader wants to do.
+- Run every command and every query you write down.
+- Use neutral names: `shop`, `reports`, `db.example.test`.
+- Show a screen if it saves a paragraph, and say in the alt text what it shows.
+- Keep sentences short and leave out what does not help.
 
-**Additional Context**
-- Would this be a breaking change?
-- Any implementation ideas?
-- Related issues or discussions?
+View the result locally:
+
+```bash
+npm --prefix website ci
+npm --prefix website run dev
 ```
 
-## Adding Database Support
+## Releases
 
-### New Database Adapter Checklist
-
-To add support for a new database:
-
-1. **Create Adapter Class**
- ```typescript
- // src/database/adapters/newdb.ts
- export class NewDatabaseAdapter extends DatabaseAdapter {
- // Implement all abstract methods
- }
- ```
-
-2. **Update Factory**
- ```typescript
- // src/database/adapters/index.ts
- case 'newdatabase':
- return new NewDatabaseAdapter(config);
- ```
-
-3. **Update Types**
- ```typescript
- // src/types/database.ts
- export type DatabaseTypeString = 'mysql' | 'postgresql' | 'sqlite' | 'mssql' | 'newdatabase';
- ```
-
-4. **Add Configuration Support**
- ```typescript
- // src/utils/config.ts
- // Add validation and default port
- ```
-
-5. **Write Comprehensive Tests**
- ```typescript
- // tests/unit/newdb-adapter.test.ts
- // tests/integration/newdb-integration.test.ts
- ```
-
-6. **Update Documentation**
- - Configuration examples
- - Setup instructions
- - Troubleshooting guide
-
-## Documentation Contributions
-
-### Documentation Structure
-
-- **Guides**: User-focused how-to documentation
-- **Tutorials**: Step-by-step learning materials
-- **API Reference**: Technical API documentation
-- **Architecture**: System design and internals
-
-### Writing Guidelines
-
-1. **Clear and Concise**: Use simple language and short sentences
-2. **Practical Examples**: Include code samples and real-world scenarios
-3. **Progressive Disclosure**: Start simple, add complexity gradually
-4. **Consistent Style**: Follow existing documentation patterns
-5. **User-Focused**: Write from the user's perspective
-
-### Documentation Checklist
-
-- **Spelling and grammar** are correct
-- **Code examples** are tested and work
-- **Links** are valid and relevant
-- **Screenshots** are current and helpful
-- **Cross-references** to related content
-
-## Release Process
-
-### Versioning
-
-We use [Semantic Versioning](https://semver.org/):
-
-- **MAJOR** version for incompatible API changes
-- **MINOR** version for backwards-compatible functionality additions
-- **PATCH** version for backwards-compatible bug fixes
-
-Versions are **not** bumped by hand. release-please derives them from the
-Conventional Commits merged to `main`.
-
-### Release Checklist
-
-1. **Merge a `feat:` or `fix:` pull request** into `main`
-2. **Review the Release PR** release-please opens — it carries the version bump
-   and the generated `CHANGELOG.md` entry
-3. **Merge the Release PR** — this tags `vX.Y.Z`, creates the GitHub Release,
-   and attaches the packaged artifacts
-
-See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for the version references
-release-please rewrites and how to add a new one.
-
-## Development Guidelines
-
-### Code Quality
-
-- **Be respectful** and constructive in code reviews
-- **Write clear commit messages** that explain the "why"
-- **Keep changes focused** on a single concern
-- **Test your changes** thoroughly
-- **Document your code** for future maintainers
-
-### Best Practices
-
-- **Follow existing patterns** in the codebase
-- **Ask questions** if something is unclear
-- **Consider backward compatibility** for public APIs
-- **Update documentation** when changing behavior
-- **Add tests** for new functionality
-
-## Getting Help
-
-### Development Questions
-
-Check these resources when you need help:
-
-- **Documentation**: Start with our comprehensive guides
-- **Examples**: Look at the `examples/` directory for working configurations
-- **Tests**: Examine existing tests to understand expected behavior
-- **Code**: Read through similar implementations in the codebase
-
-### Debugging Tips
-
-When debugging issues:
-
-1. **Check logs** for detailed error messages
-2. **Use the test suite** to isolate problems
-3. **Test with simple configurations** first
-4. **Verify database connectivity** outside the application
-
-## Thank You!
-
-Every contribution, whether it's a bug report, feature suggestion, code change, or documentation improvement, helps make this project better for everyone. We appreciate your time and effort in contributing to the Argos!
-
----
-
-**Ready to contribute?** Start by exploring the codebase and checking out our [development setup guide](development-setup.md)!
+You do not change a version number yourself. release-please collects the merged changes in a release pull request. Merging that creates the tag, the release and the package. [Release process](release-process.md) describes it.

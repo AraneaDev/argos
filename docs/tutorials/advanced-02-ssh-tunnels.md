@@ -5,7 +5,7 @@ Put the tutorial database behind an SSH server and reach it through Argos. You l
 ## What you build
 
 ```text
-Argos  --SSH, port 2222-->  bastion  --private network-->  argos-shop:5432
+Argos --SSH, port 2222--> bastion --private--> argos-shop:5432
 ```
 
 The bastion is a container that can see the database by name. Argos only sees the bastion.

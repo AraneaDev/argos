@@ -1,383 +1,96 @@
-# System Architecture
+# System architecture
 
-> **Legacy Argos 6 guide.**
-> These instructions apply to the older INI workflow. For managed Argos, see [installation](../install.md), [migration](../commands.md), [connections](../connections.md) and [MCP tools](../api/mcp-tools-reference.md).
+How Argos 7 is put together, for anyone who wants to change it or judge it. The other pages in this section go deeper into [the database layer](database-layer.md), [the protocol](mcp-protocol.md), [security](security-architecture.md) and [the reasons behind it](design-decisions.md).
 
-The Argos follows a layered, modular architecture designed for security, performance, and maintainability. This document provides a comprehensive overview of the system design, component interactions, and architectural decisions.
+## Overview
 
-## High-Level Architecture
-
-```mermaid
-graph TB
- Claude[Claude Code] --> MCP[MCP Protocol Layer]
- MCP --> Server[SQLMCPServer]
- Server --> Security[SecurityManager]
- Server --> Connection[ConnectionManager]
- Server --> Schema[SchemaManager]
- Server --> SSH[EnhancedSSHTunnelManager]
- 
- Connection --> Adapters[Database Adapters]
- Adapters --> PostgreSQL[(PostgreSQL)]
- Adapters --> MySQL[(MySQL)]
- Adapters --> SQLite[(SQLite)]
- Adapters --> MSSQL[(SQL Server)]
- 
- SSH --> Bastion[SSH Bastion Host]
- Bastion --> RemoteDB[(Remote Database)]
- 
- Security --> Audit[Audit Logs]
- Schema --> Cache[Schema Cache]
+```text
+MCP client ── argos serve ──┐
+pane ──────── helper ───────┤
+argos tui ──────────────────┤
+                            │ private local socket
+                            ▼
+                      Argos service ──── managed home
+                            │
+              policy ─ approval ─ audit
+                            │
+                        execution
+                            │
+                     database adapter
+                            │  directly, or through an SSH tunnel
+                            ▼
+                        database
 ```
 
-## Architectural Layers
+One process does the work: the **service**. Everything else is a client of it. That way there is one place that knows the connections, decides about permissions and writes history, however many clients are open.
 
-### 1. Protocol Layer
-**Responsibility**: MCP protocol communication and message handling
+## The processes
 
-- **MCP Message Processing**: Handles JSON-RPC 2.0 messages over stdio
-- **Tool Registration**: Exposes database tools to Claude Code
-- **Request Routing**: Routes tool calls to appropriate handlers
-- **Error Handling**: Standardized error responses and recovery
+| Process | Started by | Task |
+| --- | --- | --- |
+| Service | The first client that needs it | Owns the home, the connections and every decision |
+| `argos serve` | The MCP client | Translates MCP to requests for the service |
+| `argos tui`, `argos setup` | You | Shows activity, manages settings, decides on approvals |
+| Pane helper | The pane, for each refresh | Fetches one answer from the service and stops |
 
-**Key Components**:
-- `SQLMCPServer` - Main protocol handler
-- Message validation and parsing
-- Tool schema definitions
-- Response formatting
+The service stops when the last client has been gone for a minute. It starts again by itself. With encrypted storage it then waits for the passphrase.
 
-### 2. Service Layer
-**Responsibility**: Business logic and coordination between components
+### One service per home
 
-- **Connection Management**: Database connection lifecycle
-- **Security Enforcement**: Query validation and access control
-- **Schema Management**: Database metadata caching
-- **SSH Tunneling**: Secure remote database access
+On start, a service claims `service.lock` in the home. A second one that starts at the same time does not get the lock and stops. Clients connect to whoever listens. They speak a small private protocol, with one JSON message per line and a version number at the start, so a client and a service of different versions refuse each other instead of guessing.
 
-**Key Components**:
-- `ConnectionManager` - Connection pooling and lifecycle
-- `SecurityManager` - Query validation and security
-- `SchemaManager` - Schema discovery and caching
-- `EnhancedSSHTunnelManager` - SSH tunnel management
+On Linux and macOS the connection is a Unix socket in the home, readable by your account only. On Windows it is a named pipe with a random name, restricted to your account and protected with a key that is new at every start.
 
-### 3. Data Access Layer
-**Responsibility**: Database-specific implementations and abstractions
+## The path of a query
 
-- **Database Adapters**: Unified interface for different databases
-- **Query Execution**: SQL query processing and result handling
-- **Schema Discovery**: Database metadata extraction
-- **Connection Pooling**: Efficient connection management
-
-**Key Components**:
-- `AdapterFactory` - Database adapter creation
-- `PostgreSQLAdapter`, `MySQLAdapter`, `SQLiteAdapter`, `MSSQLAdapter`
-- Database-specific query builders
-- Connection pooling implementations
-
-### 4. Infrastructure Layer
-**Responsibility**: Cross-cutting concerns and utilities
-
-- **Configuration Management**: Config loading and validation
-- **Logging and Monitoring**: Structured logging and metrics
-- **Error Handling**: Centralized error processing
-- **Type Safety**: Comprehensive TypeScript definitions
-
-**Key Components**:
-- Configuration parsers and validators
-- Logger with structured output
-- Error classes and handlers
-- TypeScript type definitions
-
-## Component Interactions
-
-### Request Flow
-1. **Claude Code** sends MCP request via stdio
-2. **SQLMCPServer** receives and validates the request
-3. **SecurityManager** validates query permissions and complexity
-4. **EnhancedSSHTunnelManager** establishes tunnels if needed
-5. **ConnectionManager** gets/creates database connection
-6. **Database Adapter** executes query against target database
-7. **SchemaManager** caches metadata if needed
-8. **Response** formatted and sent back to Claude
-
-### Component Dependencies
-
-```mermaid
-graph LR
- SQLMCPServer --> ConnectionManager
- SQLMCPServer --> SecurityManager
- SQLMCPServer --> SchemaManager
- SQLMCPServer --> EnhancedSSHTunnelManager
- 
- ConnectionManager --> AdapterFactory
- ConnectionManager --> EnhancedSSHTunnelManager
- 
- SchemaManager --> ConnectionManager
- 
- AdapterFactory --> PostgreSQLAdapter
- AdapterFactory --> MySQLAdapter
- AdapterFactory --> SQLiteAdapter
- AdapterFactory --> MSSQLAdapter
+```text
+client      sql_query
+service     freeze the request: connection, profile, SQL, values
+policy      allow, approve or deny
+you         approve once, if the profile asks for it
+service     check again, write the audit event
+database    run the statement with bound values
+service     read rows up to the limit, mask columns, fit the size
+service     record, write the outcome to the audit
+client      result
 ```
 
-## Security Architecture
+A few properties follow from this order:
 
-### Defense in Depth
-The system implements multiple layers of security:
+- The request is frozen at the start. What you approve is what runs.
+- The checks run again after an approval and right before the statement. If the connection, the profile or a credential changed in the meantime, the request is refused.
+- The audit event comes before the statement. No audit, no execution.
+- Rows are masked before they go into a reply, the history or the cache.
 
-1. **Query Validation**: SQL parsing and keyword filtering
-2. **Complexity Analysis**: Query complexity scoring and limits
-3. **SELECT-Only Mode**: Optional read-only database access
-4. **Connection Isolation**: Separate connections per database
-5. **SSH Tunneling**: Encrypted remote database access
-6. **Audit Logging**: Comprehensive query and access logging
+Statements on one connection run one after the other, so one client cannot end up inside another client's transaction.
 
-### Security Components
+## Storage
 
-```mermaid
-graph TB
- Query[SQL Query] --> Validation[Query Validation]
- Validation --> Complexity[Complexity Analysis]
- Complexity --> Keywords[Keyword Filtering]
- Keywords --> SelectOnly[SELECT-Only Check]
- SelectOnly --> Patterns[Dangerous Pattern Detection]
- Patterns --> Execution[Query Execution]
- 
- Validation --> AuditLog[Audit Logging]
- Complexity --> AuditLog
- Keywords --> AuditLog
- SelectOnly --> AuditLog
-```
+The managed home has three SQLite files:
 
-## Database Adapter Pattern
+| File | Contents | If you lose it |
+| --- | --- | --- |
+| `argos.db` | Connections, profiles, vault, audit | You lose your settings |
+| `activity.db` | Query history and stored results | You lose history |
+| `cache.db` | Schema snapshots | Argos reads them again |
 
-### Adapter Interface
-All database adapters implement a common interface for consistent behavior:
+They belong together. Each has the same generation ID, and the service refuses a set that does not match. With encryption on, records are sealed with AES-256-GCM and their names are hashed. [Security architecture](security-architecture.md#storage) has the details.
 
-```typescript
-interface DatabaseAdapter {
- connect(): Promise<DatabaseConnection>
- disconnect(connection: DatabaseConnection): Promise<void>
- executeQuery(connection: DatabaseConnection, query: string, params?: unknown[]): Promise<QueryResult>
- captureSchema(connection: DatabaseConnection): Promise<DatabaseSchema>
- buildExplainQuery(query: string): string
- isConnected(connection: DatabaseConnection): boolean
-}
-```
+## Changes and revisions
 
-### Database-Specific Implementations
-Each adapter handles database-specific:
-- Connection configuration and pooling
-- Query parameter binding
-- Result set formatting
-- Schema metadata extraction
-- Performance analysis queries
+Every connection and profile has a revision number. A change raises it, and the service then drops everything that belongs to the old revision: the open connection and tunnel, cached results, pending approvals and running statements. So a setting takes effect at once, and nothing old can finish under new rules.
 
-### Adapter Factory
-The `AdapterFactory` provides:
-- Dynamic adapter creation based on database type
-- Configuration validation
-- Error handling standardization
-- Type safety across all adapters
+Clients follow along with a sequence number for the home. They ask whether it changed and get the list of connections again if it did.
 
-## Connection Management
+## Pane and terminal
 
-### Connection Lifecycle
-```mermaid
-sequenceDiagram
- participant C as Client
- participant CM as ConnectionManager
- participant SSH as EnhancedSSHTunnelManager
- participant A as DatabaseAdapter
- participant DB as Database
- 
- C->>CM: Request Connection
- CM->>SSH: Create Tunnel (if needed)
- SSH->>CM: Tunnel Ready
- CM->>A: Create Adapter
- A->>DB: Connect
- DB->>A: Connection Established
- A->>CM: Connection Ready
- CM->>C: Connection Available
-```
+The pane in Claude Code and `argos tui` show the same tabs. Both use the same model and layout from `src/ui`: one function turns the state into lines, and each side draws those lines in its own way. The pane gets a copy of these files in the build.
 
-### Connection Pooling Strategy
-- **Per-Database Pools**: Each database maintains its own connection pool
-- **Lazy Initialization**: Connections created on first use
-- **Health Monitoring**: Regular connection health checks
-- **Automatic Cleanup**: Idle connection cleanup and resource management
+Management is only in the terminal. There it can ask for a password without Claude Code or the conversation seeing it.
 
-### SSH Tunnel Management
-For secure remote database access:
-- **On-Demand Tunnels**: Created when needed, cleaned up when idle
-- **Key and Password Auth**: Support for both authentication methods
-- **Port Management**: Automatic local port assignment
-- **Tunnel Monitoring**: Health checks and automatic reconnection
+## What is not there
 
-## Schema Management
-
-### Schema Caching Strategy
-```mermaid
-graph LR
- Request[Schema Request] --> Cache{Cache Hit?}
- Cache -->|Yes| Return[Return Cached Schema]
- Cache -->|No| Capture[Capture Schema]
- Capture --> Store[Store in Cache]
- Store --> Return
-```
-
-### Schema Discovery Process
-1. **Table Discovery**: Find all tables and views
-2. **Column Analysis**: Extract column metadata
-3. **Relationship Mapping**: Identify foreign keys and relationships
-4. **Index Information**: Gather index and constraint data
-5. **Caching**: Store structured schema for fast access
-
-### Performance Optimizations
-- **Incremental Updates**: Only refresh changed schema elements
-- **Background Refresh**: Asynchronous schema updates
-- **Memory Management**: Efficient schema storage and retrieval
-- **Compression**: Schema data compression for large databases
-
-## Performance Architecture
-
-### Query Execution Pipeline
-```mermaid
-graph LR
- Query[SQL Query] --> Parse[Parse & Validate]
- Parse --> Cache[Connection Cache]
- Cache --> Execute[Execute Query]
- Execute --> Format[Format Results]
- Format --> Limit[Apply Limits]
- Limit --> Return[Return Results]
-```
-
-### Performance Optimizations
-- **Connection Pooling**: Reuse database connections
-- **Result Set Limiting**: Configurable row limits
-- **Schema Caching**: Avoid repeated metadata queries
-- **Query Analysis**: Performance recommendations
-- **Batch Operations**: Multiple queries in single request
-
-### Resource Management
-- **Memory Limits**: Result set size restrictions
-- **Timeout Controls**: Query execution timeouts
-- **Concurrent Requests**: Request queuing and throttling
-- **Resource Cleanup**: Automatic connection and tunnel cleanup
-
-## Module Organization
-
-### Core Modules
-```
-src/
-+-- classes/ # Core service classes
-|   +-- SQLMCPServer.ts # Main MCP server
-|   +-- ConnectionManager.ts # Connection management
-|   +-- SecurityManager.ts # Security and validation
-|   +-- SchemaManager.ts # Schema caching
-|   +-- EnhancedSSHTunnelManager.ts # SSH tunneling
-+-- database/ # Database access layer
-|   +-- adapters/ # Database-specific adapters
-+-- types/ # TypeScript definitions
-+-- utils/ # Utilities and helpers
-+-- setup/ # Configuration and setup
-```
-
-### Separation of Concerns
-- **Classes**: Business logic and service orchestration
-- **Database**: Data access and database-specific code
-- **Types**: Type definitions and interfaces
-- **Utils**: Cross-cutting utilities and helpers
-- **Setup**: Configuration and initialization code
-
-## Event-Driven Architecture
-
-### Event System
-Components communicate via events for loose coupling:
-
-```typescript
-// Connection events
-connectionManager.on('connected', (dbName: string) => {...})
-connectionManager.on('disconnected', (dbName: string) => {...})
-connectionManager.on('error', (error: Error, dbName?: string) => {...})
-
-// SSH tunnel events
-sshTunnelManager.on('tunnel-connected', (dbName: string) => {...})
-sshTunnelManager.on('tunnel-disconnected', (dbName: string) => {...})
-```
-
-### Event Benefits
-- **Decoupling**: Components don't need direct references
-- **Extensibility**: Easy to add new event listeners
-- **Monitoring**: Centralized event handling for logging
-- **Testing**: Events can be mocked for unit tests
-
-## Configuration Architecture
-
-### Configuration Hierarchy
-1. **Default Values**: Hardcoded sensible defaults
-2. **Configuration File**: `config.ini` file settings
-3. **Environment Variables**: Runtime environment overrides
-4. **Command Line Arguments**: Explicit parameter overrides
-
-### Configuration Validation
-- **Schema Validation**: Structured config validation
-- **Type Checking**: TypeScript-enforced configuration types
-- **Required Fields**: Validation of mandatory settings
-- **Error Reporting**: Clear validation error messages
-
-### Runtime Configuration
-- **Hot Reload**: Configuration updates without restart
-- **Validation**: Real-time configuration validation
-- **Fallbacks**: Graceful handling of invalid configurations
-
-## Design Principles
-
-### SOLID Principles
-- **Single Responsibility**: Each class has one clear purpose
-- **Open/Closed**: Extensible through interfaces and inheritance
-- **Liskov Substitution**: Database adapters are interchangeable
-- **Interface Segregation**: Focused, minimal interfaces
-- **Dependency Inversion**: Depend on abstractions, not concretions
-
-### Additional Principles
-- **Fail Fast**: Early validation and error detection
-- **Defense in Depth**: Multiple security layers
-- **Configuration Over Code**: Externalized configuration
-- **Monitoring by Design**: Built-in logging and metrics
-- **Type Safety**: Comprehensive TypeScript usage
-
-## Quality Attributes
-
-### Security
-- Query validation and sanitization
-- Access control and permissions
-- Audit logging and monitoring
-- Secure remote connections
-
-### Performance
-- Connection pooling and caching
-- Query optimization suggestions
-- Resource usage limits
-- Efficient data structures
-
-### Reliability
-- Comprehensive error handling
-- Graceful degradation
-- Health checks and monitoring
-- Automatic recovery mechanisms
-
-### Maintainability
-- Clear separation of concerns
-- Comprehensive documentation
-- Extensive test coverage
-- Type safety throughout
-
-### Scalability
-- Stateless design
-- Efficient resource usage
-- Configurable limits
-- Horizontal scaling support
-
----
-
-This architecture provides a solid foundation for secure, performant, and maintainable database access from Claude Code while maintaining flexibility for future enhancements and extensions.
+- No network port and no telemetry.
+- No settings file. The old INI can be imported once.
+- No background connection checks. Argos talks to a database when a client or you ask for it.
+- No plugin system for databases. A new one is [an adapter in the source](database-layer.md#add-a-database).

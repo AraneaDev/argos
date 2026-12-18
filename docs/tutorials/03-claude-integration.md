@@ -22,7 +22,7 @@ Claude never receives a hostname, username or password. The [tools reference](..
 
 Type `/argos` in Claude Code. The pane follows along while Claude works and shows only what it ran.
 
-![Argos in Claude Code, moving through the tabs while Claude queries a database](../images/claude-code/hero.gif)
+![Claude Code answering who the best customers in shop are, with the query and its rows in the Argos pane, followed by a delete that waits for approval](../images/claude-code/hero.gif)
 
 Ask something and press `1` for **Queries**:
 
