@@ -1,6 +1,6 @@
 # Use Argos in Claude Code and the terminal
 
-Start with [installation](../install.md). Registering the MCP server gives the client database tools. Installing the pane adds `/argos`. Either the pane or standalone `argos tui` can open the same management, inspection and review screens.
+Start with [installation](../install.md). Registering the MCP server gives the client database tools. Installing the pane adds `/argos`. The pane and standalone `argos tui` show the same screens. Management lives in the terminal only.
 
 ## Install, update or remove the pane
 
@@ -21,11 +21,11 @@ To remove the user-scope pane, run `claude plugin uninstall argos@argos --scope 
 
 ## Navigate
 
-Open `/argos` and focus the pane, or run `argos tui` in a terminal. Both show the same six tabs, drawn by the same code: **Queries**, **Schema**, **Connections**, **Activity**, **Audit** and **Approvals**, numbered `1` to `6`. Neither edits or runs a query. Claude writes every query and sends it through Argos; these tabs show what it ran and what came back. Press `m` for management and `a` for the pending approvals.
+Open `/argos` and focus the pane, or run `argos tui` in a terminal. Both show the same six tabs, drawn by the same code: **Queries**, **Schema**, **Connections**, **Activity**, **Audit** and **Approvals**, numbered `1` to `6`. Neither edits or runs a query. Claude writes every query and sends it through Argos; these tabs show what it ran and what came back.
 
-![Standalone terminal showing enabled connections with the current selection and its revision](../images/terminal/connections.png)
+![Queries tab in the pane with three recorded queries, the newest statement and its four result rows](../images/claude-code/queries.png)
 
-The title, the connections and the pending approvals count sit on top, the tabs below them, then a row of figures for the current tab. The list fills the middle, with details beside it from 72 columns and under it on a narrower screen. The bottom row names the keys, in the pane's letters or the terminal's arrows.
+The title, the connections and the pending approvals count sit on top, the tabs below them, then a row of figures for the current tab. The list fills the middle, with details beside it from 72 columns and under it on a narrower screen. The bottom row names the keys. The terminal adds `m` for management and `q` to quit.
 
 The terminal uses the colours the pane takes from Claude Code's default dark theme, so both look alike. Terminals advertising `COLORTERM=truecolor` or `COLORTERM=24bit` show the exact colours, other terminals the nearest of 256. Your terminal controls the background. Run `NO_COLOR=1 argos tui` to turn off colours.
 
@@ -52,7 +52,13 @@ In Standard mode both surfaces show what Claude can already read.
 
 - **Queries** lists each query with its time, connection, statement and tables. The details show the full statement as recorded, with literals replaced by `?`, then the client, row count and duration. Claude's newest query also shows its result rows, held in memory only. For an older query, ask Claude to run it again.
 - **Schema** lists the tables and views of one connection's snapshot, with figures for the snapshot. `n` moves to the next connection. A selected table shows its columns with keys, types and nullability, then its relations. Ask Claude for the schema of a connection to take or refresh a snapshot.
+
+  ![Schema tab listing three tables and a view, with the columns and relations of customers](../images/claude-code/schema.png)
+
 - **Connections** lists the enabled connections and their revision.
+
+  ![Connections tab in the terminal with three enabled connections](../images/terminal/connections.png)
+
 - **Activity** shows when each connection was last used, how many queries ran and how many failed.
 - **Audit** shows recent security events with their decision.
 - **Approvals** lists requests waiting for a decision.

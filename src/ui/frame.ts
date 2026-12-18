@@ -439,7 +439,7 @@ function footer(
         if (surface === 'pane' && last) add(keys(g)[k] + label, 'accent', 'key:' + action);
         else add(keys(g)[k], 'accent', 'key:' + action);
       });
-      if (surface === 'terminal' && label) add(label, 'muted');
+      if (surface === 'terminal' && label) add(label, 'accent');
     }
     return out;
   };

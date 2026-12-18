@@ -47,9 +47,6 @@ export const bad = style(claude.error);
 export function keyHint(text: string) {
   return text
     .split(/( {2,}| · | \/ )/u)
-    .map((part) => {
-      const split = part.indexOf(' ');
-      return split < 0 ? accent(part) : accent(part.slice(0, split)) + muted(part.slice(split));
-    })
+    .map((part) => accent(part))
     .join('');
 }

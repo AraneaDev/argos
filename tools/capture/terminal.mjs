@@ -2,16 +2,28 @@
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
+import { newConnection, parseFields } from '../../dist/management/connections.js';
 import { managementController } from '../../dist/management/controller.js';
 import { createDiagnostics } from '../../dist/management/diagnostics.js';
+import { createRouter } from '../../dist/service/router.js';
 import { openRuntime } from '../../dist/service/runtime.js';
 import { renderAlert } from '../../dist/terminal/alert.js';
 import { renderMenu } from '../../dist/terminal/menu.js';
+import { paintRows } from '../../dist/terminal/paint.js';
 import { render } from '../../dist/terminal/render.js';
 import { renderSetup } from '../../dist/terminal/setup.js';
-import { approvalAlert, approvalItem, cells, initialView } from '../../dist/ui/model.js';
+import { layoutFrame } from '../../dist/ui/frame.js';
+import { insightLoader } from '../../dist/ui/insight.js';
+import {
+  approvalAlert,
+  approvalItem,
+  cells,
+  initialView,
+  screenFrame,
+} from '../../dist/ui/model.js';
 import { reduce } from '../../dist/ui/reduce.js';
 import { framePage } from './frame.mjs';
 import { renderPng } from './render.mjs';
@@ -21,6 +33,9 @@ process.env.COLORTERM = 'truecolor';
 const out = fileURLToPath(new URL('../../docs/images/terminal/', import.meta.url));
 const cols = 92;
 const shots = [];
+const paneOut = fileURLToPath(new URL('../../docs/images/claude-code/', import.meta.url));
+const paneCols = 120;
+const paneShots = [];
 function capture(name, ansi) {
   const text = ansi.replaceAll('\r\n', '\n');
   const lines = stripVTControlCharacters(text).split('\n');
@@ -82,12 +97,12 @@ async function examples(runtime, service, signal) {
   const items = service.connections
     .list()
     .map(({ id, name, revision }) => ({ id, name, revision }));
-  const dashboard = reduce(initialView(cols, 10), {
+  const dashboard = reduce(initialView(cols, 16), {
     type: 'refresh',
     screen: 'connections',
     items,
   });
-  capture('connections', render(dashboard, false, ''));
+  capture('connections', render(dashboard));
   const pending = reduce(dashboard, {
     type: 'refresh',
     screen: 'approvals',
@@ -102,6 +117,87 @@ async function examples(runtime, service, signal) {
   capture('approval', renderAlert(pending, approvalAlert(pending)));
 }
 
+/** The pane's Queries and Schema tabs, filled by the real service from a disposable shop database. */
+async function insight(runtime, service, signal) {
+  const file = join(home, 'shop.sqlite');
+  const db = new DatabaseSync(file);
+  db.exec(`
+    CREATE TABLE customers(id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT, city TEXT);
+    CREATE TABLE products(id INTEGER PRIMARY KEY, title TEXT NOT NULL, price REAL NOT NULL);
+    CREATE TABLE orders(id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id),
+      product_id INTEGER NOT NULL REFERENCES products(id), status TEXT NOT NULL, total REAL NOT NULL);
+    CREATE VIEW open_orders AS SELECT id, customer_id, total FROM orders WHERE status = 'open';
+    INSERT INTO customers VALUES (1,'Ada','ada@example.com','Utrecht'),(2,'Bram','bram@example.com','Delft'),
+      (3,'Chloe','chloe@example.com','Gent'),(4,'Daan','daan@example.com','Breda');
+    INSERT INTO products VALUES (1,'Desk lamp',39.5),(2,'Notebook',6.25),(3,'Monitor arm',89);
+    INSERT INTO orders VALUES (1,1,3,'paid',89),(2,2,2,'open',12.5),(3,3,1,'paid',79),(4,1,2,'open',6.25),
+      (5,4,3,'paid',178);
+  `);
+  db.close();
+  const row = newConnection('sqlite');
+  await service.connections.saveConnection(
+    { ...row, ...parseFields({ type: 'sqlite', file }, {}), name: 'shop', enabled: true },
+    service.connections.revision()
+  );
+  const session = { id: 'docs', channel: 'local', requestId: 'docs', signal, disconnected: signal };
+  const tool = async (name, args) => {
+    const result = await service.tool(session, name, { database: row.id, ...args });
+    if (result.isError) throw Error(name + ' failed: ' + result.content[0].text);
+  };
+  await tool('sql_get_schema', {});
+  for (const query of [
+    'SELECT COUNT(*) AS customers FROM customers',
+    'SELECT title, price FROM products WHERE price > 20 ORDER BY price DESC',
+    'SELECT c.name, c.city, COUNT(o.id) AS orders, SUM(o.total) AS revenue\nFROM customers c\nJOIN orders o ON o.customer_id = c.id\nGROUP BY c.id\nORDER BY revenue DESC',
+  ])
+    await tool('sql_query', { query });
+
+  const { route } = createRouter('docs', runtime.stores, undefined, undefined, undefined, service);
+  let view = reduce(initialView(paneCols, 30), {
+    type: 'refresh',
+    screen: 'connections',
+    items: service.connections
+      .list()
+      .filter((c) => c.enabled)
+      .map(({ id, name, revision }) => ({ id, name, revision })),
+  });
+  const loader = insightLoader(
+    {
+      overview: () => route(session, 'pane.overview', null),
+      detail: (request) => route(session, 'pane.detail', request),
+      failure: String,
+    },
+    {
+      read: () => view,
+      update: (change) => {
+        view = change(view);
+      },
+    }
+  );
+  async function pane(screen, rows) {
+    view = reduce({ ...view, height: rows }, { type: 'open', screen });
+    if (screen === 'schema') view = { ...view, schemaConnection: row.id };
+    loader.reset();
+    // The overview selects a row, the next poll loads that row's details.
+    for (let i = 0; i < 3; i++) await loader.poll();
+    const lines = paintRows(layoutFrame(screenFrame(view, 'pane'), paneCols, rows, 'pane'));
+    const text = lines.join('\n');
+    if (
+      stripVTControlCharacters(text)
+        .split('\n')
+        .some((line) => cells(line) > paneCols)
+    )
+      throw Error('Overflow in ' + screen);
+    paneShots.push({
+      name: screen,
+      rows: lines.length,
+      page: framePage(text, { cols: paneCols, rows: lines.length, theme: 'knossos' }),
+    });
+  }
+  await pane('queries', 34);
+  await pane('schema', 26);
+}
+
 const home = await mkdtemp(join(tmpdir(), 'argos-docs-'));
 const session = new AbortController();
 let runtime, service;
@@ -109,6 +205,7 @@ try {
   runtime = await openRuntime(home);
   service = createDiagnostics(runtime);
   await examples(runtime, service, session.signal);
+  await insight(runtime, service, session.signal);
 } finally {
   session.abort();
   await service?.close();
@@ -121,4 +218,16 @@ await renderPng(
   shots.map((s) => join(out, s.name + '.png')),
   { cols, rows: Math.max(...shots.map((s) => s.rows)) }
 );
-console.log('Captured ' + shots.length + ' terminal screenshots in ' + out);
+await mkdir(paneOut, { recursive: true });
+await renderPng(
+  paneShots.map((s) => s.page),
+  paneShots.map((s) => join(paneOut, s.name + '.png')),
+  { cols: paneCols, rows: Math.max(...paneShots.map((s) => s.rows)) }
+);
+console.log(
+  'Captured ' +
+    shots.length +
+    ' terminal and ' +
+    paneShots.length +
+    ' pane screenshots in docs/images'
+);

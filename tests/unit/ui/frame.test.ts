@@ -151,6 +151,9 @@ describe('layoutFrame', () => {
     expect(key?.role).toBe('accent');
     const terminalKey = footer('terminal').segments.find((s) => s.press?.id === 'key:enter');
     expect(terminalKey?.text).toBe('Enter');
+    // Key and label share one colour on both surfaces.
+    const label = footer('terminal').segments.find((s) => s.text.trim() === 'Open');
+    expect(label?.role).toBe('accent');
   });
   it('drops bindings from the end to fit a narrow footer', () => {
     const rows = layoutFrame(frame(), 40, 24, 'terminal');

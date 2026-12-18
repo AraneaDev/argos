@@ -20,9 +20,9 @@
 
 </div>
 
-Argos gives MCP clients access to PostgreSQL, MySQL, SQL Server and SQLite. You manage connections, review requests and inspect activity in a terminal or from Claude Code. Every client using the same managed home shares its enabled connections. Start with a read-only account on a test database.
+Argos gives MCP clients access to PostgreSQL, MySQL, SQL Server and SQLite. Claude writes the queries. You see what it ran and what came back, in Claude Code or a terminal, and manage connections in the terminal. Every client using the same managed home shares its enabled connections. Start with a read-only account on a test database.
 
-![Argos setup with the Connections section open and New connection selected](docs/images/terminal/setup.png)
+![Queries tab showing the queries Claude ran, the newest statement and its result rows](docs/images/claude-code/queries.png)
 
 ## Install
 
@@ -47,7 +47,7 @@ claude mcp add argos --scope user -- "$argos" serve
 "$argos" install-plugin --execute
 ```
 
-Restart Claude Code and open `/argos`. Ask for a count on the test database. Open [Queries](docs/claude-code/pane.md) and choose the connection to check the timing and row count. The default **Metadata only** recording keeps no SQL or results. To inspect sanitized SQL and bounded redacted rows, review [recording settings](docs/permissions.md#recording-and-retention) before running a query.
+Restart Claude Code and open `/argos`. Ask for a count on the test database. Open [Queries](docs/claude-code/pane.md) to see the statement, the timing and the result. The default **SQL only** recording stores the statement without its literal values and no result rows. The newest result is held in memory only. To store less or more, review the [recording settings](docs/permissions.md#recording-and-retention).
 
 [Installation and recovery](docs/install.md) · [Permissions](docs/permissions.md) · [MCP tools](docs/api/mcp-tools-reference.md) · [All guides](docs/README.md)
 
