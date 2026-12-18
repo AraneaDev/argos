@@ -123,7 +123,6 @@ jobs:
           tag_name: ${{ steps.release.outputs.tag_name }}
           files: |
             argos-mcp-*.tgz
-            argos-v*.zip
             install.sh
             SHA256SUMS
             argos-*.zip
