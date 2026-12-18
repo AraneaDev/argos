@@ -26,25 +26,26 @@ Argos gives MCP clients access to PostgreSQL, MySQL, SQL Server and SQLite. Clau
 
 ## Install
 
-These instructions cover the managed Argos 7 build. You need Node.js 24.15+ and npm 10+. Use a [managed build](docs/install.md) in a separate directory from any older installation. In a directory containing just one Argos package tarball, run the following in a POSIX shell.
+On Linux, macOS or WSL, with Node.js 24.15+ and npm 10+:
 
 ```sh
-npm install --prefix "$HOME/.local/share/argos7" ./argos-mcp-*.tgz
-argos="$HOME/.local/share/argos7/node_modules/.bin/argos"
-"$argos" help
-"$argos" setup --encrypt
+curl -fsSL https://github.com/AraneaDev/argos/releases/latest/download/install.sh | sh
 ```
 
-Choose storage encryption **before** starting a server or opening a new home normally. Keep the passphrase separately. If encrypted setup stops early, [check how to resume safely](docs/install.md#if-encryption-setup-stops-early) before continuing. To use unencrypted local storage instead, start with `"$argos" setup`. Choose management security, add a [connection](docs/connections.md), test it and explicitly enable it. [Migrating an INI?](docs/commands.md) Review the import before changing registrations.
+This installs Argos in `~/.local/share/argos7`, with a link at `~/.local/bin/argos`. It opens `argos setup --encrypt` so you can create encrypted storage, then connects Claude Code. Run the same line to update. Your storage in `~/.argos7` stays as it is.
+
+You can [read the script first](docs/install.md#read-the-script-first), pass [options](docs/install.md#options) or [install by hand](docs/install.md#install-by-hand). Native Windows, a custom home and unencrypted storage need the manual steps.
+
+Choose storage encryption **before** starting a server or opening a new home normally. The installer keeps to that order. Keep the passphrase separately. If encrypted setup stops early, [check how to resume safely](docs/install.md#if-encryption-setup-stops-early) before continuing. In setup, choose management security, add a [connection](docs/connections.md), test it and explicitly enable it. [Migrating an INI?](docs/commands.md) Review the import before changing registrations.
 
 ## Use Claude Code
 
-The terminal works independently. To give Claude Code access, register the server, then preview and install the optional pane.
+The installer registers the server and installs the pane once your storage exists. The terminal works independently. After a manual installation, or with `--no-claude`, register the server yourself, then preview and install the optional pane.
 
 ```sh
-claude mcp add argos --scope user -- "$argos" serve
-"$argos" install-plugin
-"$argos" install-plugin --execute
+claude mcp add argos --scope user -- "$HOME/.local/bin/argos" serve
+argos install-plugin
+argos install-plugin --execute
 ```
 
 Restart Claude Code and open `/argos`. Ask for a count on the test database. Open [Queries](docs/claude-code/pane.md) to see the statement, the timing and the result. The default **SQL only** recording stores the statement without its literal values and no result rows. The newest result is held in memory only. To store less or more, review the [recording settings](docs/permissions.md#recording-and-retention).

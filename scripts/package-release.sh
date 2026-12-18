@@ -48,4 +48,32 @@ for (const name of json(join(plugin, 'hooks/hooks.json')).modules) {
 }
 JS
 )
-mv "$stage/$archive" "$stage/$bundle" .
+
+# The installer, checked against the real package. Everything happens under a
+# temporary HOME in the stage, so no real home, service or Claude Code is touched.
+cp install.sh "$stage/install.sh"
+if command -v sha256sum >/dev/null 2>&1; then
+  sums() { sha256sum "$@"; }
+else
+  sums() { shasum -a 256 "$@"; }
+fi
+(cd "$stage" && sums "$archive" "$bundle" install.sh >SHA256SUMS)
+
+fakehome="$stage/home"
+mkdir "$fakehome"
+env HOME="$fakehome" ARGOS_RELEASE_BASE="$stage" sh "$stage/install.sh" --no-claude --no-setup </dev/null >"$stage/install.log" 2>&1 || {
+  cat "$stage/install.log" >&2
+  echo "the installer failed against $archive" >&2
+  exit 1
+}
+test "$("$fakehome/.local/bin/argos" version)" = "Argos v$version" || {
+  cat "$stage/install.log" >&2
+  echo "the installed Argos does not report v$version" >&2
+  exit 1
+}
+if [ -e "$fakehome/.argos7" ]; then
+  echo "the installer created storage, which it must leave to setup" >&2
+  exit 1
+fi
+
+mv "$stage/$archive" "$stage/$bundle" "$stage/SHA256SUMS" .

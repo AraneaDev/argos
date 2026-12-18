@@ -22,6 +22,36 @@ In management, **Test** on a connection names the stage that failed. **Security 
 
 Your shell runs an older package. Check the absolute path and [install the managed build](../install.md) separately.
 
+### The installer stops
+
+It prints the reason after `error:`. Until the new version has passed its checks, your old installation stays in place.
+
+- **Argos needs the following.** Install or update what it lists. If the Node.js version is wrong, check that `node` in this terminal is the one you expect.
+- **A file or link it did not make.** Move the path it names somewhere else and run the line again.
+- **The checksum is wrong.** Nothing was installed. Try again later.
+- **The sqlite3 module does not load.** See the next section.
+
+If it says that the setup of your storage is not finished, [check how to continue](../install.md#if-encryption-setup-stops-early).
+
+### `Could not locate the bindings file`
+
+Argos cannot load `sqlite3`, because npm did not run its install script. npm 12 blocks those scripts by default. Argos itself hides the cause: `argos version` still works, but `argos serve` says `Argos could not start.` and the terminal says `Argos terminal unavailable.` Both have other causes too, so check the module:
+
+```sh
+cd "$HOME/.local/share/argos7"
+node -e 'require("sqlite3")'
+```
+
+No output means the module loads. If you see the error, allow the script and run it again. Installing the package a second time is not enough.
+
+```sh
+npm pkg set --json allowScripts.sqlite3=true
+npm rebuild --ignore-scripts=false sqlite3
+node -e 'require("sqlite3")'
+```
+
+You can also run the [installer](../install.md) again, which replaces the whole program directory. It needs `npm config get ignore-scripts` to say `false`.
+
 ### Setup requires an empty private home
 
 If encryption setup failed, or you are unsure whether it was reserved, leave the directory untouched. Start with a fresh, empty directory:
@@ -58,7 +88,7 @@ Run `claude mcp list`. If `argos` is missing, [register it](../install.md#connec
 
 ### The pane has old controls or does not load
 
-The pane and the package come from different versions. [Refresh the registration](../claude-code/pane.md#install-update-or-remove-the-pane) and run `/reload-plugins`. The [pane guide](../claude-code/pane.md#when-something-fails) explains each message.
+The pane and the package come from different versions. [Refresh the registration](../claude-code/pane.md#install-update-or-remove-the-pane) and run `/reload-plugins`. Running the [installer](../install.md#update) again refreshes both. The [pane guide](../claude-code/pane.md#when-something-fails) explains each message.
 
 ### The pane cannot open a terminal
 

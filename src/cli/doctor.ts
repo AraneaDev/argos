@@ -52,6 +52,11 @@ export async function doctor(home: string) {
         AbortSignal.timeout(15000)
       );
       return { ...result, service: 'passed', permissions, storage, vault };
+    } catch (error) {
+      // A locked service is running and reachable. Only the storage behind it is closed.
+      if (error instanceof Error && error.message.startsWith('Storage locked.'))
+        return { ...result, service: 'passed', storage: 'locked' };
+      throw error;
     } finally {
       client.close();
     }

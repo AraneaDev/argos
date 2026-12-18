@@ -16,6 +16,7 @@ import { PassThrough } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { stripVTControlCharacters, promisify } from 'node:util';
+import { doctor } from '../../../src/cli/doctor.js';
 import { dial, endpoint } from '../../../src/service/endpoint.js';
 import { handshake, type LocalClient } from '../../../src/service/protocol.js';
 import { reserveEncryption, storageMode } from '../../../src/storage/bootstrap.js';
@@ -311,3 +312,16 @@ test('missing metadata, unsupported crypto and missing databases cannot initiali
   await expect(missing.request('storage.prepare', 'storage-unlock')).rejects.toThrow();
   expect(existsSync(join(home, 'argos.db'))).toBe(false);
 }, 20000);
+
+test('doctor reports locked storage as a running service, not a failed one', async () => {
+  await reserveEncryption(home);
+  const c = await start();
+  expect(await c.request('storage.status', null)).toBe('setup');
+  await expect(c.request('doctor', null)).rejects.toThrow('Storage locked.');
+  await expect(doctor(home)).resolves.toMatchObject({
+    service: 'passed',
+    permissions: 'passed',
+    storage: 'locked',
+    vault: 'unavailable',
+  });
+});

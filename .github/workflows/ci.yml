@@ -89,6 +89,10 @@ jobs:
         if: always()
         run: npm run format:check
 
+      - name: Shellcheck
+        if: always()
+        run: shellcheck -s sh install.sh
+
       - name: Typecheck
         if: always()
         run: npm run type-check

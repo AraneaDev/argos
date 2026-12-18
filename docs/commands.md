@@ -1,6 +1,6 @@
 # CLI commands and migration
 
-The examples use the [installed executable](./install.md) on your path. Each managed home has its own local service and database files. The default is `~/.argos7`. To select another, append `--managed-home /absolute/private/path` to the relevant command. Keep the directory separate from the installed package and `~/.argos7-plugin`.
+The examples use the [installed executable](./install.md) on your path. To update Argos, [run the installer again](./install.md#update). Each managed home has its own local service and database files. The default is `~/.argos7`. To select another, append `--managed-home /absolute/private/path` to the relevant command. Keep the directory separate from the installed package and `~/.argos7-plugin`.
 
 | Command | What it does |
 | --- | --- |

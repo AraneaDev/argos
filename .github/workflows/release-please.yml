@@ -123,6 +123,8 @@ jobs:
           tag_name: ${{ steps.release.outputs.tag_name }}
           files: |
             argos-mcp-*.tgz
+            install.sh
+            SHA256SUMS
             argos-*.zip
 
       # GitHub downloads only. Intentionally dormant. To go public:
