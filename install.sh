@@ -56,6 +56,15 @@ done
 # Only `argos setup` gets a terminal, further down.
 exec </dev/null
 
+case ${HOME-} in
+  /*) [ -d "$HOME" ] || die "your home directory $HOME does not exist." ;;
+  *) die 'HOME is not set to an absolute path.' ;;
+esac
+# /home/you/ and /home/you must give the same link.
+while [ "$HOME" != / ] && [ "${HOME%/}" != "$HOME" ]; do HOME=${HOME%/}; done
+# npm fails when the directory you started in is gone.
+cd "$HOME"
+
 # --- Requirements -------------------------------------------------------------
 
 case $(uname -s) in
@@ -92,16 +101,8 @@ else
   need 'npm 10 or newer'
 fi
 has curl || need curl
-has tar || need tar
 has sha256sum || has shasum || need 'sha256sum or shasum'
 [ -z "$missing" ] || die "Argos needs the following. Nothing was changed.$missing"
-
-case ${HOME-} in
-  /*) [ -d "$HOME" ] || die "your home directory $HOME does not exist." ;;
-  *) die 'HOME is not set to an absolute path.' ;;
-esac
-# npm fails when the directory you started in is gone.
-cd "$HOME"
 
 # --- Paths this script may replace --------------------------------------------
 
@@ -131,7 +132,7 @@ elif [ -d "$dir" ]; then
   for entry in "$dir"/* "$dir"/.[!.]* "$dir"/..?*; do
     [ -e "$entry" ] || [ -L "$entry" ] || continue
     case ${entry##*/} in
-      node_modules | package.json | package-lock.json) ;;
+      node_modules | package.json | package-lock.json | .DS_Store) ;;
       *) die "$entry does not belong to Argos, and updating would delete it. Move it away and try again." ;;
     esac
   done
@@ -142,6 +143,8 @@ fi
 work=
 # shellcheck disable=SC2317,SC2329 # The trap below calls it.
 cleanup() {
+  # A second signal must not interrupt the restore.
+  trap '' HUP INT TERM
   [ -n "$work" ] || return 0
   # Stopped in the middle of the swap: put the previous version back first.
   if [ -d "$work/old" ] && [ ! -e "$dir" ]; then
@@ -181,6 +184,7 @@ fi
 tarball=
 expected=
 while read -r sum file || [ -n "$sum" ]; do
+  file=${file#\*}
   case $file in
     argos-mcp-*.tgz)
       [ -z "$tarball" ] || die 'SHA256SUMS names more than one Argos package.'
@@ -208,6 +212,9 @@ fi
 # --- Install ------------------------------------------------------------------
 
 say "Installing Argos $version..."
+# npm 12 blocks install scripts unless package.json allows them. sqlite3 needs its
+# script, which fetches the native module. ssh2 also works without its own.
+say '{"allowScripts":{"sqlite3":true}}' >"$work/stage/package.json"
 npm install --prefix "$work/stage" "$work/$tarball" --no-audit --no-fund >"$work/npm.log" 2>&1 || {
   cat "$work/npm.log" >&2
   die 'npm could not install Argos. Nothing was replaced.'
@@ -215,6 +222,13 @@ npm install --prefix "$work/stage" "$work/$tarball" --no-audit --no-fund >"$work
 reported=$("$work/stage/node_modules/.bin/argos" version) || reported=
 [ "$reported" = "Argos v$version" ] ||
   die "Argos $version does not start on this system. Nothing was replaced."
+# `argos version` does not load the native module, and storage needs it.
+node -e 'require("module").createRequire(process.argv[1])("sqlite3")' \
+  "$work/stage/node_modules/argos-mcp/package.json" >>"$work/npm.log" 2>&1 || {
+  cat "$work/npm.log" >&2
+  die "the sqlite3 module of Argos $version does not load. Nothing was replaced.
+npm probably blocked its install scripts. Check that \`npm config get ignore-scripts\` says false and try again."
+}
 
 previous=
 if [ -d "$dir" ]; then
@@ -310,6 +324,18 @@ case ":${PATH-}:" in
     say "$HOME/.local/bin is not on your PATH. Add this line to your shell profile and open a new terminal:"
     # shellcheck disable=SC2016 # The line goes into a profile as it is.
     say '  export PATH="$HOME/.local/bin:$PATH"'
+    ;;
+esac
+
+# An older Argos elsewhere would answer to the same name.
+other=$(command -v argos 2>/dev/null) || other=
+case $other in
+  /*)
+    place=$(cd -P "${other%/*}/" && pwd -P)
+    if [ "$place" != "$(cd -P "${link%/*}" && pwd -P)" ] &&
+      [ "$place" != "$(cd -P "${bin%/*}" && pwd -P)" ]; then
+      warn "another argos comes first on your PATH: $other. Remove it, or put $HOME/.local/bin before it."
+    fi
     ;;
 esac
 

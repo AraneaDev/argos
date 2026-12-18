@@ -43,6 +43,8 @@ interface ReleaseOptions {
   name?: string;
   dependencies?: Record<string, string>;
   reports?: string;
+  /** Pack a native module that does not load, as npm leaves it when install scripts are blocked. */
+  noBinary?: boolean;
 }
 
 /** Build a release directory: one dependency-free package and its checksums. */
@@ -65,13 +67,21 @@ function release(version: string, options: ReleaseOptions = {}) {
     '  install-plugin) exit "${FAKE_PANE_EXIT:-0}" ;;',
     'esac',
   ]);
+  const native = join(source, 'package/node_modules/sqlite3');
+  mkdirSync(native, { recursive: true });
+  writeFileSync(join(native, 'package.json'), '{"name":"sqlite3","version":"6.0.1"}');
+  writeFileSync(
+    join(native, 'index.js'),
+    options.noBinary ? 'throw Error("Could not locate the bindings file.")' : ''
+  );
   writeFileSync(
     join(source, 'package/package.json'),
     JSON.stringify({
       name: 'argos-mcp',
       version,
       bin: { argos: 'bin/argos' },
-      dependencies: options.dependencies,
+      dependencies: { sqlite3: '6.0.1', ...options.dependencies },
+      bundleDependencies: ['sqlite3'],
     })
   );
   const file = `argos-mcp-${version}.tgz`;
@@ -82,6 +92,16 @@ function release(version: string, options: ReleaseOptions = {}) {
   writeFileSync(join(dir, 'SHA256SUMS'), `${'0'.repeat(64)}  install.sh\n${sum}  ${file}\n`);
   return dir;
 }
+
+// Only these and the system directories, because a real argos on PATH would change the output.
+const tools = join(root, 'tools');
+mkdirSync(tools);
+for (const name of ['node', 'npm'])
+  symlinkSync(
+    execFileSync('sh', ['-c', `command -v ${name}`], { encoding: 'utf8' }).trim(),
+    join(tools, name)
+  );
+const systemPath = `${tools}:/usr/bin:/bin`;
 
 const first = release('1.0.0');
 const second = release('1.1.0');
@@ -122,7 +142,7 @@ function sandbox(name = 'home') {
         detached: true,
         env: {
           HOME: home,
-          PATH: `${stubs}:${process.env.PATH}`,
+          PATH: `${stubs}:${systemPath}`,
           ARGOS_RELEASE_BASE: options.base ?? first,
           npm_config_offline: 'true',
           npm_config_update_notifier: 'false',
@@ -180,7 +200,7 @@ describe('install.sh', () => {
 
   it('leaves out the PATH line when the directory is on PATH', async () => {
     const box = sandbox();
-    const PATH = `${box.stubs}:${process.env.PATH}:${dirname(box.link)}`;
+    const PATH = `${box.stubs}:${systemPath}:${dirname(box.link)}`;
     const result = await box.run({ env: { PATH } });
     expect(result.code).toBe(0);
     expect(result.out).not.toContain('export PATH');
@@ -317,6 +337,7 @@ describe('install.sh', () => {
   it.each([
     ['npm fails', { dependencies: { gone: 'file:./gone.tgz' } }, /npm/],
     ['the new version does not start', { reports: '9.9.9' }, /1\.2\.0/],
+    ['its native module does not load', { noBinary: true }, /bindings file[^]*install scripts/],
   ])('keeps the old version when %s', async (why, options, message) => {
     const box = sandbox();
     await box.run();
@@ -446,6 +467,50 @@ describe('install.sh', () => {
     expect(box.calls()).toContain(`-- ${box.bin} serve`);
     expect((await box.run({ base: second })).code).toBe(0);
     expect(box.version()).toBe('Argos v1.1.0');
+  });
+
+  it('accepts a HOME that ends in a slash', async () => {
+    const box = sandbox();
+    expect((await box.run()).code).toBe(0);
+    const result = await box.run({ base: second, env: { HOME: `${box.home}//` } });
+    expect(result).toMatchObject({ code: 0, err: '' });
+    expect(readlinkSync(box.link)).toBe(box.bin);
+    expect(box.version()).toBe('Argos v1.1.0');
+  });
+
+  it('works from a directory that is gone', async () => {
+    const box = sandbox();
+    const command: [string, ...string[]] = [
+      shell,
+      '-c',
+      `mkdir gone && cd gone && rmdir ../gone && exec ${shell} '${installer}'`,
+    ];
+    expect((await box.run({ command })).code).toBe(0);
+    expect(box.version()).toBe('Argos v1.0.0');
+  });
+
+  it('warns when another argos comes first on PATH', async () => {
+    const box = sandbox();
+    const other = join(box.stubs, 'argos');
+    executable(other, ['echo other']);
+    const PATH = `${box.stubs}:${systemPath}:${dirname(box.link)}/`;
+    const result = await box.run({ env: { PATH } });
+    expect(result.code).toBe(0);
+    expect(result.err).toMatch(/^warning: .*another argos/im);
+    expect(result.err).toContain(other);
+    rmSync(other);
+    expect(await box.run({ env: { PATH } })).toMatchObject({ code: 0, err: '' });
+  });
+
+  it('accepts binary checksum lines and a .DS_Store file', async () => {
+    const box = sandbox();
+    await box.run();
+    writeFileSync(join(box.share, 'argos7/.DS_Store'), '');
+    const base = release('1.3.0');
+    const sums = join(base, 'SHA256SUMS');
+    writeFileSync(sums, readFileSync(sums, 'utf8').replace(/ {2}/g, ' *'));
+    expect(await box.run({ base })).toMatchObject({ code: 0, err: '' });
+    expect(box.version()).toBe('Argos v1.3.0');
   });
 
   it('runs nothing when the download is cut off', async () => {
