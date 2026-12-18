@@ -25,6 +25,8 @@ function initialPopup() {
     seen: new Set<string>(),
     /** Whether the open pane came up by itself. */
     open: false,
+    /** Whether it is being opened now. Whoever opens it also takes it away when the call has ended. */
+    opening: false,
   }
 }
 

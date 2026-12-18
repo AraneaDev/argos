@@ -302,7 +302,13 @@ test('standalone notification, protected paging, pasted keys, resize, approval a
     ui.send('y');
     await delay(50);
     expect(ui.last()).toContain('y Approve once');
-    await delay(500);
+    // Neither does a sentence, nor a key that is held.
+    for (const key of 'erify that every yyyyyyyyyyyyyyyyyyyyyyyy') {
+      ui.send(key);
+      await delay(40);
+    }
+    expect(ui.last()).toContain('y Approve once');
+    await delay(550);
     ui.send('y');
     await expect(wait).resolves.toBe(true);
     await ui.wait('Approved once');
@@ -347,8 +353,6 @@ test('resizing during a password prompt cannot send a large page to a smaller te
   const [{ id }] = await pending();
   const ui = terminal(a, 'approval:' + id);
   try {
-    await ui.wait('Confirm');
-    ui.send('y');
     await ui.wait('Management password');
     ui.output.columns = 40;
     ui.output.rows = 9;
@@ -389,6 +393,28 @@ test.each(['standard', 'protected'])(
     }
   }
 );
+
+test('strict asks for the password twice, and shows no yes or no page around the review', async () => {
+  const { a, post, pending } = await fixture(false, 'strict');
+  const wait = post();
+  const [{ id }] = await pending();
+  const ui = terminal(a, 'approval:' + id, 40);
+  try {
+    await ui.wait('Management password');
+    expect(ui.last()).not.toContain(canary);
+    ui.send(password + '\r');
+    await ui.wait(canary);
+    await delay(550);
+    ui.send('y');
+    await ui.wait('Management password');
+    expect(ui.last()).not.toContain(canary);
+    ui.send(password + '\r');
+    await expect(wait).resolves.toBe(true);
+    await ui.done;
+  } finally {
+    await ui.stop();
+  }
+});
 
 test('a remote lock erases input while leaving the originating batch pending', async () => {
   const { a, b, post, pending } = await fixture();

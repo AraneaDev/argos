@@ -14,24 +14,52 @@ export const ARGOS_CALL = /^mcp__[\w-]*argos[\w-]*__sql_/i
 /** Most calls end before the first look. Each look starts a short-lived helper process. */
 const LOOK_MS = 1000
 
+async function isOpen(io: Port) {
+  return (await io.ui.panes()).find((pane: { id: string }) => pane.id === PANE)
+}
+
+/** Close the popup, unless the pane has become the person's. */
+async function dismiss(io: Port) {
+  const { popup } = mod
+  if (!popup.open) return
+  popup.open = false
+  const view = await io.state.managed.read()
+  if (view.screen !== INITIAL.managed.screen || view.focus !== INITIAL.managed.focus) return
+  stopPolling()
+  await io.ui.close({ id: PANE })
+}
+
 async function look(io: Port) {
   const { popup } = mod
-  if ((await io.ui.panes()).some((pane: { id: string }) => pane.id === PANE)) return
+  if (await isOpen(io)) {
+    // Seen here is seen: closing the pane does not bring the request back.
+    const { items } = await io.state.managed.read()
+    for (const { id } of items.approvals ?? []) popup.seen.add(id)
+    return
+  }
   const { pending } = await readChanges(io, null, 0)
   // Once per request: a person who closed the popup has seen it.
   const fresh = pending.filter(item => !popup.seen.has(item.id))
-  if (!fresh.length || !popup.calls) return
+  // `/argos` may have opened the pane during the read.
+  if (!fresh.length || !popup.calls || (await isOpen(io))) return
   for (const { id } of fresh) popup.seen.add(id)
-  if ((await openPane(io)) === null) {
-    const pane = (await io.ui.panes()).find((pane: { id: string }) => pane.id === PANE)
-    if (pane && pane.isPlaced !== false) {
-      popup.open = true
-      return
-    }
-    // Too narrow for a pane nobody asked for. Closed again, `/argos` opens it instead of hiding it.
-    stopPolling()
-    await io.ui.close({ id: PANE })
+  popup.open = popup.opening = true
+  let failed: string | null
+  try {
+    failed = await openPane(io)
+  } finally {
+    popup.opening = false
   }
+  // `/argos` during the opening made it the person's pane.
+  if (!popup.open) return
+  if (!popup.calls) return dismiss(io)
+  if (failed === null) {
+    const pane = await isOpen(io)
+    if (pane && pane.isPlaced !== false) return popup.calls ? undefined : dismiss(io)
+    // Too narrow for a pane nobody asked for. Closed again, `/argos` opens it instead of hiding it.
+    await dismiss(io)
+  }
+  popup.open = false
   await io.ui.toast('Argos needs your approval. Type /argos to review it.')
 }
 
@@ -55,11 +83,6 @@ export function watchCall(io: Port): () => Promise<void> {
     if (--popup.calls) return
     popup.timer?.cancel()
     popup.timer = null
-    if (!popup.open) return
-    popup.open = false
-    const view = await io.state.managed.read()
-    if (view.screen !== INITIAL.managed.screen || view.focus !== INITIAL.managed.focus) return
-    stopPolling()
-    await io.ui.close({ id: PANE })
+    if (!popup.opening) await dismiss(io)
   }
 }

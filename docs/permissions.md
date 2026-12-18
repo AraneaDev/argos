@@ -46,7 +46,7 @@ Any restriction limits access to filtered discovery and simple reads from verifi
 
 ## Review a request
 
-When a statement needs your approval, **Approval required** appears over the current tab of `argos`. In Claude Code it also appears when the pane is closed. The popup says what kind of statement waits, on which connection, who asked, and how long you have. SQL and parameters stay in the private review. If you’re typing in a field, finish or cancel the edit first.
+When a statement needs your approval, **Approval required** appears over the current tab of `argos`. In Claude Code it also appears when the pane is closed, about a second after Claude’s call starts to wait. For that, the name of the MCP server in Claude Code has to contain `argos`, as it does after a normal install. The popup says what kind of statement waits, on which connection, who asked, and how long you have. SQL and parameters stay in the private review. If you’re typing in a field, finish or cancel the edit first.
 
 ![Approval popup for a DELETE on shop with who asked, the time left and the keys Later, Review, Deny and Queue](./images/terminal/approval.png)
 
@@ -60,9 +60,11 @@ To return to a deferred request, press `a` in the main view, select the pending 
 
 1. Read the SQL behind the `|` bar. A `:` marks the rest of a line that was too long for the window. Unusual characters appear as JSON escapes, so nothing can hide in the text.
 2. Read every parameter, then the client, session, policy and connection. Press `j` for the next page of a long request. You can only approve on the last page.
-3. Press `y` for **Approve once**. That is the decision itself, without a second question. If management uses a [security level](#management-security) with a password, Argos asks for that password. The review ignores `y` for half a second after the last page appears, so a key you typed too fast cannot approve.
+3. Press `y` for **Approve once**. That is the decision itself, without a second question. `y` only counts after half a second without any key, so a sentence you were typing or a key you hold down cannot approve.
 4. Press `n` to leave the review without a decision. The request stays pending. To refuse it, choose **Deny request** and confirm.
 5. Check execution separately in **Security audit**.
+
+Your [security mode](#management-security) decides when Argos asks for a password. Standard never does. Protected asks at sign-in, so only before the review if you are not signed in yet. Strict asks before the review and again after `y`.
 
 A request whose input touches a masked column never reaches the queue: Argos refuses it, because its input cannot be shown for review. Restart the review after you resize the window. Approval covers exactly one submitted request. A denial anywhere rejects the batch before dispatch. If any statement needs approval, review the entire batch. No transaction waits for the decision.
 

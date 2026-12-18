@@ -39,14 +39,14 @@ function split(line: string, first: boolean): { text: string; role: Role }[] {
   ];
 }
 
-/** Keys typed for something else as the review appears must not approve it. */
+/** `y` counts after this long without any key, so a sentence or a held key cannot approve. */
 const SETTLE_MS = 500;
 
 /** One protected page at a time, outside ordinary screen and form state. */
 export function approvalViewer(
   client: LocalClient,
   paint: () => void,
-  consent: (c: Challenge, signal: AbortSignal) => Promise<Answers | null>
+  answer: (c: Challenge, signal: AbortSignal) => Promise<Answers | null>
 ) {
   let page: ReviewPage | undefined;
   let finish: ((next: boolean) => void) | undefined;
@@ -67,7 +67,7 @@ export function approvalViewer(
   async function approve(id: string, signal: AbortSignal) {
     const version = generation;
     const confirmed = async (challenge: Challenge) =>
-      challenge.fields.length ? consent(challenge, signal) : {};
+      challenge.fields.length ? answer(challenge, signal) : {};
     try {
       let next = (await interactive(
         client,
@@ -138,7 +138,9 @@ export function approvalViewer(
     press(key: string) {
       if (!page) return false;
       const last = page.index + 1 === page.count;
-      if (last && key === 'y' && performance.now() - since < SETTLE_MS) return true;
+      const settled = performance.now() - since >= SETTLE_MS;
+      since = performance.now();
+      if (last && key === 'y' && !settled) return true;
       const next = last ? key === 'y' : ['j', 'enter', 'down', 'pagedown', 'space'].includes(key);
       if (next || key === 'escape' || key === 'n') {
         finish?.(next);

@@ -33,10 +33,11 @@ function exact(value: Parameter) {
 /** The first word of each statement and the connection. The only part of a request a popup shows. */
 export function approvalTitle({ target, statements }: Pick<QueryRequest, 'target' | 'statements'>) {
   const verbs = statements.map(
-    ({ sql }) => /^\s*([a-z]{1,12})\b/i.exec(sql)?.[1].toUpperCase() ?? 'SQL'
+    ({ sql }) =>
+      /^(?:\s|--[^\n]*\n|\/\*[^]*?\*\/)*([a-z]{1,12})\b/i.exec(sql)?.[1].toUpperCase() ?? 'SQL'
   );
   return (
-    Array.from(new Set(verbs)).slice(0, 4).join(', ') +
+    Array.from(new Set(verbs)).join(', ') +
     (statements.length > 1 ? ' (' + statements.length + ' statements)' : '') +
     ' on ' +
     target.name
@@ -49,7 +50,7 @@ export function approvalTitle({ target, statements }: Pick<QueryRequest, 'target
  * Reviewed input therefore never starts a line, and cannot pass for one of the labels.
  */
 export function approvalLines(id: string, request: QueryRequest, width: number) {
-  const { target, profile, client, session, statements, options } = request;
+  const { target, profile, client, session, statements, options, path } = request;
   const result: string[] = [];
   function add(prefix: string, text: string, rest = '  : ') {
     const first = width - prefix.length;
@@ -69,7 +70,10 @@ export function approvalLines(id: string, request: QueryRequest, width: number) 
   result.push('');
   field('Client', escaped(client));
   field('Session', escaped(session));
-  field('Policy', escaped(profile.name) + ' requires approval, revision ' + profile.revision);
+  field(
+    'Policy',
+    escaped(profile.name) + ' requires approval for this ' + path + ', revision ' + profile.revision
+  );
   for (const [key, value] of Object.entries(options))
     field('Option', escaped(key) + ' = ' + exact(value));
   field('Connection', escaped(target.id) + ', revision ' + target.revision);

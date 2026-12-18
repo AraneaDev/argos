@@ -11,6 +11,7 @@ import { nextSchemaConnection } from '../shared/insight'
 import type { RenderSurface } from 'claude-code'
 
 import type { Port } from './port'
+import { mod } from './state'
 /**
  * What the pane's elements do: a press (a Button, by its id, from the surface
  * it came from), and a keystroke or Enter in a field (by the field's id).
@@ -31,6 +32,8 @@ export function managedHandlers(io: Port, drawn: ViewState): Handlers {
         void alertPress(io, alert.id, target.replace(/^key:/, '')).catch(() => undefined)
         return
       }
+      // Any use beyond the answer to the popup makes the pane the person's.
+      mod.popup.open = false
       if (target === 'key:v' && drawn.screen === 'approvals' && drawn.selectedId) {
         void reviewApproval(io, drawn.selectedId).catch(() => undefined)
         return

@@ -63,7 +63,7 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
   let idleMs = 300000;
   let revoked = false;
   let targeted = false;
-  const viewer = approvalViewer(client, paint, consent);
+  const viewer = approvalViewer(client, paint, answer);
   let approvals: PendingApproval[] = [];
   let suspended: { menu: Menu; at: number } | undefined;
   let queue: { id?: string } | undefined;
@@ -103,7 +103,7 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
     });
   }
   async function consent(challenge: Challenge, stop: AbortSignal) {
-    const { fields, action, review: data } = challenge;
+    const { action, review: data } = challenge;
     let lines: string[];
     if (Array.isArray(data) && data.every((line) => typeof line === 'string')) lines = data;
     else if (action === 'setup' || action === 'security') {
@@ -127,7 +127,11 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
       review = { lines, page: 0, last: Infinity, finish };
       paint();
     });
-    if (!yes || stop.aborted) return null;
+    return yes ? answer(challenge, stop) : null;
+  }
+  /** The passwords alone, for a step the person already confirmed. */
+  async function answer({ fields, action }: Challenge, stop: AbortSignal) {
+    if (stop.aborted) return null;
     const answers: Answers = {};
     for (const field of fields) {
       const value = await ask(

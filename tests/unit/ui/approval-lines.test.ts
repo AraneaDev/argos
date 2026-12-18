@@ -13,6 +13,7 @@ function request(
     session: 'docs',
     statements: statements.map(({ sql, parameters = [] }) => ({ sql, parameters })),
     options,
+    path: statements.length > 1 ? 'batch' : 'query',
   } as unknown as QueryRequest;
 }
 
@@ -28,7 +29,7 @@ test('the statement comes first, with its line breaks, then who asks and why', (
     '',
     'Client      Claude Code',
     'Session     docs',
-    'Policy      Developer requires approval, revision 0',
+    'Policy      Developer requires approval for this query, revision 0',
     'Connection  one, revision 4',
     'Request     ' + id,
   ]);
@@ -57,6 +58,10 @@ test('a batch names each verb once and numbers its statements', () => {
     transaction: true,
   });
   expect(approvalTitle(q)).toBe('SELECT, DELETE, SQL (3 statements) on shop');
+  const many = ['INSERT', 'UPDATE', 'DELETE', 'SELECT', '-- why\n/* x */ DROP'];
+  expect(approvalTitle(request(many.map((sql) => ({ sql }))))).toBe(
+    'INSERT, UPDATE, DELETE, SELECT, DROP (5 statements) on shop'
+  );
   const lines = approvalLines(id, q, 80);
   expect(lines).toContain('Statement 2 of 3');
   expect(lines).toContain('Option      transaction = true');
