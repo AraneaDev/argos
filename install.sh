@@ -2,7 +2,7 @@
 # Install or update Argos from a GitHub release.
 #
 #   curl -fsSL https://github.com/AraneaDev/argos/releases/latest/download/install.sh | sh
-#   install.sh [--version=V] [--no-claude] [--help]
+#   install.sh [--version=V] [--no-claude] [--no-setup] [--help]
 #
 # Argos goes into ~/.local/share/argos7, with a link at ~/.local/bin/argos.
 # Running this again updates it. Your storage in ~/.argos7 stays as it is.
@@ -31,6 +31,7 @@ is_version() {
 
 wanted=
 claude=yes
+setup=yes
 for arg in "$@"; do
   case $arg in
     --version=*)
@@ -39,13 +40,15 @@ for arg in "$@"; do
       is_version "$wanted" || die "--version needs a version such as 7.1.0."
       ;;
     --no-claude) claude=no ;;
+    --no-setup) setup=no ;;
     --help | -h)
-      say 'Usage: install.sh [--version=V] [--no-claude] [--help]'
+      say 'Usage: install.sh [--version=V] [--no-claude] [--no-setup] [--help]'
       say ''
       say 'Installs Argos, or updates it when it is already there.'
       say ''
       say '  --version=V  install version V instead of the latest'
       say '  --no-claude  do not connect Claude Code'
+      say '  --no-setup   do not open setup, even in a terminal'
       exit 0
       ;;
     *) die "unknown argument: $arg. Use --help to see what you can pass." ;;
@@ -286,7 +289,7 @@ if [ -n "$previous" ] && [ "$previous" != "$version" ] && [ "$state" != new ]; t
   esac
 fi
 
-if [ "$state" = new ] && (: </dev/tty >/dev/tty) 2>/dev/null; then
+if [ "$state" = new ] && [ "$setup" = yes ] && (: </dev/tty >/dev/tty) 2>/dev/null; then
   say 'Argos needs storage first. Setup opens now. Close it when you are done to continue.'
   "$bin" setup --encrypt </dev/tty >/dev/tty || :
   state=$(home_state)

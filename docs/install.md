@@ -36,6 +36,7 @@ The installer never deletes or overwrites the files in `~/.argos7`. It needs no 
 | --- | --- |
 | `--version=V` | Install version `V` instead of the latest |
 | `--no-claude` | Leave Claude Code alone: no registration and no pane |
+| `--no-setup` | Do not open setup, even in a terminal. The installer prints the command to run yourself |
 | `--help` | Show the options |
 
 Pass options through the pipe with `sh -s --`:

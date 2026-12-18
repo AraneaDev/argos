@@ -61,14 +61,7 @@ fi
 
 fakehome="$stage/home"
 mkdir "$fakehome"
-# The installer reads stdin from /dev/null already. A new session also drops the
-# controlling terminal, so it cannot open setup. Without -w, setsid would not wait.
-detach=
-if command -v setsid >/dev/null 2>&1 && setsid -w true >/dev/null 2>&1; then
-  detach='setsid -w'
-fi
-# shellcheck disable=SC2086 # $detach is either empty or a command and an option.
-env HOME="$fakehome" ARGOS_RELEASE_BASE="$stage" $detach sh "$stage/install.sh" --no-claude </dev/null >"$stage/install.log" 2>&1 || {
+env HOME="$fakehome" ARGOS_RELEASE_BASE="$stage" sh "$stage/install.sh" --no-claude --no-setup </dev/null >"$stage/install.log" 2>&1 || {
   cat "$stage/install.log" >&2
   echo "the installer failed against $archive" >&2
   exit 1

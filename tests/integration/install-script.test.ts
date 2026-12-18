@@ -579,4 +579,19 @@ describe('install.sh', () => {
     expect(box.calls()).not.toMatch(/mcp add|install-plugin/);
     expect(result.out).toContain(recovery);
   });
+
+  pty('does not open setup with --no-setup', async () => {
+    const box = sandbox();
+    const command: [string, ...string[]] = [
+      'script',
+      '-qec',
+      `cat '${installer}' | ${shell} -s -- --no-setup`,
+      '/dev/null',
+    ];
+    const result = await box.run({ command });
+    expect(result.code).toBe(0);
+    expect(box.calls()).not.toContain('setup');
+    expect(existsSync(box.storage)).toBe(false);
+    expect(result.out).toContain('argos setup --encrypt');
+  });
 });
