@@ -50,30 +50,80 @@ Management lives in the terminal only: run `argos` and press `m`, or `argos setu
 
 ## What the tabs show
 
-In Standard mode both surfaces show what Claude can already read.
+In Standard mode both surfaces show what Claude can already read. All examples use a small shop database.
 
-- **Queries** lists each query with its time, connection, statement and tables. The details show the full statement as recorded, with literals replaced by `?`, then the client, row count and duration. Claude's newest query also shows its result rows, held in memory only. For an older query, ask Claude to run it again. With the newest query selected, the selection moves along when Claude runs the next one. It stays on an older query, and while you read details opened with Enter.
+### Queries
 
-  ![Queries tab in the pane with three recorded queries, the newest statement and its four result rows](../images/claude-code/queries.png)
+Lists each query with its time, connection, statement and tables. The details show the full statement as recorded, with literals replaced by `?`, then the client, row count and duration. Claude's newest query also shows its result rows, held in memory only.
 
-- **Schema** lists the tables and views of one connection's snapshot, with figures for the snapshot. `n` moves to the next connection. A selected table shows its columns with keys, types and nullability, then its relations. Ask Claude for the schema of a connection to take or refresh a snapshot.
+![Queries tab in the pane with three recorded queries, the newest statement and its four result rows](../images/claude-code/queries.png)
 
-  ![Schema tab listing three tables and a view, with the columns and relations of customers](../images/claude-code/schema.png)
+With the newest query selected, the selection moves along when Claude runs the next one. It stays on an older query, and while you read details opened with Enter. An older query shows its statement and row count. Ask Claude to run it again to see the rows.
 
-- **Connections** lists the enabled connections and their revision.
+The pane shows up to 50 rows and 64 columns, with each value cut at 200 characters. The line above the result says which rows are on screen and how many there are. Claude may have received more than fits here.
 
-  ![Connections tab in the pane with four enabled connections](../images/claude-code/connections.png)
+### Schema
 
-- **Activity** shows when each connection was last used, how many queries ran and how many failed.
+Lists the tables and views of one connection's snapshot, with figures for the snapshot. `n` moves to the next connection. A selected table shows its columns with keys, types and nullability, then its relations.
 
-  ![Activity tab with the shop connection selected and its latest queries](../images/claude-code/activity.png)
+![Schema tab listing three tables and a view, with the columns and relations of customers](../images/claude-code/schema.png)
 
-- **Audit** shows recent security events with their decision.
+Argos reads a schema when Claude asks for one, so a connection nobody asked about shows `No schema snapshot yet`. Ask Claude for the schema of that connection to take or refresh a snapshot.
 
-  ![Audit tab listing authorized and completed executions on shop](../images/claude-code/audit.png)
+### Connections
 
-- **Approvals** lists requests waiting for a decision.
+Lists the enabled connections and their revision. The revision goes up whenever you save a change to a connection. Disabled connections stay out of this list and out of Claude's reach.
 
-  ![Approvals tab with one pending request, its deadline and its ID](../images/claude-code/approvals.png)
+![Connections tab in the pane with four enabled connections](../images/claude-code/connections.png)
+
+### Activity
+
+Shows when each connection was last used, how many queries ran and how many failed. Select a connection to see its latest queries.
+
+![Activity tab with the shop connection selected and its latest queries](../images/claude-code/activity.png)
+
+### Audit
+
+Shows recent security events with their decision. An event never contains SQL, parameters or rows, and it is kept even when recording is off.
+
+![Audit tab listing authorized and completed executions on shop](../images/claude-code/audit.png)
+
+### Approvals
+
+Lists requests waiting for a decision, each with its short ID and deadline. Press `v` to open the exact review in a private terminal.
+
+![Approvals tab with one pending request, its deadline and its ID](../images/claude-code/approvals.png)
+
+### When a tab stays empty
 
 Connections with recording Off or Ephemeral appear without queries, and Metadata only shows no statement. Strict mode keeps the Queries, Schema, Activity and Audit tabs empty, as its sign-in requires. Session identifiers never appear.
+
+## What Claude is told
+
+Nothing about the pane. Opening it, changing tabs and reading a result stay out of the conversation. Claude receives only the replies to its own tool calls. After an approval request, that reply is the result or the refusal.
+
+## Where things are kept
+
+Everything lives in the managed home, `~/.argos7` by default, private to your user.
+
+| File | Holds |
+| --- | --- |
+| `argos.db` | Connections, profiles and settings |
+| `activity.db` | Query history and security events, within the [retention limits](../permissions.md#recording-and-retention) |
+| `cache.db` | Schema snapshots |
+| `storage.kdf` | Key derivation settings for encrypted storage, never the passphrase |
+| `service.lock`, `service.sock` | The running service. Never delete these while it runs |
+
+[Back up the home](../operations/backup-recovery.md) as a whole. Separate files do not restore on their own.
+
+## When something fails
+
+| Line | What to do |
+| --- | --- |
+| `Argos is not installed for this pane` | Run `argos install-plugin --execute`, then `/reload-plugins`. |
+| `the Argos service did not answer` | Run `argos tui` on the same home and unlock storage if it asks. After an upgrade, let the old service stop first. |
+| `the Argos service sent data the pane does not understand` | The pane and the service come from different versions. [Refresh the pane](#install-update-or-remove-the-pane) and restart the service. |
+| `No schema snapshot yet` | Ask Claude for the schema of this connection. |
+| `Rows are shown for the newest query only` | Ask Claude to run the query again. |
+
+The [troubleshooting guide](../guides/troubleshooting-guide.md) covers failing connections and refused requests.
