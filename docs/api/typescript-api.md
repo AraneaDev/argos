@@ -2,7 +2,7 @@
 
 The classes and types inside Argos, for people who work on Argos or write a database adapter.
 
-Argos is a program, not a library. This page describes the source as of v7.0.1 <!-- x-release-please-version -->, and any of it can change in a minor release. To use Argos from your own code, start `argos serve` and talk MCP to it. The [tools reference](./mcp-tools-reference.md) is the interface that is kept stable.
+Argos is a program, not a library. This page describes the source as of v7.1.0 <!-- x-release-please-version -->, and any of it can change in a minor release. To use Argos from your own code, start `argos serve` and talk MCP to it. The [tools reference](./mcp-tools-reference.md) is the interface that is kept stable.
 
 ## Use it from your own program
 
