@@ -7,7 +7,6 @@ import {
   loadConfiguration,
   parseConfiguration,
   parseDatabaseConfig,
-  validateConfiguration,
 } from '../../../src/utils/config.js';
 import { homedir } from 'node:os';
 
@@ -1108,88 +1107,6 @@ describe('config', () => {
       expect(() => parseConfiguration(makeRaw({ max_batch_size: '101' }))).toThrow(
         'max_batch_size'
       );
-    });
-  });
-
-  // ============================================================================
-  // validateConfiguration
-  // ============================================================================
-
-  describe('validateConfiguration', () => {
-    it('should throw if no databases configured', () => {
-      expect(() => validateConfiguration({ databases: {} } as any)).toThrow('No databases');
-    });
-
-    it('should throw if databases is empty', () => {
-      expect(() =>
-        validateConfiguration({ databases: {}, security: {} as any, extension: {} as any })
-      ).toThrow('No databases');
-    });
-
-    it('should validate non-sqlite db missing host', () => {
-      expect(() =>
-        validateConfiguration({
-          databases: { db: { type: 'mysql', username: 'root' } as any },
-          security: {} as any,
-          extension: {} as any,
-        })
-      ).toThrow('missing host');
-    });
-
-    it('should validate non-sqlite db missing username', () => {
-      expect(() =>
-        validateConfiguration({
-          databases: { db: { type: 'mysql', host: 'localhost' } as any },
-          security: {} as any,
-          extension: {} as any,
-        })
-      ).toThrow('missing username');
-    });
-
-    it('should not require a username for mssql using azure-cli authentication', () => {
-      expect(() =>
-        validateConfiguration({
-          databases: {
-            db: {
-              type: 'mssql',
-              host: 'myserver.database.windows.net',
-              authentication: 'azure-cli',
-            } as any,
-          },
-          security: {} as any,
-          extension: {} as any,
-        })
-      ).not.toThrow();
-    });
-
-    it('should validate sqlite db missing file', () => {
-      expect(() =>
-        validateConfiguration({
-          databases: { db: { type: 'sqlite' } as any },
-          security: {} as any,
-          extension: {} as any,
-        })
-      ).toThrow('missing file');
-    });
-
-    it('should pass for valid config', () => {
-      expect(() =>
-        validateConfiguration({
-          databases: { db: { type: 'mysql', host: 'localhost', username: 'root' } as any },
-          security: {} as any,
-          extension: {} as any,
-        })
-      ).not.toThrow();
-    });
-
-    it('should pass for valid sqlite config', () => {
-      expect(() =>
-        validateConfiguration({
-          databases: { db: { type: 'sqlite', file: '/tmp/test.db' } as any },
-          security: {} as any,
-          extension: {} as any,
-        })
-      ).not.toThrow();
     });
   });
 

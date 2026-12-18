@@ -319,7 +319,7 @@ function project(
 }
 function legacyManager(row: ConnectionRecord) {
   const config = row.config.redaction;
-  return config?.enabled ? new RedactionManager(config, true) : undefined;
+  return config?.enabled ? new RedactionManager(config) : undefined;
 }
 
 /** One instance per service. The pseudonym key never leaves the owner or survives restart. */

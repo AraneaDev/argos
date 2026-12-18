@@ -800,51 +800,6 @@ function parseExtensionConfig(extensionRaw?: Record<string, string>): ParsedExte
 }
 
 /**
- * Validate configuration object
- */
-export function validateConfiguration(config: ParsedServerConfig): void {
-  // Check if databases exist
-  if (!config.databases || Object.keys(config.databases).length === 0) {
-    throw new ConfigValidationError('No databases configured', 'databases');
-  }
-
-  // Validate each database configuration
-  for (const [name, dbConfig] of Object.entries(config.databases)) {
-    validateDatabaseConfiguration(name, dbConfig);
-  }
-}
-
-/**
- * Validate individual database configuration
- */
-function validateDatabaseConfiguration(name: string, config: DatabaseConfig): void {
-  // Run the exported validator and log any warnings
-  const result = validateDatabaseConfig(config);
-  if (!result.valid) {
-    for (const err of result.errors) {
-      // eslint-disable-next-line no-console -- logger.ts uses ESM imports incompatible with this module's test harness
-      console.warn(`[config] Database '${name}' validation warning: ${err.field}: ${err.message}`);
-    }
-  }
-
-  // Type validation is already done during parsing
-
-  // Additional runtime validations
-  if (config.type !== 'sqlite') {
-    if (!config.host) {
-      throw new ConfigValidationError(`Database '${name}' missing host`, 'host', name);
-    }
-    if (!config.username && !usesAzureCliAuth(config)) {
-      throw new ConfigValidationError(`Database '${name}' missing username`, 'username', name);
-    }
-  } else {
-    if (!config.file) {
-      throw new ConfigValidationError(`SQLite database '${name}' missing file path`, 'file', name);
-    }
-  }
-}
-
-/**
  * Helper to parse boolean values robustly
  */
 const TRUE_WORDS = ['true', '1', 'yes', 'on', 'enabled'];

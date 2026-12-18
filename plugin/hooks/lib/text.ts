@@ -1,6 +1,6 @@
 /**
- * Text as the pane prints it: measured in display columns, cut, padded and
- * wrapped to a width, counts written short, and paths cut in their directory. Pure; nothing here reads state.
+ * Text as the pane prints it: measured in display columns and cut to a width.
+ * Pure; nothing here reads state.
  *
  * Widths are display columns, measured per grapheme: East Asian wide and
  * emoji graphemes take two, a grapheme of only combining marks none, the
@@ -40,19 +40,4 @@ function head(chars: string[], room: number): string {
 export function fit(text: string, width: number): string {
   if (width <= 0) return ''
   return cells(text) <= width ? text : `${head(split(text), width - 1)}…`
-}
-
-export const spaces = (n: number): string => ' '.repeat(Math.max(0, n))
-export const padEnd = (text: string, width: number): string => text + spaces(width - cells(text))
-export const padStart = (text: string, width: number): string => spaces(width - cells(text)) + text
-/** A count with thousands separated: 7,878. */
-export const grouped = (n: number): string => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
-
-/** How long ago, in its largest whole unit, cut down and never rounded up (so never `60m` or `24h`): `12s`, `5m`, `3h`, `2d`. */
-export function formatAge(ms: number): string {
-  const s = Math.max(0, Math.floor(ms / 1000))
-  if (s < 60) return `${s}s`
-  if (s < 3600) return `${Math.floor(s / 60)}m`
-  if (s < 86_400) return `${Math.floor(s / 3600)}h`
-  return `${Math.floor(s / 86_400)}d`
 }

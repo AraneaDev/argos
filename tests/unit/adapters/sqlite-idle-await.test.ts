@@ -1,8 +1,8 @@
 /**
  * Regression: sqlite3 6.x runs its completion callbacks without draining the
  * microtask queue. A promise resolved inside one only resumes its `await` at the
- * next macrotask, which in an idle MCP server was 8-30 s away (every query, schema
- * capture and EXPLAIN stalled). The adapter must settle its promises on the next
+ * next macrotask, which in an idle MCP server was 8-30 s away (every query
+ * stalled). The adapter must settle its promises on the next
  * turn of the event loop instead.
  *
  * Jest keeps its own event loop busy, which hides the stall, so the real adapter
@@ -41,7 +41,6 @@ const time = async (label, op) => { const t = Date.now(); await op(); timings[la
 let connection;
 await time('connect', async () => { connection = await adapter.connect(); });
 for (let i = 1; i <= 3; i++) await time('query ' + i, () => adapter.executeQuery(connection, 'SELECT COUNT(*) AS n FROM t'));
-await time('captureSchema', () => adapter.captureSchema(connection));
 await time('disconnect', () => adapter.disconnect(connection));
 process.stdout.write(JSON.stringify(timings));
 process.exit(0);
@@ -86,7 +85,6 @@ describe('SQLiteAdapter in an idle process', () => {
       'query 1',
       'query 2',
       'query 3',
-      'captureSchema',
       'disconnect',
     ]);
     for (const [label, ms] of Object.entries(timings)) {

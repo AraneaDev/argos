@@ -14,14 +14,7 @@ const sqlite3 = ((sqlite3Ns as unknown as { default?: typeof sqlite3Ns }).defaul
 const { Database } = sqlite3;
 import { DatabaseAdapter, type ManagedQuery } from './base.js';
 import { sqlitePrivileges, type PrivilegeReport } from '../privileges.js';
-import type {
-  DatabaseConnection,
-  QueryResult,
-  DatabaseSchema,
-  ColumnInfo,
-  ForeignKey,
-  TableInfo,
-} from '../../types/index.js';
+import type { DatabaseConnection, QueryResult } from '../../types/index.js';
 
 /**
  * A promise for a sqlite3 callback, settled on the next turn of the event loop.
@@ -41,11 +34,6 @@ function onNextTurn<T>(
       (error) => setImmediate(reject, error)
     )
   );
-}
-
-/** A double-quoted identifier, safe for any table name (`order`, `my table`, `a"b`). */
-function quoteIdent(name: string): string {
-  return `"${name.replace(/"/g, '""')}"`;
 }
 
 // ============================================================================
@@ -166,7 +154,7 @@ export class SQLiteAdapter extends DatabaseAdapter {
           reject(this.createError('Failed to execute SQLite query', err));
           return;
         }
-        resolve(this.buildStreamedResult(kept, observed, truncated, startTime, query));
+        resolve(this.buildStreamedResult(kept, observed, truncated, startTime));
       };
 
       if (timeoutMs > 0) {
@@ -288,204 +276,9 @@ export class SQLiteAdapter extends DatabaseAdapter {
     });
   }
 
-  // ============================================================================
-  // Performance Analysis
-  // ============================================================================
-
-  /**
-   *
-   */
-  buildExplainQuery(query: string): string {
-    return `EXPLAIN QUERY PLAN ${query}`;
-  }
-
   /** SQLite has no roles: the file is opened read-only for a select_only database, read-write otherwise. */
   override async probePrivileges(_connection: DatabaseConnection): Promise<PrivilegeReport> {
     return sqlitePrivileges(!!this.config.select_only);
-  }
-
-  /**
-   * Cheap query whose single row changes when the schema changes. capture_version changes
-   * the fingerprint of every schema cached before the capture gained generated columns and
-   * virtual tables, so those caches are refreshed instead of trusted.
-   */
-  fingerprintQuery(): string {
-    return `SELECT schema_version AS argos_fingerprint, 2 AS capture_version FROM pragma_schema_version`;
-  }
-
-  /**
-   *
-   */
-  override getPerformanceRecommendations(explainResult: QueryResult, _query: string): string[] {
-    const recommendations: string[] = [];
-    const planText = this.flattenExplainPlan(explainResult);
-
-    if (planText.includes('scan table')) {
-      recommendations.push(' SQLITE: Table scan detected - consider adding indexes');
-    }
-
-    if (planText.includes('temp b-tree')) {
-      recommendations.push(' SQLITE: Temporary B-tree created - optimize sorting operations');
-    }
-
-    recommendations.push(
-      '[INFO] SQLITE: Run ANALYZE command periodically to update query planner statistics'
-    );
-
-    return recommendations;
-  }
-
-  // ============================================================================
-  // Schema Capture
-  // ============================================================================
-
-  /**
-   *
-   */
-  async captureSchema(connection: DatabaseConnection): Promise<DatabaseSchema> {
-    try {
-      const schema = this.createBaseSchema(this.config.file ?? '');
-
-      // Get all tables and views
-      const tables = await this.getTables(connection);
-
-      // Process each table/view
-      for (const table of tables) {
-        const columns = await this.captureTableColumns(connection, table.name);
-
-        const tableInfo: TableInfo = {
-          name: table.name,
-          type: table.type,
-          comment: '', // SQLite doesn't support table comments
-          columns,
-        };
-
-        if (table.type !== 'view') {
-          schema.tables[table.name] = tableInfo;
-        } else {
-          schema.views[table.name] = tableInfo;
-        }
-      }
-
-      const primaryKeys = new Map<string, string[]>();
-      const foreignKeys = new Map<string, ForeignKey[]>();
-      for (const table of Object.values(schema.tables)) {
-        primaryKeys.set(
-          table.name,
-          table.columns.filter((col) => col.key === 'PRI').map((col) => col.name)
-        );
-        foreignKeys.set(table.name, await this.captureForeignKeys(connection, table.name));
-      }
-      // SQLite keeps no row statistics short of scanning the table
-      this.applyTableRelations(schema, primaryKeys, foreignKeys, new Map());
-
-      this.updateSchemaSummary(schema);
-      return schema;
-    } catch (error) {
-      throw this.createError('Failed to capture SQLite schema', error as Error);
-    }
-  }
-
-  /** Tables and views; a virtual table (FTS, R*Tree, ...) is typed 'VIRTUAL TABLE'. */
-  private async getTables(
-    connection: DatabaseConnection
-  ): Promise<Array<{ name: string; type: string }>> {
-    return onNextTurn((resolve, reject) => {
-      const sqliteDb = connection as SQLiteDatabase;
-
-      const query = `
- SELECT name, type, sql 
- FROM sqlite_master 
- WHERE type IN ('table', 'view') 
- AND name NOT LIKE 'sqlite_%'
- ORDER BY name
- `;
-
-      sqliteDb.all(query, (err, rows) => {
-        if (err) {
-          reject(this.createError('Failed to get SQLite tables', err));
-        } else {
-          resolve(
-            (rows as Array<{ name: string; type: string; sql?: string | null }>).map((row) => ({
-              name: row.name,
-              type: /^\s*CREATE\s+VIRTUAL\s+TABLE\b/i.test(row.sql ?? '')
-                ? 'VIRTUAL TABLE'
-                : row.type,
-            }))
-          );
-        }
-      });
-    });
-  }
-
-  private async captureForeignKeys(
-    connection: DatabaseConnection,
-    tableName: string
-  ): Promise<ForeignKey[]> {
-    return onNextTurn((resolve, reject) => {
-      (connection as SQLiteDatabase).all(
-        `PRAGMA foreign_key_list(${quoteIdent(tableName)})`,
-        (err, rows) => {
-          if (err) {
-            reject(this.createError(`Failed to get foreign keys for table ${tableName}`, err));
-            return;
-          }
-          resolve(
-            (rows as Array<{ id: number; seq: number; table: string; from: string; to: string }>)
-              .slice()
-              .sort((a, b) => a.id - b.id || a.seq - b.seq)
-              .map((fk) => ({ column: fk.from, references: { table: fk.table, column: fk.to } }))
-          );
-        }
-      );
-    });
-  }
-
-  private async captureTableColumns(
-    connection: DatabaseConnection,
-    tableName: string
-  ): Promise<ColumnInfo[]> {
-    return onNextTurn((resolve, reject) => {
-      const sqliteDb = connection as SQLiteDatabase;
-
-      // table_xinfo, unlike table_info, lists generated columns (hidden 2 and 3); hidden 1 is
-      // a virtual table's hidden column
-      sqliteDb.all(`PRAGMA table_xinfo(${quoteIdent(tableName)})`, (err, rows) => {
-        if (err) {
-          reject(this.createError(`Failed to get columns for table ${tableName}`, err));
-        } else {
-          const found = (
-            rows as Array<{
-              cid: number;
-              name: string;
-              type: string;
-              notnull: number;
-              dflt_value: unknown;
-              pk: number;
-              hidden?: number;
-            }>
-          ).filter((col) => col.hidden !== 1);
-          const keyed = found.filter((col) => col.pk > 0).length;
-          const columns = found.map((col): ColumnInfo => ({
-            name: col.name,
-            type: col.type,
-            // A lone INTEGER PRIMARY KEY is the rowid: never NULL, though table_info says notnull=0
-            nullable:
-              col.notnull === 0 &&
-              !(keyed === 1 && col.pk > 0 && col.type.trim().toUpperCase() === 'INTEGER'),
-            default: col.dflt_value,
-            max_length: null,
-            precision: null,
-            scale: null,
-            comment: '', // SQLite doesn't support column comments
-            key: col.pk > 0 ? 'PRI' : '',
-            extra: '',
-          }));
-
-          resolve(columns);
-        }
-      });
-    });
   }
 
   // ============================================================================

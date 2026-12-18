@@ -14,7 +14,6 @@ import type {
   ISecurityManager,
   ParsedServerConfig,
 } from '../types/index.js';
-import { getLogger } from '../utils/logger.js';
 
 // ============================================================================
 // SQL Security Manager Implementation
@@ -231,7 +230,6 @@ export class SecurityManager extends EventEmitter implements ISecurityManager {
   };
 
   private readonly complexityLimits: ComplexityLimits;
-  private readonly logger = getLogger();
 
   constructor(config: SecurityManagerConfig = {}) {
     super(); // Call EventEmitter constructor
@@ -246,10 +244,6 @@ export class SecurityManager extends EventEmitter implements ISecurityManager {
       maxComplexityScore: this.parseConfigValue(securityConfig.max_complexity_score, 100),
       maxQueryLength: this.parseConfigValue(securityConfig.max_query_length, 10000),
     };
-
-    this.logger.info('Security manager initialized', {
-      limits: this.complexityLimits,
-    });
   }
 
   // ============================================================================
@@ -276,10 +270,6 @@ export class SecurityManager extends EventEmitter implements ISecurityManager {
         Number(securityConfig.max_complexity_score) || this.complexityLimits.maxComplexityScore;
       this.complexityLimits.maxQueryLength =
         Number(securityConfig.max_query_length) || this.complexityLimits.maxQueryLength;
-
-      this.logger.info('Security manager configuration updated', {
-        limits: this.complexityLimits,
-      });
     }
 
     this.emit('initialized', config);

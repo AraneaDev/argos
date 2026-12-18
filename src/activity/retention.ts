@@ -163,11 +163,10 @@ export function createRetention(
     const removedAudit = pruneAudit(now);
     return { next, changed: !!(tighten || removedAudit || expired.length || changes.size) };
   }
-  function refresh(cutoff?: number, update?: (now: number) => void) {
+  function refresh(update?: (now: number) => void) {
     try {
       const { next, changed } = stores.transaction(() => {
-        const now = cutoff ?? Date.now();
-        if (!Number.isSafeInteger(now)) throw Error('Invalid time');
+        const now = Date.now();
         update?.(now);
         return sweep(now, !!update);
       });
@@ -188,7 +187,7 @@ export function createRetention(
     const value = change && validateLimits({ ...saved(id), ...change });
     // Expire under the old settings first. Raising a limit between timer ticks
     // must not make an expired result, history entry or audit event visible.
-    usage = refresh(undefined, (now) => {
+    usage = refresh((now) => {
       if (now >= usage.due || cleanupFailed) sweep(now);
       else pruneAudit(now);
       if (value) config.set(setting(id), value);
@@ -221,7 +220,7 @@ export function createRetention(
         usage.bytes + size > budget ||
         (usage.byId.get(id) ?? 0) + size > cap.storageMB * mb
       ) {
-        usage = refresh(undefined, publish);
+        usage = refresh(publish);
       } else {
         activity.set(key, value);
         add(usage, id, size);
@@ -252,9 +251,6 @@ export function createRetention(
     ensure,
     write,
     fit: (id: string, result: PublicResult) => fit(result, limits(id)),
-    async enforceRetention(nowMs: number): Promise<void> {
-      usage = refresh(nowMs);
-    },
     invalidated(ids: string[]) {
       if (ids.length) revoke();
       if (ids.some((id) => usage.byId.has(id))) usage.due = 0;

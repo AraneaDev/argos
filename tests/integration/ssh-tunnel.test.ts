@@ -8,16 +8,6 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { EnhancedSSHTunnelManager } from '../../src/classes/EnhancedSSHTunnelManager.js';
 
-// Mock the logger
-jest.mock('../../src/utils/logger.js', () => ({
-  getLogger: () => ({
-    info: jest.fn(),
-    debug: jest.fn(),
-    warning: jest.fn(),
-    error: jest.fn(),
-  }),
-}));
-
 // Mock node:fs/promises stat for key permission checks
 jest.mock('node:fs/promises', () => ({
   stat: jest.fn(),
@@ -33,7 +23,6 @@ describe('SSH tunnel', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     tunnelManager = new EnhancedSSHTunnelManager();
-    tunnelManager.initialize();
   });
 
   // These use a real file on disk rather than spying on fs. The source does
@@ -142,7 +131,7 @@ describe('SSH tunnel', () => {
 
   it('validates SSH config and rejects missing host', async () => {
     try {
-      await tunnelManager.createEnhancedTunnel('test_db', {
+      await tunnelManager.createTunnel('test_db', {
         sshConfig: {
           host: '', // empty host
           port: 22,

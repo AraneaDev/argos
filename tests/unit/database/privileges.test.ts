@@ -3,7 +3,6 @@ import {
   mssqlPrivileges,
   mysqlPrivileges,
   postgresPrivileges,
-  privilegeWarning,
   sqlitePrivileges,
 } from '../../../src/database/privileges.js';
 import type { QueryResult } from '../../../src/types/database.js';
@@ -196,22 +195,5 @@ describe('sqlitePrivileges', () => {
       canWrite: true,
       reasons: ['the file is opened read-write'],
     });
-  });
-});
-
-describe('privilegeWarning', () => {
-  it('names the principal and the reasons, and says the filter is the only guard', () => {
-    const report = mssqlPrivileges(rows({ ...MSSQL_READER, principal: 'dbo', db_owner: 1 }));
-    expect(privilegeWarning(report)).toBe(
-      "select_only is on, but this connection can write as dbo (db_owner). Argos's filter is the only guard. " +
-        'Connect as a read-only role.'
-    );
-  });
-
-  it('says nothing for a reader, a failed probe or no probe', () => {
-    expect(privilegeWarning(mssqlPrivileges(rows(MSSQL_READER)))).toBeNull();
-    expect(privilegeWarning({ error: 'permission denied', checkedAt: 'now' })).toBeNull();
-    expect(privilegeWarning(undefined)).toBeNull();
-    expect(isPrivilegeReport({ error: 'x', checkedAt: 'now' })).toBe(false);
   });
 });

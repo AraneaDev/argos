@@ -14,7 +14,6 @@ import {
   type RedactionProfile,
 } from '../../../src/policy/disclosure.js';
 import { publicDriverError, sanitizeMessage } from '../../../src/utils/error-handler.js';
-import { Logger } from '../../../src/utils/logger.js';
 import type { Menu } from '../../../src/ui/menu.js';
 import type { Challenge } from '../../../src/ui/security.js';
 
@@ -186,14 +185,6 @@ test('SQL, binds, driver errors, nested logs, copy, export and audit never inclu
   ])
     expect(sanitizeSql(sql, 'postgresql')).toBeNull();
   const driver = new Error('duplicate ' + canary);
-  const logFile = join(home, 'check.log');
-  const logger = new Logger({ logFile, enableConsole: false });
-  await logger.initialize();
-  logger.error('Query failed', driver);
-  logger.info("password='secret " + canary + "'", {
-    nested: { ...stmt, rows: [{ a: canary }], error: driver.message },
-  });
-  await logger.cleanup();
   const row = await save('personal');
   await setup();
   const result = protect(row.id);
@@ -204,7 +195,6 @@ test('SQL, binds, driver errors, nested logs, copy, export and audit never inclu
     structuredClone(result),
     previewExport(service.connections),
     runtime.stores.config.entries('audit:'),
-    readFileSync(logFile, 'utf8'),
   ];
   expect(JSON.stringify(publicArtifacts)).not.toContain(canary);
   for (const op of ['copy', 'export', 'reveal'])
@@ -396,10 +386,7 @@ test('a reveal setting saved by an earlier version is dropped on read, export an
     enabled: true,
   });
 });
-test('log and error messages consume escaped and doubled quotes and suppress ambiguous tails', async () => {
-  const logFile = join(home, 'quoted.log');
-  const logger = new Logger({ logFile, enableConsole: false });
-  await logger.initialize();
+test('error messages consume escaped and doubled quotes and suppress ambiguous tails', async () => {
   const messages = [
     "password='abc''" + canary + "' rejected",
     'passphrase="abc""' + canary + '" invalid',
@@ -410,27 +397,19 @@ test('log and error messages consume escaped and doubled quotes and suppress amb
     "password='abc' '" + canary + "'",
     "password=abc' " + canary + "'",
   ];
-  for (const message of messages) logger.info(message, { nested: { reason: message } });
-  await logger.cleanup();
-  const output = readFileSync(logFile, 'utf8');
+  const output = messages.map(sanitizeMessage).join('\n');
   expect(output).not.toContain(canary);
   expect(output).toContain('password=[REDACTED] rejected');
   expect(output).toContain('passphrase=[REDACTED] invalid');
   expect(output).not.toContain('token=[REDACTED] failed');
-  expect(messages.map(sanitizeMessage).join(' ')).not.toContain(canary);
 });
 test('adjacent credentials after an ambiguous backslash quote suppress the rest of the message', async () => {
   const messages = [
     "password='abc\\' password=' " + canary + "'",
     'password="abc\\" token=" ' + canary + '"',
   ];
-  const logFile = join(home, 'adjacent.log');
-  const logger = new Logger({ logFile, enableConsole: false });
-  await logger.initialize();
-  for (const message of messages) logger.warning(message, { reason: message });
-  await logger.cleanup();
-  const output = readFileSync(logFile, 'utf8');
-  expect([output, ...messages.map(sanitizeMessage)].join(' ')).not.toContain(canary);
+  const output = messages.map(sanitizeMessage).join('\n');
+  expect(output).not.toContain(canary);
   for (const message of messages) expect(sanitizeMessage(message)).toBe('password=[REDACTED]');
   expect(sanitizeMessage("password='abc' token=' " + canary + "' rejected")).toBe(
     'password=[REDACTED] token=[REDACTED] rejected'

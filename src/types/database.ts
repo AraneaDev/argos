@@ -9,26 +9,11 @@ import type {
 } from 'mysql2/promise';
 import type { Database as SQLiteConnection } from 'sqlite3';
 import type { ConnectionPool as MSSQLConnection } from 'mssql';
-import type { PrivilegeProbe } from '../database/privileges.js';
 
 // ============================================================================
 // Database Types
 // ============================================================================
 
-// Database type enum - exported for external use
-// Note: Some values kept for backward compatibility but may be unused internally
-
-export enum DatabaseType {
-  // Commonly used values
-  MYSQL = 'mysql',
-  POSTGRESQL = 'postgresql',
-  POSTGRES = 'postgres',
-  SQLITE = 'sqlite',
-  MSSQL = 'mssql',
-  SQLSERVER = 'sqlserver',
-}
-
-// For backward compatibility, also export as type
 export type DatabaseTypeString =
   'mysql' | 'postgresql' | 'postgres' | 'sqlite' | 'mssql' | 'sqlserver';
 
@@ -102,10 +87,6 @@ export interface DatabaseConfig {
   // MCP Configuration Access Control
   mcp_configurable?: boolean; // Whether this database can be modified via MCP tools
 
-  // Caching and Auditing
-  cache_ttl_seconds?: number;
-  audit_log?: boolean;
-
   // Query execution
   query_timeout?: number; // Per-query timeout in ms (default: 30000)
   max_rows?: number; // Max rows returned per query (default: 1000)
@@ -130,144 +111,6 @@ export interface QueryResult {
   fields: string[];
   truncated: boolean;
   execution_time_ms: number;
-}
-
-// ============================================================================
-// Schema Types
-// ============================================================================
-
-export interface ColumnInfo {
-  name: string;
-  type: string;
-  nullable: boolean;
-  default: unknown;
-  max_length?: number | null;
-  precision?: number | null;
-  scale?: number | null;
-  comment?: string;
-  key?: string;
-  extra?: string;
-}
-
-export interface ForeignKey {
-  column: string;
-  references: { table: string; column: string };
-}
-
-export interface TableInfo {
-  name: string;
-  type: string;
-  comment?: string;
-  columns: ColumnInfo[];
-  primary_key?: string[];
-  foreign_keys?: ForeignKey[];
-  row_estimate?: number | null;
-}
-
-export interface DatabaseSchema {
-  database: string;
-  type: DatabaseTypeString;
-  captured_at: string;
-  fingerprint?: string;
-  tables: Record<string, TableInfo>;
-  views: Record<string, TableInfo>;
-  summary: {
-    table_count: number;
-    view_count: number;
-    total_columns: number;
-  };
-}
-
-// ============================================================================
-// SSH Tunnel Types
-// ============================================================================
-
-// ============================================================================
-// Query and Batch Types
-// ============================================================================
-
-export interface BatchResultItem {
-  index: number;
-  label: string;
-  success: boolean;
-  data?: QueryResult;
-  error?: string;
-  /** The original thrown value for a failed query (not serialized to clients). */
-  cause?: unknown;
-  query: string;
-  execution_time_ms?: number;
-}
-
-export interface BatchResult {
-  results: BatchResultItem[];
-  successCount: number;
-  failureCount: number;
-  totalExecutionTime: number;
-  transactionUsed: boolean;
-}
-
-// ============================================================================
-// Configuration Types
-// ============================================================================
-
-export interface SecurityConfig {
-  max_joins: number;
-  max_subqueries: number;
-  max_unions: number;
-  max_group_bys: number;
-  max_complexity_score: number;
-  max_query_length: number;
-}
-
-export interface ExtensionConfig {
-  max_rows: number;
-  max_batch_size: number;
-  query_timeout: number;
-  debug?: boolean;
-}
-
-// ============================================================================
-// Error Types
-// ============================================================================
-
-// Error classes are defined in ../utils/error-handler.ts and re-exported via types/index.ts
-
-// ============================================================================
-// Utility Types
-// ============================================================================
-
-export interface DatabaseListItem {
-  name: string;
-  type: DatabaseTypeString;
-  host?: string;
-  database?: string;
-  ssh_enabled: boolean;
-  ssl_enabled: boolean;
-  select_only_mode: boolean;
-  mcp_configurable: boolean;
-  schema_cached: boolean;
-  /** The last privilege check of a select_only database, if one ran. */
-  privileges?: PrivilegeProbe;
-  schema_info?: {
-    table_count: number;
-    view_count: number;
-    total_columns: number;
-  };
-}
-
-export interface TestConnectionResult {
-  success: boolean;
-  database: string;
-  message?: string;
-  error?: string;
-  ssh_tunnel: boolean;
-  select_only_mode: boolean;
-  schema_captured: boolean;
-  schema_info?: {
-    table_count: number;
-    view_count: number;
-    total_columns: number;
-  };
 }
 
 // ============================================================================
@@ -308,23 +151,6 @@ export interface DatabaseRedactionConfig {
   log_redacted_access?: boolean; // Log when redacted fields are accessed
   audit_redacted_queries?: boolean; // Keep audit trail of queries accessing redacted data
   case_sensitive_matching?: boolean; // Whether field matching is case sensitive (default: false)
-}
-
-/**
- * Result of applying redaction to query results
- */
-export interface RedactionResult {
-  fields_redacted: string[]; // List of fields that were redacted
-  redaction_count: number; // Total number of values redacted
-  rules_applied: string[]; // List of rule patterns that were applied
-  warnings?: string[]; // Any warnings during redaction
-}
-
-/**
- * Extended QueryResult with redaction information
- */
-export interface QueryResultWithRedaction extends QueryResult {
-  redaction?: RedactionResult; // Information about applied redaction
 }
 
 // ============================================================================
