@@ -11,9 +11,6 @@ import { DatabaseAdapter } from '../../src/database/adapters/base.js';
 import type { 
  DatabaseConnection, 
  QueryResult, 
- DatabaseSchema,
- ColumnInfo,
- TableInfo,
  DatabaseConfig
 } from '../../src/types/index.js';
 
@@ -137,49 +134,6 @@ export class TemplateAdapter extends DatabaseAdapter {
  }
  }
 
- /**
- * Capture schema information from the database
- */
- async captureSchema(connection: DatabaseConnection): Promise<DatabaseSchema> {
- try {
- const schema = this.createBaseSchema(this.config.database!);
- 
- // Get all tables - replace with your database's schema query
- const tablesQuery = `
- SELECT table_name, table_type 
- FROM information_schema.tables 
- WHERE table_schema = ?
- `;
- 
- // Execute the query - update based on your implementation
- // const tablesResult = await this.executeQuery(connection, tablesQuery, [this.config.database]);
- 
- // Process each table - example implementation
- // for (const table of tablesResult.rows) {
- // const columns = await this.captureTableColumns(connection, table.table_name);
- // 
- // const tableInfo: TableInfo = {
- // name: table.table_name,
- // type: table.table_type,
- // comment: '',
- // columns
- // };
- //
- // if (table.table_type === 'BASE TABLE') {
- // schema.tables[table.table_name] = tableInfo;
- // } else {
- // schema.views[table.table_name] = tableInfo;
- // }
- // }
-
- this.updateSchemaSummary(schema);
- return schema;
- 
- } catch (error) {
- throw this.createError('Failed to capture Template schema', error as Error);
- }
- }
-
  // ============================================================================
  // Transaction Management
  // ============================================================================
@@ -230,34 +184,6 @@ export class TemplateAdapter extends DatabaseAdapter {
  }
 
  // ============================================================================
- // Performance Analysis
- // ============================================================================
-
- /**
- * Build an EXPLAIN query for performance analysis
- */
- buildExplainQuery(query: string): string {
- // Replace with your database's EXPLAIN syntax
- // Examples:
- // PostgreSQL: `EXPLAIN (ANALYZE, BUFFERS) ${query}`
- // MySQL: `EXPLAIN FORMAT=JSON ${query}`
- // Oracle: `EXPLAIN PLAN FOR ${query}`
- 
- return `EXPLAIN ${query}`; // Generic example
- }
-
- /**
- * Cheap query returning one row with a column named argos_fingerprint (plus an optional
- * n) whose value changes whenever the schema changes. Argos runs it at most once a minute
- * per connection to notice schema changes.
- */
- fingerprintQuery(): string {
- // Replace with something cheap your database keeps current, e.g. a schema version
- // counter or an aggregate over the catalog's column list.
- return `SELECT COUNT(*) AS argos_fingerprint FROM information_schema.columns`;
- }
-
- // ============================================================================
  // Result Processing (Required Abstract Method Implementations)
  // ============================================================================
 
@@ -291,44 +217,6 @@ export class TemplateAdapter extends DatabaseAdapter {
  // ============================================================================
  // Helper Methods (Optional - Add as needed)
  // ============================================================================
-
- /**
- * Capture column information for a specific table
- */
- private async captureTableColumns(
- connection: DatabaseConnection,
- tableName: string
- ): Promise<ColumnInfo[]> {
- // Replace with your database's column information query
- const columnsQuery = `
- SELECT 
- column_name,
- data_type,
- is_nullable,
- column_default
- FROM information_schema.columns 
- WHERE table_name = ? AND table_schema = ?
- ORDER BY ordinal_position
- `;
-
- try {
- // const columnsResult = await this.executeQuery(connection, columnsQuery, [tableName, this.config.database]);
- 
- // return columnsResult.rows.map((col: any): ColumnInfo => ({
- // name: col.column_name,
- // type: col.data_type,
- // nullable: col.is_nullable === 'YES',
- // default: col.column_default,
- // comment: '', // Add if your database supports column comments
- // key: '', // Add if your database has key information
- // extra: '' // Add if your database has extra column info
- // }));
-
- return []; // Template: Return empty array
- } catch (error) {
- throw this.createError(`Failed to capture columns for table ${tableName}`, error as Error);
- }
- }
 
  /**
  * Database-specific utility methods (Optional)
@@ -420,7 +308,6 @@ TO USE THIS TEMPLATE:
  - connect(): Database connection logic
  - executeQuery(): Query execution logic
  - disconnect(): Connection cleanup logic
- - captureSchema(): Schema information retrieval
  - extractRawRows(): Result row extraction
  - extractFieldNames(): Field name extraction
 
@@ -448,7 +335,6 @@ OPTIONAL ENHANCEMENTS:
 - Connection pooling
 - Custom error types
 - Performance optimizations
-- Advanced schema capture
 - Database-specific features
 - SSL/TLS support
 - Custom authentication methods

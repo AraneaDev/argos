@@ -12,14 +12,7 @@ const sql = ((sqlNs as unknown as { default?: typeof sqlNs }).default ?? sqlNs) 
 import { DatabaseAdapter, type ManagedQuery } from './base.js';
 import { azureCliCredential } from '../azure-credential.js';
 import { MSSQL_PRIVILEGE_QUERY, mssqlPrivileges, type PrivilegeReport } from '../privileges.js';
-import type {
-  DatabaseConnection,
-  QueryResult,
-  DatabaseSchema,
-  ColumnInfo,
-  ForeignKey,
-  TableInfo,
-} from '../../types/index.js';
+import type { DatabaseConnection, QueryResult } from '../../types/index.js';
 
 // ============================================================================
 // SQL Server Adapter Implementation
@@ -196,13 +189,12 @@ export class MSSQLAdapter extends DatabaseAdapter {
           request.query(processedQuery, (error) => {
             managed.signal.removeEventListener('abort', cancel);
             if (failure || error) reject(failure ?? error);
-            else
-              resolve(this.buildStreamedResult(kept, count, count > kept.length, startTime, query));
+            else resolve(this.buildStreamedResult(kept, count, count > kept.length, startTime));
           });
         });
       }
       const result = await request.query(processedQuery);
-      return this.normalizeQueryResult(result, startTime, undefined, query);
+      return this.normalizeQueryResult(result, startTime);
     } catch (error) {
       throw this.createError('Failed to execute SQL Server query', error as Error);
     }
@@ -392,191 +384,9 @@ export class MSSQLAdapter extends DatabaseAdapter {
     }
   }
 
-  // ============================================================================
-  // Performance Analysis
-  // ============================================================================
-
-  /**
-   *
-   */
-  buildExplainQuery(query: string): string {
-    return `SET SHOWPLAN_ALL ON; ${query}; SET SHOWPLAN_ALL OFF`;
-  }
-
   /** What this connection's role may do, from one read-only query. */
   override async probePrivileges(connection: DatabaseConnection): Promise<PrivilegeReport> {
     return mssqlPrivileges(await this.executeQuery(connection, MSSQL_PRIVILEGE_QUERY));
-  }
-
-  /**
-   * Cheap query whose single row changes when the schema changes.
-   */
-  fingerprintQuery(): string {
-    return `SELECT COUNT(*) AS n, CONVERT(varchar(30), MAX(modify_date), 126) AS argos_fingerprint FROM sys.objects WHERE is_ms_shipped = 0`;
-  }
-
-  // ============================================================================
-  // Schema Capture
-  // ============================================================================
-
-  /**
-   *
-   */
-  async captureSchema(connection: DatabaseConnection): Promise<DatabaseSchema> {
-    try {
-      const schema = this.createBaseSchema(this.config.database ?? '');
-
-      // Get all tables and views
-      const tablesQuery = `
- SELECT 
- TABLE_NAME,
- TABLE_TYPE,
- '' as TABLE_COMMENT
- FROM INFORMATION_SCHEMA.TABLES 
- WHERE TABLE_SCHEMA = 'dbo'
- ORDER BY TABLE_NAME
- `;
-
-      const mssqlPool = connection as MSSQLConnectionPool;
-      const tablesResult = await mssqlPool.request().query(tablesQuery);
-
-      // Process each table/view
-      for (const table of tablesResult.recordset) {
-        const columns = await this.captureTableColumns(connection, table.TABLE_NAME);
-
-        const tableInfo: TableInfo = {
-          name: table.TABLE_NAME,
-          type: table.TABLE_TYPE,
-          comment: table.TABLE_COMMENT || '',
-          columns,
-        };
-
-        if (table.TABLE_TYPE === 'BASE TABLE') {
-          schema.tables[table.TABLE_NAME] = tableInfo;
-        } else {
-          schema.views[table.TABLE_NAME] = tableInfo;
-        }
-      }
-
-      await this.captureRelations(connection, schema);
-
-      this.updateSchemaSummary(schema);
-      return schema;
-    } catch (error) {
-      throw this.createError('Failed to capture SQL Server schema', error as Error);
-    }
-  }
-
-  private async captureRelations(
-    connection: DatabaseConnection,
-    schema: DatabaseSchema
-  ): Promise<void> {
-    const pool = connection as MSSQLConnectionPool;
-
-    const pkResult = await pool.request().query(`
- SELECT t.name AS table_name, c.name AS column_name
- FROM sys.indexes i
- JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id
- JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
- JOIN sys.tables t ON t.object_id = i.object_id
- WHERE i.is_primary_key = 1 AND SCHEMA_NAME(t.schema_id) = 'dbo'
- ORDER BY t.name, ic.key_ordinal
- `);
-    const fkResult = await pool.request().query(`
- SELECT tp.name AS table_name, cp.name AS column_name,
- tr.name AS referenced_table, cr.name AS referenced_column
- FROM sys.foreign_key_columns fkc
- JOIN sys.tables tp ON tp.object_id = fkc.parent_object_id
- JOIN sys.columns cp ON cp.object_id = fkc.parent_object_id AND cp.column_id = fkc.parent_column_id
- JOIN sys.tables tr ON tr.object_id = fkc.referenced_object_id
- JOIN sys.columns cr ON cr.object_id = fkc.referenced_object_id AND cr.column_id = fkc.referenced_column_id
- WHERE SCHEMA_NAME(tp.schema_id) = 'dbo'
- ORDER BY tp.name, fkc.constraint_column_id
- `);
-    const rowsResult = await pool.request().query(`
- SELECT t.name AS table_name, SUM(p.rows) AS row_estimate
- FROM sys.tables t
- JOIN sys.partitions p ON p.object_id = t.object_id AND p.index_id IN (0, 1)
- WHERE SCHEMA_NAME(t.schema_id) = 'dbo'
- GROUP BY t.name
- `);
-
-    const primaryKeys = new Map<string, string[]>();
-    for (const row of pkResult.recordset) {
-      primaryKeys.set(row.table_name, [
-        ...(primaryKeys.get(row.table_name) ?? []),
-        row.column_name,
-      ]);
-    }
-    const foreignKeys = new Map<string, ForeignKey[]>();
-    for (const row of fkResult.recordset) {
-      foreignKeys.set(row.table_name, [
-        ...(foreignKeys.get(row.table_name) ?? []),
-        {
-          column: row.column_name,
-          references: { table: row.referenced_table, column: row.referenced_column },
-        },
-      ]);
-    }
-    const estimates = new Map<string, unknown>(
-      rowsResult.recordset.map((row: { table_name: string; row_estimate: unknown }) => [
-        row.table_name,
-        row.row_estimate,
-      ])
-    );
-
-    this.applyTableRelations(schema, primaryKeys, foreignKeys, estimates);
-  }
-
-  private async captureTableColumns(
-    connection: DatabaseConnection,
-    tableName: string
-  ): Promise<ColumnInfo[]> {
-    const columnsQuery = `
- SELECT 
- c.COLUMN_NAME,
- c.DATA_TYPE,
- c.IS_NULLABLE,
- c.COLUMN_DEFAULT,
- c.CHARACTER_MAXIMUM_LENGTH,
- c.NUMERIC_PRECISION,
- c.NUMERIC_SCALE,
- ISNULL(ep.value, '') as COLUMN_COMMENT,
- CASE 
- WHEN pk.COLUMN_NAME IS NOT NULL THEN 'PRI'
- ELSE ''
- END as COLUMN_KEY
- FROM INFORMATION_SCHEMA.COLUMNS c
- LEFT JOIN sys.extended_properties ep ON ep.major_id = OBJECT_ID('dbo.' + c.TABLE_NAME)
- AND ep.minor_id = c.ORDINAL_POSITION
- AND ep.name = 'MS_Description'
- LEFT JOIN (
- SELECT ku.COLUMN_NAME, ku.TABLE_NAME
- FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS tc
- JOIN INFORMATION_SCHEMA.KEY_COLUMN_USAGE ku ON tc.CONSTRAINT_NAME = ku.CONSTRAINT_NAME
- WHERE tc.CONSTRAINT_TYPE = 'PRIMARY KEY'
- ) pk ON pk.TABLE_NAME = c.TABLE_NAME AND pk.COLUMN_NAME = c.COLUMN_NAME
- WHERE c.TABLE_NAME = @tableName
- ORDER BY c.ORDINAL_POSITION
- `;
-
-    const mssqlPool = connection as MSSQLConnectionPool;
-    const request = mssqlPool.request();
-    request.input('tableName', tableName);
-    const columnsResult = await request.query(columnsQuery);
-
-    return columnsResult.recordset.map((col): ColumnInfo => ({
-      name: col.COLUMN_NAME,
-      type: col.DATA_TYPE,
-      nullable: col.IS_NULLABLE === 'YES',
-      default: col.COLUMN_DEFAULT,
-      max_length: col.CHARACTER_MAXIMUM_LENGTH,
-      precision: col.NUMERIC_PRECISION,
-      scale: col.NUMERIC_SCALE,
-      comment: col.COLUMN_COMMENT || '',
-      key: col.COLUMN_KEY || '',
-      extra: '',
-    }));
   }
 
   // ============================================================================

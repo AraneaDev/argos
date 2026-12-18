@@ -8,7 +8,6 @@ import {
   NameCheckError,
   ConnectionError,
   ConfigurationError,
-  ValidationError,
   getErrorMessage,
   sanitizeError,
   sanitizeMessage,
@@ -77,26 +76,6 @@ describe('error-handler', () => {
       const err = new ConfigurationError('bad config');
       expect(err._code).toBe('CONFIGURATION_ERROR');
       expect(err.name).toBe('ConfigurationError');
-    });
-  });
-
-  describe('ValidationError', () => {
-    it('should set correct code, name, and field', () => {
-      const err = new ValidationError('invalid input', 'email');
-      expect(err._code).toBe('VALIDATION_ERROR');
-      expect(err.name).toBe('ValidationError');
-      expect(err.field).toBe('email');
-      expect(err._details).toEqual({ field: 'email' });
-    });
-
-    it('should default field to unknown', () => {
-      const err = new ValidationError('bad');
-      expect(err.field).toBe('unknown');
-    });
-
-    it('should merge details with field', () => {
-      const err = new ValidationError('bad', 'name', { extra: 'data' });
-      expect(err._details).toEqual({ field: 'name', extra: 'data' });
     });
   });
 

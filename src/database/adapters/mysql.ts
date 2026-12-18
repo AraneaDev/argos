@@ -11,14 +11,7 @@ import type {
 } from 'mysql2/promise';
 import { DatabaseAdapter, type ManagedQuery } from './base.js';
 import { MYSQL_PRIVILEGE_QUERY, mysqlPrivileges, type PrivilegeReport } from '../privileges.js';
-import type {
-  DatabaseConnection,
-  QueryResult,
-  DatabaseSchema,
-  ColumnInfo,
-  ForeignKey,
-  TableInfo,
-} from '../../types/index.js';
+import type { DatabaseConnection, QueryResult } from '../../types/index.js';
 
 // ============================================================================
 // MySQL Adapter Implementation
@@ -165,7 +158,7 @@ export class MySQLAdapter extends DatabaseAdapter {
   /**
    *
    */
-  async destroyPool(): Promise<void> {
+  override async destroyPool(): Promise<void> {
     if (this._pool) {
       await this._pool.end();
       this._pool = undefined;
@@ -230,7 +223,7 @@ export class MySQLAdapter extends DatabaseAdapter {
           query,
           (params ?? []) as (string | number | boolean | null)[]
         );
-        return this.normalizeQueryResult({ rows, fields }, startTime, undefined, query);
+        return this.normalizeQueryResult({ rows, fields }, startTime);
       } catch (error) {
         throw this.createError('Failed to execute MySQL query', error as Error);
       }
@@ -249,7 +242,7 @@ export class MySQLAdapter extends DatabaseAdapter {
           reject(this.createError('Failed to execute MySQL query', err));
           return;
         }
-        resolve(this.buildStreamedResult(kept, observed, truncated, startTime, query));
+        resolve(this.buildStreamedResult(kept, observed, truncated, startTime));
       };
 
       let stream: NodeJS.ReadableStream;
@@ -324,257 +317,8 @@ export class MySQLAdapter extends DatabaseAdapter {
     }
   }
 
-  // ============================================================================
-  // Performance Analysis
-  // ============================================================================
-
-  /**
-   *
-   */
-  buildExplainQuery(query: string): string {
-    // Use JSON format for structured analysis (MySQL 5.7+)
-    return `EXPLAIN FORMAT=JSON ${query}`;
-  }
-
   /** What this connection's role may do, from one read-only query. */
   override async probePrivileges(connection: DatabaseConnection): Promise<PrivilegeReport> {
     return mysqlPrivileges(await this.executeQuery(connection, MYSQL_PRIVILEGE_QUERY));
-  }
-
-  /**
-   * Cheap query whose single row changes when the schema changes.
-   */
-  fingerprintQuery(): string {
-    return `SELECT COUNT(*) AS n, SUM(CRC32(CONCAT_WS(':', table_name, column_name, column_type, is_nullable))) AS argos_fingerprint FROM information_schema.columns WHERE table_schema = DATABASE()`;
-  }
-
-  private static readonly FULL_SCAN = ' MYSQL: Full table scan detected - add appropriate indexes';
-  private static readonly FILESORT =
-    ' MYSQL: Filesort operation - consider adding index on ORDER BY columns';
-  private static readonly TEMP_TABLE =
-    ' MYSQL: Temporary table created - optimize GROUP BY or DISTINCT operations';
-
-  /**
-   * A MySQL plan reaches us in one of two shapes, so both are read. The tabular
-   * shape carries one row per access with `type` and `Extra` columns; the JSON
-   * shape that buildExplainQuery actually asks for carries the whole plan in a
-   * single column, where the same facts are named access_type, using_filesort
-   * and using_temporary_table. Only one shape ever matches a given plan.
-   */
-  override getPerformanceRecommendations(explainResult: QueryResult, _query: string): string[] {
-    return [
-      ...this.tabularPlanRecommendations(explainResult),
-      ...this.jsonPlanRecommendations(explainResult),
-    ];
-  }
-
-  private tabularPlanRecommendations(explainResult: QueryResult): string[] {
-    const recommendations: string[] = [];
-
-    for (const row of explainResult.rows) {
-      const rowData = row as Record<string, unknown>;
-
-      if (rowData.type === 'ALL') {
-        recommendations.push(MySQLAdapter.FULL_SCAN);
-      }
-
-      if (rowData.Extra && String(rowData.Extra).includes('Using filesort')) {
-        recommendations.push(MySQLAdapter.FILESORT);
-      }
-
-      if (rowData.Extra && String(rowData.Extra).includes('Using temporary')) {
-        recommendations.push(MySQLAdapter.TEMP_TABLE);
-      }
-    }
-
-    return recommendations;
-  }
-
-  private jsonPlanRecommendations(explainResult: QueryResult): string[] {
-    // flattenExplainPlan lowercases, so the "ALL" access type matches as "all".
-    const planText = this.flattenExplainPlan(explainResult);
-    const recommendations: string[] = [];
-
-    // Reported once per plan rather than once per occurrence: a nested plan can
-    // mention the same problem for several tables, and repeating the identical
-    // sentence adds no information.
-    if (/"access_type":\s*"all"/.test(planText)) {
-      recommendations.push(MySQLAdapter.FULL_SCAN);
-    }
-
-    if (/"using_filesort":\s*true/.test(planText)) {
-      recommendations.push(MySQLAdapter.FILESORT);
-    }
-
-    if (/"using_temporary_table":\s*true/.test(planText)) {
-      recommendations.push(MySQLAdapter.TEMP_TABLE);
-    }
-
-    return recommendations;
-  }
-
-  // ============================================================================
-  // Schema Capture
-  // ============================================================================
-
-  /**
-   *
-   */
-  async captureSchema(connection: DatabaseConnection): Promise<DatabaseSchema> {
-    try {
-      const schema = this.createBaseSchema(this.config.database ?? '');
-
-      // Get all tables and views
-      const tablesQuery = `
- SELECT 
- TABLE_NAME,
- TABLE_TYPE,
- TABLE_COMMENT
- FROM information_schema.TABLES 
- WHERE TABLE_SCHEMA = ?
- ORDER BY TABLE_NAME
- `;
-
-      const [tablesRows] = await (connection as MySQLConnection).execute(tablesQuery, [
-        this.config.database ?? '',
-      ]);
-      const tables = tablesRows as Array<{
-        TABLE_NAME: string;
-        TABLE_TYPE: string;
-        TABLE_COMMENT: string;
-      }>;
-
-      // Process each table/view
-      for (const table of tables) {
-        const columns = await this.captureTableColumns(connection, table.TABLE_NAME);
-
-        const tableInfo: TableInfo = {
-          name: table.TABLE_NAME,
-          type: table.TABLE_TYPE,
-          comment: table.TABLE_COMMENT || '',
-          columns,
-        };
-
-        if (table.TABLE_TYPE === 'BASE TABLE') {
-          schema.tables[table.TABLE_NAME] = tableInfo;
-        } else {
-          schema.views[table.TABLE_NAME] = tableInfo;
-        }
-      }
-
-      await this.captureRelations(connection, schema);
-
-      this.updateSchemaSummary(schema);
-      return schema;
-    } catch (error) {
-      throw this.createError('Failed to capture MySQL schema', error as Error);
-    }
-  }
-
-  private async captureRelations(
-    connection: DatabaseConnection,
-    schema: DatabaseSchema
-  ): Promise<void> {
-    const mysql = connection as MySQLConnection;
-    const database = this.config.database ?? '';
-
-    const [keyRows] = await mysql.execute(
-      `SELECT TABLE_NAME, COLUMN_NAME, CONSTRAINT_NAME, REFERENCED_TABLE_NAME, REFERENCED_COLUMN_NAME
- FROM information_schema.KEY_COLUMN_USAGE
- WHERE TABLE_SCHEMA = ? AND (CONSTRAINT_NAME = 'PRIMARY' OR REFERENCED_TABLE_NAME IS NOT NULL)
- ORDER BY TABLE_NAME, ORDINAL_POSITION`,
-      [database]
-    );
-    const [estimateRows] = await mysql.execute(
-      `SELECT TABLE_NAME, TABLE_ROWS FROM information_schema.TABLES
- WHERE TABLE_SCHEMA = ? AND TABLE_TYPE = 'BASE TABLE'`,
-      [database]
-    );
-
-    const primaryKeys = new Map<string, string[]>();
-    const foreignKeys = new Map<string, ForeignKey[]>();
-    for (const row of keyRows as Array<{
-      TABLE_NAME: string;
-      COLUMN_NAME: string;
-      CONSTRAINT_NAME: string;
-      REFERENCED_TABLE_NAME: string | null;
-      REFERENCED_COLUMN_NAME: string | null;
-    }>) {
-      if (row.CONSTRAINT_NAME === 'PRIMARY') {
-        primaryKeys.set(row.TABLE_NAME, [
-          ...(primaryKeys.get(row.TABLE_NAME) ?? []),
-          row.COLUMN_NAME,
-        ]);
-      } else if (row.REFERENCED_TABLE_NAME && row.REFERENCED_COLUMN_NAME) {
-        foreignKeys.set(row.TABLE_NAME, [
-          ...(foreignKeys.get(row.TABLE_NAME) ?? []),
-          {
-            column: row.COLUMN_NAME,
-            references: { table: row.REFERENCED_TABLE_NAME, column: row.REFERENCED_COLUMN_NAME },
-          },
-        ]);
-      }
-    }
-    const estimates = new Map<string, unknown>(
-      (estimateRows as Array<{ TABLE_NAME: string; TABLE_ROWS: unknown }>).map((row) => [
-        row.TABLE_NAME,
-        row.TABLE_ROWS,
-      ])
-    );
-
-    this.applyTableRelations(schema, primaryKeys, foreignKeys, estimates);
-  }
-
-  private async captureTableColumns(
-    connection: DatabaseConnection,
-    tableName: string
-  ): Promise<ColumnInfo[]> {
-    const columnsQuery = `
- SELECT 
- COLUMN_NAME,
- DATA_TYPE,
- IS_NULLABLE,
- COLUMN_DEFAULT,
- CHARACTER_MAXIMUM_LENGTH,
- NUMERIC_PRECISION,
- NUMERIC_SCALE,
- COLUMN_COMMENT,
- COLUMN_KEY,
- EXTRA
- FROM information_schema.COLUMNS 
- WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?
- ORDER BY ORDINAL_POSITION
- `;
-
-    const [columnsRows] = await (connection as MySQLConnection).execute(columnsQuery, [
-      this.config.database ?? '',
-      tableName,
-    ]);
-
-    const columns = columnsRows as Array<{
-      COLUMN_NAME: string;
-      DATA_TYPE: string;
-      IS_NULLABLE: string;
-      COLUMN_DEFAULT: unknown;
-      CHARACTER_MAXIMUM_LENGTH: number | null;
-      NUMERIC_PRECISION: number | null;
-      NUMERIC_SCALE: number | null;
-      COLUMN_COMMENT: string;
-      COLUMN_KEY: string;
-      EXTRA: string;
-    }>;
-
-    return columns.map((col): ColumnInfo => ({
-      name: col.COLUMN_NAME,
-      type: col.DATA_TYPE,
-      nullable: col.IS_NULLABLE === 'YES',
-      default: col.COLUMN_DEFAULT,
-      max_length: col.CHARACTER_MAXIMUM_LENGTH,
-      precision: col.NUMERIC_PRECISION,
-      scale: col.NUMERIC_SCALE,
-      comment: col.COLUMN_COMMENT || '',
-      key: col.COLUMN_KEY || '',
-      extra: col.EXTRA || '',
-    }));
   }
 }

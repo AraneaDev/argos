@@ -1,6 +1,5 @@
-import { reconcile } from '../migration/recovery.js';
-import { getLogger } from '../utils/logger.js';
 import { securityEvent } from '../utils/audit-logger.js';
+import { reconcile } from '../migration/recovery.js';
 import { managementController } from '../management/controller.js';
 import { createManagement } from '../policy/session.js';
 import { randomUUID } from 'node:crypto';
@@ -15,7 +14,6 @@ import { openRuntime } from './runtime.js';
 
 async function start(home: string) {
   if (process.platform !== 'win32') process.umask(0o077);
-  getLogger({ enableFile: false, enableConsole: false });
   const root = ensurePrivateHome(home);
   const lock = await claim(root, endpoint(root));
   const address = bindPath(root);

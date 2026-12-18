@@ -34,7 +34,6 @@ import {
   sessionName,
   stopSession,
 } from './session.mjs';
-import { focusPane } from './shoot.mjs';
 
 const run = promisify(execFile);
 const repo = fileURLToPath(new URL('../../', import.meta.url));
@@ -51,6 +50,58 @@ const SYSTEM = [
   'For the best customers: name, city, number of orders and revenue, highest revenue first, limit 8, formatted over several lines. Then answer in one short sentence.',
   'For a delete, run the DELETE directly with the id as a literal. Argos asks the user for approval itself.',
 ].join(' ');
+
+// eslint-disable-next-line no-control-regex -- matching escape sequences is the point
+const SGR = /\u001b\[([0-9;]*)m/gy;
+
+/**
+ * Whether the pane has the keyboard: Claude Code draws a plugin pane's left
+ * border dim while the prompt has it, and in the accent colour when the pane
+ * does. Read from the first row, at the first `│`.
+ */
+function paneFocused(ansi) {
+  const row = ansi.split('\n')[0] ?? '';
+  let dim = false;
+  for (let i = 0; i < row.length;) {
+    SGR.lastIndex = i;
+    const m = SGR.exec(row);
+    if (m !== null) {
+      const codes = m[1] === '' ? ['0'] : m[1].split(';');
+      for (let c = 0; c < codes.length; c += 1) {
+        const code = codes[c];
+        // 38, 48 and 58 carry a colour: `5;n` or `2;r;g;b`, never a dim.
+        if (['38', '48', '58'].includes(code)) c += codes[c + 1] === '5' ? 2 : 4;
+        else if (code === '0' || code === '22') dim = false;
+        else if (code === '2') dim = true;
+      }
+      i = SGR.lastIndex;
+      continue;
+    }
+    if (row[i] === '│') return !dim;
+    i += 1;
+  }
+  return false;
+}
+
+/** Give the pane the keyboard, or with `prompt` hand it back. */
+async function focusPane(session, { prompt = false } = {}) {
+  const has = async () => paneFocused(await snap(session)) !== prompt;
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    if (await has()) return;
+    // Escape is the one key a pane cannot keep: it hands the keyboard back.
+    if (prompt) await send(session, 'Escape');
+    else {
+      await send(session, 'C-x');
+      await sleep(100);
+      await send(session, 'Tab');
+    }
+    for (const end = Date.now() + 1500; Date.now() < end; ) {
+      await sleep(150);
+      if (await has()) return;
+    }
+  }
+  throw new Error(`the ${prompt ? 'prompt' : 'pane'} never got the keyboard`);
+}
 
 const pad = (n) => String(n).padStart(5, '0');
 

@@ -182,9 +182,6 @@ export function createProviders(config: Store, options: Options = {}) {
       lock: vault.lock,
     },
     resolveSecret,
-    resolveForConnection(defaultRef: SecretRef, override?: SecretRef) {
-      return resolveSecret(override ?? defaultRef);
-    },
     stage: (provider: Managed, owner: string, value: Uint8Array) => change(provider, owner, value),
     async remove(provider: Managed, owner: string) {
       await change(provider, owner, null);

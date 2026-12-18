@@ -4,12 +4,7 @@
  */
 
 import { DatabaseAdapter } from '../../../src/database/adapters/base.js';
-import type {
-  DatabaseConnection,
-  DatabaseConfig,
-  QueryResult,
-  DatabaseSchema,
-} from '../../../src/types/index.js';
+import type { DatabaseConnection, DatabaseConfig, QueryResult } from '../../../src/types/index.js';
 
 // ============================================================================
 // Test Implementation of DatabaseAdapter
@@ -17,14 +12,12 @@ import type {
 
 class TestAdapter extends DatabaseAdapter {
   public testConnection: any = null;
-  public testSchema: DatabaseSchema;
   public shouldFailConnection = false;
   public shouldFailQuery = false;
   public shouldFailTransaction = false;
 
   constructor(config: DatabaseConfig) {
     super(config);
-    this.testSchema = this.createBaseSchema('test_db');
   }
 
   async connect(): Promise<DatabaseConnection> {
@@ -60,10 +53,6 @@ class TestAdapter extends DatabaseAdapter {
     this.testConnection = null;
   }
 
-  async captureSchema(connection: DatabaseConnection): Promise<DatabaseSchema> {
-    return this.testSchema;
-  }
-
   isConnected(connection: DatabaseConnection): boolean {
     return connection === this.testConnection && this.testConnection !== null;
   }
@@ -84,14 +73,6 @@ class TestAdapter extends DatabaseAdapter {
     if (this.shouldFailTransaction) {
       throw new Error('Rollback transaction failed');
     }
-  }
-
-  buildExplainQuery(query: string): string {
-    return `EXPLAIN ${query}`;
-  }
-
-  fingerprintQuery(): string {
-    return 'SELECT 1 AS argos_fingerprint';
   }
 
   protected extractFieldNames(result: unknown): string[] {
@@ -126,12 +107,8 @@ class TestAdapter extends DatabaseAdapter {
     return this.truncateResults(rows, maxRows);
   }
 
-  public testNormalizeQueryResult(rawResult: unknown, startTime: number, maxRows?: number) {
-    return this.normalizeQueryResult(rawResult, startTime, maxRows);
-  }
-
-  public testCreateBaseSchema(databaseName: string) {
-    return this.createBaseSchema(databaseName);
+  public testNormalizeQueryResult(rawResult: unknown, startTime: number) {
+    return this.normalizeQueryResult(rawResult, startTime);
   }
 
   public testVerifyServerCertificate(): boolean {
@@ -150,14 +127,9 @@ class TestAdapter extends DatabaseAdapter {
     rows: Record<string, unknown>[],
     observedRowCount: number,
     truncated: boolean,
-    startTime: number,
-    query?: string
+    startTime: number
   ) {
-    return this.buildStreamedResult(rows, observedRowCount, truncated, startTime, query);
-  }
-
-  public testUpdateSchemaSummary(schema: DatabaseSchema) {
-    return this.updateSchemaSummary(schema);
+    return this.buildStreamedResult(rows, observedRowCount, truncated, startTime);
   }
 }
 
@@ -470,21 +442,6 @@ describe('DatabaseAdapter Base Class', () => {
   });
 
   describe('buildStreamedResult', () => {
-    it('should keep the observed count and take fields from the first row', () => {
-      const result = adapter.testBuildStreamedResult(
-        [{ id: 1, name: 'a' }],
-        42,
-        true,
-        Date.now(),
-        'SELECT id, name FROM t'
-      );
-
-      expect(result.rows).toEqual([{ id: 1, name: 'a' }]);
-      expect(result.rowCount).toBe(42);
-      expect(result.truncated).toBe(true);
-      expect(result.fields).toEqual(['id', 'name']);
-    });
-
     it('should report no fields for an empty result', () => {
       const result = adapter.testBuildStreamedResult([], 0, false, Date.now());
 
@@ -497,33 +454,6 @@ describe('DatabaseAdapter Base Class', () => {
 
       expect(result.execution_time_ms).toBeGreaterThanOrEqual(50);
       expect(result.execution_time_ms).toBeLessThan(60000);
-    });
-
-    // The streamed path must redact too; it does not share normalizeQueryResult.
-    it('should apply redaction when it is configured', () => {
-      const redactingAdapter = new TestAdapter({
-        ...testConfig,
-        redaction: {
-          enabled: true,
-          rules: [
-            {
-              field_pattern: 'email',
-              pattern_type: 'exact',
-              redaction_type: 'full_mask',
-            },
-          ],
-        },
-      } as unknown as DatabaseConfig);
-
-      const result = redactingAdapter.testBuildStreamedResult(
-        [{ email: 'someone@example.com' }],
-        1,
-        false,
-        Date.now(),
-        'SELECT email FROM users'
-      );
-
-      expect(result.rows[0].email).not.toBe('someone@example.com');
     });
   });
 
@@ -550,119 +480,6 @@ describe('DatabaseAdapter Base Class', () => {
       // Elapsed time, not a clock reading: without a ceiling this passes just as
       // happily when the subtraction becomes an addition.
       expect(normalized.execution_time_ms).toBeLessThan(60000);
-    });
-
-    it('should apply redaction when it is configured', () => {
-      const redactingAdapter = new TestAdapter({
-        ...testConfig,
-        redaction: {
-          enabled: true,
-          rules: [
-            {
-              field_pattern: 'name',
-              pattern_type: 'exact',
-              redaction_type: 'full_mask',
-            },
-          ],
-        },
-      } as unknown as DatabaseConfig);
-
-      const normalized = redactingAdapter.testNormalizeQueryResult(
-        { rows: [{ id: 1, name: 'test' }] },
-        Date.now()
-      );
-
-      expect(normalized.rows[0].name).not.toBe('test');
-    });
-
-    it('should handle truncation in normalization', () => {
-      const startTime = Date.now();
-      const mockResult = {
-        rows: [
-          { id: 1, name: 'test' },
-          { id: 2, name: 'test2' },
-        ],
-      };
-
-      const normalized = adapter.testNormalizeQueryResult(mockResult, startTime, 5);
-
-      expect(normalized.rows).toHaveLength(2);
-      expect(normalized.rowCount).toBe(2); // Original count before truncation
-      expect(normalized.truncated).toBe(false);
-    });
-  });
-
-  // ============================================================================
-  // Schema Methods Tests
-  // ============================================================================
-
-  describe('createBaseSchema', () => {
-    it('should create base schema structure', () => {
-      const schema = adapter.testCreateBaseSchema('test_database');
-
-      expect(schema.database).toBe('test_database');
-      expect(schema.type).toBe('sqlite');
-      expect(schema.tables).toEqual({});
-      expect(schema.views).toEqual({});
-      expect(schema.summary).toEqual({
-        table_count: 0,
-        view_count: 0,
-        total_columns: 0,
-      });
-      expect(schema.captured_at).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
-    });
-  });
-
-  describe('updateSchemaSummary', () => {
-    it('should update schema summary correctly', () => {
-      const schema = adapter.testCreateBaseSchema('test');
-      schema.tables.table1 = {
-        name: 'table1',
-        type: 'BASE TABLE',
-        comment: '',
-        columns: [
-          {
-            name: 'col1',
-            type: 'int',
-            nullable: false,
-            default: null,
-            comment: '',
-            key: '',
-            extra: '',
-          },
-          {
-            name: 'col2',
-            type: 'varchar',
-            nullable: true,
-            default: null,
-            comment: '',
-            key: '',
-            extra: '',
-          },
-        ],
-      };
-      schema.views.view1 = {
-        name: 'view1',
-        type: 'VIEW',
-        comment: '',
-        columns: [
-          {
-            name: 'col1',
-            type: 'int',
-            nullable: false,
-            default: null,
-            comment: '',
-            key: '',
-            extra: '',
-          },
-        ],
-      };
-
-      adapter.testUpdateSchemaSummary(schema);
-
-      expect(schema.summary.table_count).toBe(1);
-      expect(schema.summary.view_count).toBe(1);
-      expect(schema.summary.total_columns).toBe(3);
     });
   });
 
@@ -763,41 +580,6 @@ describe('DatabaseAdapter Base Class', () => {
   });
 
   // ============================================================================
-  // Performance Analysis Tests
-  // ============================================================================
-
-  describe('buildExplainQuery', () => {
-    it('should build explain query correctly', () => {
-      const query = 'SELECT * FROM users';
-      const explainQuery = adapter.buildExplainQuery(query);
-      expect(explainQuery).toBe('EXPLAIN SELECT * FROM users');
-    });
-  });
-
-  // ============================================================================
-  // Schema Capture Tests
-  // ============================================================================
-
-  describe('schema capture', () => {
-    let connection: DatabaseConnection;
-
-    beforeEach(async () => {
-      connection = await adapter.connect();
-    });
-
-    it('should capture schema successfully', async () => {
-      const schema = await adapter.captureSchema(connection);
-
-      expect(schema.database).toBe('test_db');
-      expect(schema.type).toBe('sqlite');
-      expect(schema.captured_at).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
-      expect(schema.tables).toBeDefined();
-      expect(schema.views).toBeDefined();
-      expect(schema.summary).toBeDefined();
-    });
-  });
-
-  // ============================================================================
   // Edge Cases and Error Handling
   // ============================================================================
 
@@ -821,42 +603,6 @@ describe('DatabaseAdapter Base Class', () => {
       expect(() => {
         adapter.testNormalizeQueryResult(invalidResult, startTime);
       }).not.toThrow();
-    });
-  });
-
-  // ============================================================================
-  // Redaction Configuration (lines 34-35, 288-319)
-  // ============================================================================
-
-  describe('constructor with redaction', () => {
-    it('should initialize redaction manager when redaction is enabled', () => {
-      const configWithRedaction: DatabaseConfig = {
-        ...testConfig,
-        redaction: {
-          enabled: true,
-          rules: [
-            {
-              field_pattern: 'password',
-              pattern_type: 'exact',
-              redaction_type: 'full_mask',
-            },
-          ],
-        },
-      };
-      const redactionAdapter = new TestAdapter(configWithRedaction);
-      expect((redactionAdapter as any).redactionManager).toBeDefined();
-    });
-
-    it('should not initialize redaction manager when redaction is disabled', () => {
-      const configWithoutRedaction: DatabaseConfig = {
-        ...testConfig,
-        redaction: {
-          enabled: false,
-          rules: [],
-        },
-      };
-      const noRedactionAdapter = new TestAdapter(configWithoutRedaction);
-      expect((noRedactionAdapter as any).redactionManager).toBeUndefined();
     });
   });
 

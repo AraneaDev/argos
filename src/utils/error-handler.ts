@@ -64,30 +64,6 @@ export class ConfigurationError extends SQLMCPError {
 }
 
 /**
- * Circuit breaker open error
- */
-export class CircuitOpenError extends ConnectionError {
-  constructor(message: string, details?: Record<string, unknown>) {
-    super(message, details);
-    this.name = 'CircuitOpenError';
-  }
-}
-
-/**
- * Validation error
- */
-export class ValidationError extends SQLMCPError {
-  constructor(
-    message: string,
-    public field: string = 'unknown',
-    details?: Record<string, unknown>
-  ) {
-    super(message, 'VALIDATION_ERROR', { field, ...details });
-    this.name = 'ValidationError';
-  }
-}
-
-/**
  * Extract error message from unknown error type
  */
 export function getErrorMessage(error: unknown): string {

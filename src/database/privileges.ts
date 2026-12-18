@@ -252,39 +252,3 @@ export function sqlitePrivileges(readOnly: boolean): PrivilegeReport {
     checkedAt: now(),
   };
 }
-
-// ============================================================================
-// The warning
-// ============================================================================
-
-/**
- * The one-line warning for a select_only database whose connection can write,
- * or null when there is nothing to warn about.
- */
-export function privilegeWarning(probe: PrivilegeProbe | undefined): string | null {
-  if (!isPrivilegeReport(probe) || !probe.canWrite) return null;
-  const who = probe.principal === null ? '' : ` as ${probe.principal}`;
-  return (
-    `select_only is on, but this connection can write${who} (${probe.reasons.join('; ')}). ` +
-    "Argos's filter is the only guard. Connect as a read-only role."
-  );
-}
-
-/**
- * The privilege check as lines for a tool response. Nothing for a database
- * that is not select_only: full access is what it says.
- */
-export function describePrivileges(
-  selectOnly: boolean,
-  probe: PrivilegeProbe | undefined
-): string[] {
-  if (!selectOnly) return [];
-  if (probe === undefined)
-    return ['Database role: not checked yet (it is checked when Argos connects)'];
-  if (!isPrivilegeReport(probe)) return [`Database role: could not be checked (${probe.error})`];
-  const notes = probe.notes.map((n) => `Note: ${n}`);
-  const warning = privilegeWarning(probe);
-  if (warning) return [`Warning: ${warning}`, ...notes];
-  const who = probe.principal === null ? '' : ` (${probe.principal})`;
-  return [`Database role: read-only${who}`, ...notes];
-}

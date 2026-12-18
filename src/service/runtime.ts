@@ -1,6 +1,5 @@
 import { createSchemaCache } from '../schema/explorer.js';
 import { createRecording } from '../activity/recording.js';
-import { getLogger } from '../utils/logger.js';
 import { createApprovals } from '../policy/approvals.js';
 import { createDisclosure } from '../policy/disclosure.js';
 import { createConnections, type ConnectionRecord } from '../management/connections.js';
@@ -38,7 +37,6 @@ export function createManagedRuntime(
   test: (row: ConnectionRecord) => Promise<boolean>,
   onInvalidate?: (ids: string[]) => void
 ) {
-  getLogger({ enableFile: false, enableConsole: false });
   const active = new Map<
     string,
     {
@@ -89,10 +87,9 @@ export function createManagedRuntime(
   }
   function build(row: ConnectionRecord, signal: AbortSignal, editor: boolean) {
     const sshTunnelManager = new EnhancedSSHTunnelManager();
-    const connectionManager = new ConnectionManager(sshTunnelManager, undefined, undefined, {
+    const connectionManager = new ConnectionManager(sshTunnelManager, {
       id: row.id,
       signal,
-      maxBatchSize: row.extension.max_batch_size,
       async resolve() {
         const config = await references.resolve(row);
         // Only disclosure projects driver rows. In particular, catalog rows must be unmodified.

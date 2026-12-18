@@ -78,10 +78,13 @@ test('results expire separately at day 7, SQL at day 30 and security events at d
   ]);
   await query();
   const [{ key, at }] = history();
-  const sweep = (offset: number) => retention.enforceRetention(at + offset);
-  await sweep(7 * day - 1);
+  const sweep = (offset: number) => {
+    jest.setSystemTime(at + offset);
+    retention.configure(id, null);
+  };
+  sweep(7 * day - 1);
   expect(rec.page(target(), key, 0).rows).toHaveLength(3);
-  await sweep(7 * day);
+  sweep(7 * day);
   expect(rec.page(target(), key, 0)).toMatchObject({
     available: 0,
     truncated: true,
@@ -89,13 +92,13 @@ test('results expire separately at day 7, SQL at day 30 and security events at d
     sql,
   });
   expect(JSON.stringify(runtime.stores.activity.entries())).not.toContain('private_title');
-  await sweep(30 * day - 1);
+  sweep(30 * day - 1);
   expect(history()).toHaveLength(1);
-  await sweep(30 * day);
+  sweep(30 * day);
   expect(runtime.stores.activity.entries()).toEqual([]);
-  await sweep(90 * day - 1);
+  sweep(90 * day - 1);
   expect(runtime.stores.config.entries('audit:')).toHaveLength(2);
-  await sweep(90 * day);
+  sweep(90 * day);
   expect(runtime.stores.config.entries('audit:')).toEqual([]);
 });
 
@@ -427,7 +430,7 @@ test('a draft saved by an earlier version is swept away on the next cleanup', as
   await query();
   const key = 'recording:' + id + ':draft';
   runtime.stores.activity.set(key, { guard: 'old', sql, at: Date.now() });
-  await service.retention.enforceRetention(Date.now());
+  service.retention.configure(id, null);
   expect(runtime.stores.activity.get(key)).toBeUndefined();
   expect(history()).toHaveLength(1);
 });
