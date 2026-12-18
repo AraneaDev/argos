@@ -5,6 +5,7 @@ import { drawManaged } from './render'
 import { initialView, type Screen, type ScreenItem } from '../shared/model'
 import * as shared from '../shared/reduce'
 import { terminalKey } from '../../../src/terminal/run'
+import { ACCENT, STATUS_COLOURS } from '../lib/palette'
 
 afterEach(() => { vi.restoreAllMocks() })
 
@@ -82,4 +83,31 @@ it('offers private review, denial and later from an automatic prompt without lea
   expect(press(await draw(), 'n')).toBe(true)
   await port.advance()
   expect(port.runs.at(-1)?.argv.at(-1)).toBe('approval-deny:' + first)
+})
+
+it('colours what can be pressed, so the open tab, the marked row and the keys stand out', async () => {
+  const port = fakePort()
+  const view = shared.reduce(initialView(100, 24), { type: 'refresh', screen: 'connections', items: [{ id: 'one', name: 'shop' }] })
+  await port.io.state.managed.update(() => view)
+  const ui = { Box: 'Box', Button: 'Button', Text: 'Text' } as never
+  const tree = await drawManaged(port.io, ui, 'terminal', { bodyColumns: 100, scroll: { bodyRows: 24 } })
+  type Node = { type?: string, props?: { label?: string, children?: unknown, color?: string, bold?: boolean } }
+  const buttons: Node[] = []
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) return node.forEach(walk)
+    if (!node || typeof node !== 'object') return
+    const n = node as Node
+    if (n.props?.label !== undefined) buttons.push(n)
+    walk(n.props?.children)
+  }
+  walk(tree)
+  // A Button ignores colours of its own: only the Text inside it can carry them.
+  const drawn = (label: string) => {
+    const child = buttons.filter(b => b.props!.label!.includes(label)).map(b => [b.props!.children].flat()[0] as Node | undefined).find(c => c?.props)
+    return child?.props
+  }
+  expect(drawn('3 Connections')).toMatchObject({ color: ACCENT, bold: true })
+  expect(drawn('› shop')).toMatchObject({ color: ACCENT, bold: true })
+  expect(drawn('Details')).toMatchObject({ color: ACCENT })
+  expect(drawn('Approvals (0)')).toMatchObject({ color: STATUS_COLOURS.ok, bold: true })
 })

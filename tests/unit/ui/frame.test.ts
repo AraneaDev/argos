@@ -117,6 +117,37 @@ describe('layoutFrame', () => {
         for (const row of rows) expect(width(row)).toBe(w);
       }
   });
+  it('names the result rows on screen, not the rows it holds', () => {
+    const result = (detailScroll = 0) =>
+      frame({
+        list: [],
+        detailScroll,
+        focus: 'detail',
+        details: [
+          { value: 'SELECT n FROM t' },
+          { value: 'Result', section: { icon: '◇', total: '250' } },
+          {
+            value: '',
+            grid: { columns: ['n'], rows: Array.from({ length: 20 }, (_, i) => ['row' + (i + 1)]) },
+          },
+        ],
+      });
+    for (const [height, scroll] of [
+      [14, 0],
+      [20, 0],
+      [20, 8],
+      [20, 99],
+      [60, 0],
+    ]) {
+      const drawn = layoutFrame(result(scroll), 60, height, 'pane').map(text);
+      const shown = drawn.flatMap((line) => /row(\d+)/.exec(line)?.[1] ?? []);
+      const title = drawn.find((line) => line.includes('◇ Result'));
+      if (title && shown.length) expect(title).toContain(shown[0] + '–' + shown.at(-1) + ' of 250');
+    }
+    const top = layoutFrame(result(), 60, 20, 'pane').map(text).join('\n');
+    expect(top).toMatch(/Result ─+ 1–\d+ of 250/);
+    expect(top).not.toContain('row20');
+  });
   it('shows the tiles from 18 rows and the status pinned to the right edge', () => {
     const tiled = frame({ status: '● unlocked', tiles: [{ value: '12', label: 'queries' }] });
     expect(layoutFrame(tiled, 100, 17, 'pane').some((r) => r.key.startsWith('tiles'))).toBe(false);

@@ -35,7 +35,12 @@ export interface DetailLine {
   label?: string;
   value: string;
   /** Draws the line as a section title, `icon value ──── right`, with a blank row before and after. */
-  section?: { icon: string; right?: string };
+  section?: {
+    icon: string;
+    right?: string;
+    /** With a grid on the next line: the title counts the rows on screen out of this many. */
+    total?: string;
+  };
   /** Draws a table in place of the line; `value` is ignored. */
   grid?: Grid;
   /** Makes the line a button with this press id. */
@@ -310,12 +315,34 @@ function detailTitleRows(frame: Frame, width: number, rows: number, height: numb
     : [];
 }
 
-function detailLines(frame: Frame, width: number, rows: number, height: number): ScreenSegment[][] {
+function detailLines(
+  frame: Frame,
+  width: number,
+  rows: number,
+  height: number,
+  whole = false
+): ScreenSegment[][] {
   const title = detailTitleRows(frame, width, rows, height);
-  const lines = detailRows(frame, width, height);
+  const blocks = detailBlocks(frame, width, height);
+  const lines = blocks.flat();
   // detailScroll counts drawn rows, so wrapped lines scroll one row at a time.
   const visible = Math.max(0, rows - title.length);
   const offset = Math.max(0, Math.min(frame.detailScroll, lines.length - visible));
+  const end = whole ? lines.length : offset + visible;
+  let start = 0;
+  frame.details.forEach((d, i) => {
+    const grid = frame.details[i + 1]?.grid;
+    if (d.section?.total !== undefined && grid) {
+      // The grid opens with its column names and a rule.
+      const data = start + blocks[i].length + 2;
+      const first = Math.max(data, offset);
+      const last = Math.min(data + grid.rows.length, end);
+      const right =
+        (last > first ? first - data + 1 + '–' + (last - data) + ' of ' : '') + d.section.total;
+      lines[start + (i > 0 ? 1 : 0)] = sectionRow(d.section.icon, d.value, right, width);
+    }
+    start += blocks[i].length;
+  });
   return [...title, ...lines.slice(offset)];
 }
 
@@ -361,13 +388,18 @@ function gridRows(grid: Grid, width: number): ScreenSegment[][] {
 }
 
 function detailRows(frame: Frame, width: number, height = 0): ScreenSegment[][] {
+  return detailBlocks(frame, width, height).flat();
+}
+
+/** The drawn rows of every detail line, one block per line. */
+function detailBlocks(frame: Frame, width: number, height: number): ScreenSegment[][][] {
   // Labels share one column, at most 14 cells and never more than half the width.
   const labelWidth = Math.min(
     14,
     Math.floor(width / 2),
     Math.max(0, ...frame.details.map((d) => (d.label ? cells(printable(d.label)) + 2 : 0)))
   );
-  return frame.details.flatMap((d, i) => {
+  return frame.details.map((d, i) => {
     if (d.section) {
       const rows = i > 0 ? [blankRow(width)] : [];
       rows.push(
@@ -542,7 +574,7 @@ export function layoutFrame(
   // for the details, after a blank row, as long as the list keeps three rows.
   const below =
     frame.detailsBelow && !columns.details && !showDetails && frame.details.length
-      ? detailLines({ ...frame, detailScroll: 0 }, columns.list, Math.floor(room / 3), height)
+      ? detailLines({ ...frame, detailScroll: 0 }, columns.list, Math.floor(room / 3), height, true)
       : [];
   const listRoom = below.length && room - below.length - 1 >= 3 ? room - below.length - 1 : room;
   const main =

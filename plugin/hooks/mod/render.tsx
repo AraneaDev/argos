@@ -53,7 +53,8 @@ export function fieldRooms(segments: readonly Segment[], columns: number): Map<n
  *
  * Nothing a segment draws can wrap or push its row wider: every Text cuts at
  * its edge (`truncate-end`) inside a row exactly as wide as the pane; a
- * Button draws the segment's own text as its label ({@link pressLabel}), so
+ * Button takes no colour itself, so its Text carries the segment's; it draws the
+ * segment's own text as its label ({@link pressLabel}), so
  * it takes exactly the cells the layout gave it; a field's Box takes the
  * rest of its row (`room`). Off the terminal a Button and a field are the
  * surface's own, whose width the pane cannot know in cells: the row's width
@@ -105,7 +106,9 @@ function drawSegment(act: Handlers, ui: Elements[RenderSurface], s: Segment, ter
         {...(s.press.hotkey === undefined ? {} : { hotkey: s.press.hotkey })}
         {...(s.dim ? { dimColor: true } : {})}
         onPress={(pressed: UiPressArgument) => act.press(s.press!.id, pressed.surface)}
-      />,
+      >
+        {Object.keys(textStyle(s)).length === 0 ? pressLabel(s) : <Text {...textStyle(s)}>{pressLabel(s)}</Text>}
+      </Button>,
     )
   }
   return (

@@ -211,7 +211,7 @@ export function queryLines(q: Query, d: QueryDetail | null, now: number): Detail
   if (d?.latest && d.columns.length) {
     lines.push({
       value: 'Result',
-      section: { icon: '◇', right: '1–' + d.rows.length + ' of ' + count(d.rowCount) },
+      section: { icon: '◇', total: count(d.rowCount) },
     });
     lines.push({
       value: '',
