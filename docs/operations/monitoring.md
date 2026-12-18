@@ -1,135 +1,131 @@
-# Argos Monitoring Guide
+# Monitoring
 
-> **Legacy Argos 6 guide.**
-> These instructions apply to the older INI workflow. For managed Argos, see [installation](../install.md), [migration](../commands.md), [connections](../connections.md) and [MCP tools](../api/mcp-tools-reference.md).
+See what Claude ran, what Argos decided and whether a connection works. Everything on this page is local: Argos sends no telemetry and opens no metrics endpoint.
 
-## What there is to monitor
+## Where to look
 
-Argos is not a service. It speaks the Model Context Protocol over stdio, so the
-MCP client starts a process when a session begins and it exits when the session
-ends. There is no port, no HTTP endpoint and no daemon: nothing to scrape, probe
-or load-balance, and no uptime to chart.
+| Question | Place |
+| --- | --- |
+| What did Claude run, and what came back? | **Queries** in `/argos` or `argos tui` |
+| How many queries, how fast, how many failed? | **Activity** |
+| Who decided what, and what was refused? | **Audit** |
+| Is something waiting for me? | **Approvals** |
+| Does this connection still work? | **Connections**, then **Test** in setup |
+| Is the installation healthy? | `argos doctor` |
 
-That leaves three places to look, all of them local to the machine the client
-runs on:
+## Queries
 
-| Source | What it tells you | Where |
-|--------|-------------------|-------|
-| `sql_get_metrics` tool | Live counters for the current process | Ask the model |
-| Server log | What the process did, including failures | `argos.log` |
-| Audit log | Which database was queried, when, and whether it worked | `~/.argos/audit/<database>.log` |
+![Queries tab with the newest query, its SQL and its rows](../images/claude-code/queries.png)
 
-## Live metrics
+Each entry has the connection, the sanitized SQL, the outcome, the row count and the time it took. The selection follows the newest query until you move it. What you see depends on the [recording level](../permissions.md#recording-and-retention): with **SQL only** the rows of the newest query are shown from memory and not kept.
 
-`sql_get_metrics` returns the in-memory counters the process has accumulated
-since it started. Pass a `database` to scope it to one, or omit it for all of
-them. Because the process is per-session, these reset whenever the client
-restarts it — they describe the session, not the installation.
+## Activity
 
-Each entry contains:
+![Activity tab with totals and recent queries](../images/claude-code/activity.png)
 
-| Field | Meaning |
-|-------|---------|
-| `database` | Which configured database this entry covers |
-| `uptime` | Milliseconds since this process started |
-| `queries` | `total`, `success` and `failed` counts |
-| `latency` | `min`, `max`, `avg`, `p95` and `count` over the last 1000 queries |
-| `errors` | Failure counts grouped by category |
-| `circuit` | Circuit-breaker transitions, each with a timestamp |
-| `cache` | `hits`, `misses` and `hitRate` for the query cache |
+**Activity** adds up what was recorded. Look here for a connection that suddenly fails more often, or for queries that take longer than they used to. In management you can filter by connection and outcome, and change what is kept under **Retention**.
 
-The latency window is capped at the most recent 1000 queries, so `p95` describes
-recent behaviour rather than the whole session.
+![Activity page in management with filters and totals](../images/terminal/activity.png)
 
-Ask for them in conversation:
+## Audit
 
-```
-Show me the query metrics for the analytics database.
-```
+![Audit tab with recent security events](../images/claude-code/audit.png)
 
-### What the numbers are worth watching for
+The audit is separate from query history. It is written even when recording is off, and it contains no SQL, parameters or rows. Each event has:
 
-- **`failed` climbing while `total` does not** — the database is reachable but
-  rejecting queries. Look for the reason in `argos.log`.
-- **Circuit events appearing** — repeated failures tripped the breaker, and
-  queries are being rejected without reaching the database until it closes
-  again.
-- **`hitRate` near zero** — the cache is doing nothing for this workload, which
-  is expected for queries that differ every time.
-- **`p95` far above `avg`** — a minority of queries are much slower than the
-  rest, usually a missing index. `sql_analyze_performance` will show the plan.
+| Field | Contents |
+| --- | --- |
+| `at` | Time in UTC |
+| `session`, `request` | IDs that tie the events of one request together |
+| `action` | `execution`, `approval` or a management action such as unlocking storage |
+| `decision` | See below |
+| `connection`, `revision` | Which connection, and which version of its settings |
+| `policyRevision` | Which version of the permission profile |
 
-## Server log
+A statement normally gives two events: `authorized` before it runs and `completed` after it.
 
-The process writes to `argos.log` in its working directory, owner-readable
-only, and rotates the previous run to `argos.log.1` on every start. Console
-output is off by design: stdout carries the JSON-RPC stream, and writing
-anything else there breaks the connection.
+| Decision | Meaning |
+| --- | --- |
+| `authorized` | Argos let it through, or you confirmed a management action |
+| `completed` | It finished |
+| `uncertain` | It was sent and did not finish cleanly. Check the database. |
+| `refused` | Not executed |
+| `approved`, `denied` | Your answer to an approval |
+| `expired`, `cancelled`, `invalidated` | The approval ended without an answer |
+| `revoked` | A management session ended |
 
-```bash
-# Follow it during a session
-tail -f argos.log
+An `authorized` without a second event means the service stopped in between. Treat it as uncertain.
 
-# Failures only
-grep -E '\[(ERROR|CRITICAL)\]' argos.log
+Events are kept for 90 days by default. They are records in the managed home, so someone with full access to your account can delete them. For an audit trail that survives that, use the log of the database server.
 
-# What happened during startup, which is where configuration problems surface
-head -50 argos.log
+## Approvals
+
+![Approvals tab with one pending request](../images/claude-code/approvals.png)
+
+The tab shows a count while something is waiting. A request expires after two minutes. If that happens often, keep `argos tui` open on a second screen, or raise `ARGOS_APPROVAL_TIMEOUT_MS` where the service starts.
+
+## Counters over MCP
+
+Claude can ask for counters with `sql_get_metrics`:
+
+```json
+{ "executions": 5, "errors": 1, "cacheHits": 0 }
 ```
 
-Secrets are stripped from log messages before they are written: passwords,
-tokens, PEM blocks, connection strings, email addresses and database usernames
-are replaced with placeholders. A message containing `password=[REDACTED]` is
-the redaction working, not a truncated log line.
+They start at zero with every service start and after a change to the connection. With recording off they do not count at all.
 
-For the SSH handshake specifically, `SSH_DEBUG=true` adds the ssh2 trace to the
-same file, prefixed `[DEBUG]`. It is verbose and off by default.
+## Connection tests
 
-## Audit log
+![Connections tab with the status of each database](../images/claude-code/connections.png)
 
-Every query execution appends one line per database to
-`~/.argos/audit/<database>.log`, in a directory created `0700` with files
-created `0600`:
+Argos does not poll your databases. The status is that of the last test. Choose **Test** on a connection to check each stage: credentials, DNS, SSH, network, TLS, authentication, database and privileges. The first stage that fails tells you where to look, and the [troubleshooting guide](../guides/troubleshooting-guide.md#connections) has the likely causes.
 
-```
-2026-08-10T17:04:02.111Z  analytics  8f2a1c04  42ms  success
+Test several connections at once under **Groups** → **Test**.
+
+## Health check
+
+```sh
+argos doctor
 ```
 
-The fields are the timestamp, the database, a hash of the normalised statement,
-the duration, and the outcome. The SQL itself is deliberately not recorded, so
-the file shows what ran and when without becoming a second copy of the data.
-
-The hash is stable across whitespace and case, so the same logical query hashes
-the same way and can be counted:
-
-```bash
-# Busiest statements for one database
-awk '{print $3}' ~/.argos/audit/analytics.log | sort | uniq -c | sort -rn | head
-
-# Failures, with their timestamps
-grep -v ' success$' ~/.argos/audit/analytics.log
-
-# Slowest recorded executions
-sort -t$'\t' -k4 -rn ~/.argos/audit/analytics.log | head
+```json
+{
+  "plugin": "passed",
+  "service": "passed",
+  "permissions": "passed",
+  "storage": "passed",
+  "vault": "unavailable"
+}
 ```
 
-Installations upgraded from a version released before the rebrand will find
-their earlier records under `~/.sql-ts/audit`; those files are left where they
-are.
+The command prints this on one line. Its exit code is 1 if a check failed, so you can use it in a script.
 
-## Monitoring the databases themselves
+| Field | `failed` or `unavailable` means |
+| --- | --- |
+| `plugin` | The pane is not installed, or it belongs to another home, Node or package |
+| `service` | Nothing is running. Doctor does not start it |
+| `permissions` | The home or a file in it is readable by others or owned by someone else |
+| `storage` | Storage is locked or damaged, or the service is not running |
+| `vault` | Locked or not created. Normal if you do not use it |
 
-Everything above covers the MCP process. Load, lock contention and slow queries
-on the database are the database's own concern, and its native tooling sees far
-more than Argos does — `pg_stat_statements` and `pg_stat_activity` for
-PostgreSQL, the performance schema and slow query log for MySQL, Query Store for
-SQL Server. Argos issues ordinary client connections, so its queries appear
-there like any other application's.
+## Keep an eye on disk space
 
-## Related
+Activity can use up to 500 MB by default. When it is full, Argos removes expired records and the oldest results first. A warning on **Activity** means cleanup or recording failed, usually because the disk is full. Lower the limits under **Retention**, or record less.
 
-- [Security Hardening](./security-hardening.md) — file modes and what the audit
-  log deliberately does not contain
-- [Troubleshooting](../guides/troubleshooting-guide.md) — reading the log when
-  something has gone wrong
-- [Performance Tuning](./performance-tuning.md) — acting on what the metrics show
+## Watch the database too
+
+Argos only sees what goes through Argos. Give it its own database account, so its statements stand out in the server's own views:
+
+```sql
+SELECT usename, state, query_start, left(query, 80)
+FROM pg_stat_activity
+WHERE usename = 'argos_reader';
+```
+
+Run that with an administrator account outside Argos. MySQL has `SHOW PROCESSLIST` and SQL Server has `sys.dm_exec_requests`.
+
+## A weekly look
+
+1. Open **Audit** and check the refusals. Many refusals on one connection often mean its profile does not match the work.
+2. Open **Queries** and sort out what failed or took long.
+3. Check whether every enabled connection is still needed.

@@ -1,787 +1,148 @@
-# TypeScript API Reference
+# TypeScript API reference
 
-> **Legacy Argos 6 guide.**
-> These instructions apply to the older INI workflow. For managed Argos, see [installation](../install.md), [migration](../commands.md), [connections](../connections.md) and [MCP tools](../api/mcp-tools-reference.md).
+The classes and types inside Argos, for people who work on Argos or write a database adapter.
 
-This page tracks the package marker as of v7.0.1 <!-- x-release-please-version --> for release checks. The archived internal classes below describe the older implementation. The supported client interface is the [MCP tools reference](./mcp-tools-reference.md).
+Argos is a program, not a library. This page describes the source as of v7.0.1 <!-- x-release-please-version -->, and any of it can change in a minor release. To use Argos from your own code, start `argos serve` and talk MCP to it. The [tools reference](./mcp-tools-reference.md) is the interface that is kept stable.
 
-## Table of Contents
+## Use it from your own program
 
-- [Core Classes](#core-classes)
-- [Database Types](#database-types)
-- [MCP Protocol Types](#mcp-protocol-types)
-- [Security Types](#security-types)
-- [SSH Tunnel Types](#ssh-tunnel-types)
-- [Configuration Types](#configuration-types)
-- [Error Types](#error-types)
-- [Utility Functions](#utility-functions)
-- [Constants](#constants)
-- [Usage Examples](#usage-examples)
+With the official MCP SDK:
 
----
+```ts
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
-## Core Classes
+const client = new Client({ name: 'report', version: '1.0.0' });
+await client.connect(new StdioClientTransport({ command: 'argos', args: ['serve'] }));
 
-### SQLMCPServer 
-Main server class that orchestrates all operations.
-
-```typescript
-export class SQLMCPServer extends EventEmitter {
- constructor();
- 
- // Lifecycle methods
- initialize(configPath?: string): Promise<void>;
- run(): Promise<void>;
- cleanup(): Promise<void>;
- 
- // MCP handlers (registered with the SDK for tools/list and tools/call)
- listTools(): { tools: MCPTool[] };
- callTool(name: string, args: Record<string, unknown> | undefined): Promise<{ content: Array<{ type: 'text'; text: string }>; isError: boolean }>;
- 
- // Database operations
- testConnection(database: string): Promise<TestConnectionResult>;
- 
- // Events emitted
- on(event: 'initialized', listener: () => void): this;
- on(event: 'cleanup', listener: () => void): this;
- on(event: 'error', listener: (error: Error) => void): this;
-}
-```
-
-### ConnectionManager 
-Manages database connections and connection pooling.
-
-```typescript
-export class ConnectionManager extends EventEmitter {
- constructor(sshTunnelManager: EnhancedSSHTunnelManager, metrics?: MetricsManager, queryCache?: QueryCache);
- 
- // Connection management
- initialize(databases: Record<string, DatabaseConfig>): void;
- getConnection(database: string): Promise<DatabaseConnection | null>;
- closeConnection(database: string): Promise<void>;
- closeAllConnections(): Promise<void>;
- 
- // Query execution
- executeQuery(database: string, query: string, params?: unknown[]): Promise<QueryResult>;
- executeBatch(database: string, queries: Array<{query: string; params?: unknown[]; label?: string}>, transaction?: boolean): Promise<BatchResult>;
- analyzePerformance(database: string, query: string): Promise<{
- executionTime: number;
- explainTime: number;
- rowCount: number;
- columnCount: number;
- executionPlan: string;
- recommendations: string;
- }>;
- 
- // Events emitted
- on(event: 'connected', listener: (database: string) => void): this;
- on(event: 'disconnected', listener: (database: string) => void): this;
- on(event: 'error', listener: (error: Error, database?: string) => void): this;
-}
-```
-
-### SecurityManager 
-Handles query validation and security enforcement.
-
-```typescript
-export class SecurityManager extends EventEmitter {
- constructor(config?: SecurityManagerConfig);
- 
- // Initialization
- initialize(config: ParsedServerConfig): void;
- 
- // Validation: databases with select_only = true use the first, the rest the second
- validateSelectOnlyQuery(query: string, dbType?: string): SecurityValidation;
- validateAnyQuery(query: string, dbType?: string): SecurityValidation;
- analyzeQueryComplexity(query: string): QueryComplexityAnalysis;
- 
- // Events emitted
- on(event: 'initialized', listener: (config: ParsedServerConfig) => void): this;
-}
-```
-
-### SchemaManager 
-Manages database schema caching and retrieval.
-
-```typescript
-export class SchemaManager extends EventEmitter {
- constructor(connectionManager: ConnectionManager, schemaPath?: string);
- 
- // Initialization
- initialize(): Promise<void>;
- 
- // Schema operations
- hasSchema(database: string): boolean;
- getSchema(database: string): DatabaseSchema | null;
- captureSchema(database: string, config: DatabaseConfig): Promise<DatabaseSchema>;
- refreshSchema(database: string): Promise<DatabaseSchema>;
- generateSchemaContext(database: string, table?: string): string;
- 
- // Events emitted
- on(event: 'schema-cached', listener: (database: string) => void): this;
- on(event: 'schema-refreshed', listener: (database: string) => void): this;
-}
-```
-
-### EnhancedSSHTunnelManager
-Manages SSH tunnels for secure database connections.
-
-```typescript
-export class EnhancedSSHTunnelManager extends EventEmitter {
- constructor();
-
- // Initialization
- initialize(): Promise<void>;
-
- // Tunnel management
- createTunnel(dbName: string, options: SSHTunnelCreateOptions): Promise<SSHTunnelInfo>;
- createEnhancedTunnel(dbName: string, options: EnhancedTunnelOptions): Promise<EnhancedTunnelInfo>;
- hasTunnel(dbName: string): boolean;
- getTunnel(dbName: string): SSHTunnelInfo | undefined;
- closeTunnel(dbName: string): Promise<void>;
- closeAllTunnels(): Promise<void>;
-
- // Status
- isConnected(dbName: string): boolean;
- getTunnelStatus(dbName: string): SSHTunnelStatusInfo | undefined;
-}
-```
-
-The class is named `EnhancedSSHTunnelManager`; there is no `SSHTunnelManager`.
-The getters return `undefined` rather than `null` for an unknown database.
-
----
-
-## Database Types
-
-### DatabaseConfig
-Configuration for a database connection.
-
-```typescript
-export interface DatabaseConfig {
- type: DatabaseType;
- select_only: boolean;
- 
- // Connection details (not required for SQLite)
- host?: string;
- port?: number;
- database?: string;
- username?: string;
- password?: string;
- 
- // SQLite specific
- file?: string;
- 
- // Connection options
- ssl?: boolean;
- timeout?: number;
- 
- // SSH tunnel configuration
- ssh_host?: string;
- ssh_port?: number;
- ssh_username?: string;
- ssh_password?: string;
- ssh_private_key?: string;
- ssh_passphrase?: string;
-
- // MCP configuration management
- mcp_configurable?: boolean;
-}
-```
-
-### DatabaseType
-Supported database types.
-
-```typescript
-export type DatabaseType = 'mysql' | 'postgresql' | 'postgres' | 'sqlite' | 'mssql' | 'sqlserver';
-export type DatabaseTypeString = string & DatabaseType;
-```
-
-### QueryResult
-Result of a database query execution.
-
-```typescript
-export interface QueryResult {
- rows: Record<string, any>[];
- fields: string[];
- rowCount: number;
- executionTime?: number;
- truncated?: boolean;
-}
-```
-
-### DatabaseSchema
-Complete schema information for a database.
-
-```typescript
-export interface DatabaseSchema {
- database: string;
- type: DatabaseTypeString;
- captured_at: string;
- tables: Record<string, TableInfo>;
- views: Record<string, TableInfo>;
- summary: {
- table_count: number;
- view_count: number;
- total_columns: number;
- };
-}
-
-export interface TableInfo {
- name: string;
- type: string;
- comment?: string;
- columns: ColumnInfo[];
-}
-
-export interface ColumnInfo {
- name: string;
- type: string;
- nullable: boolean;
- default: unknown;
- max_length?: number | null;
- precision?: number | null;
- scale?: number | null;
- comment?: string;
- key?: string;
- extra?: string;
-}
-```
-
-Two things to note about what schema capture returns, because both are easy to
-assume otherwise:
-
-- **Columns are an array, not a map.** `TableInfo.columns` is ordered as the
-  database returned it, and each entry carries its own `name`.
-- **Relationships and indexes are not captured.** There is no foreign-key or
-  index metadata in the schema, on any adapter. `ColumnInfo.key` carries
-  whatever the driver reports for the column (MySQL's `COLUMN_KEY`, for
-  instance), which is the closest thing available. To reason about
-  relationships, query the database's own catalogue.
-
-Views are described with the same `TableInfo` shape as tables and are
-distinguished by the `type` field.
-
-### BatchResult
-Result of batch query execution.
-
-```typescript
-export interface BatchResult {
- results: BatchResultItem[];
- totalExecutionTime: number;
- successCount: number;
- failureCount: number;
- transactionUsed?: boolean;
-}
-
-export interface BatchResultItem {
- index: number;
- label?: string;
- query?: string;
- success: boolean;
- data?: QueryResult;
- error?: string;
-}
-```
-
----
-
-## MCP Protocol Types
-
-The JSON-RPC request and response envelopes come from the MCP SDK.
-
-### Tool definitions
-The tool list served for `tools/list`.
-
-```typescript
-export function getToolDefinitions(): Array<{
- name: string;
- description: string;
- inputSchema: { type: 'object'; properties: Record<string, unknown>; required?: string[] };
-}>;
-
-export interface MCPToolParameter {
- type: string;
- description?: string;
- enum?: string[];
- items?: MCPToolParameter;
- default?: unknown;
-}
-```
-
-The definitions are plain object literals in `src/tools/tool-definitions.ts` and
-their type is inferred rather than declared, so there is no `MCPTool` interface
-to import. `MCPToolParameter` describes the shape of one property inside an
-`inputSchema` and is the only part of this declared as a named type.
-
-### Tool Input Types
-Specific input argument types for each tool.
-
-```typescript
-export interface SQLQueryArgs {
- database: string;
- query: string;
- params?: string[];
-}
-
-export interface SQLBatchQueryArgs {
- database: string;
- queries: Array<{ query: string; params?: string[]; label?: string }>;
- transaction?: boolean;
-}
-
-export interface SQLAnalyzePerformanceArgs {
- database: string;
- query: string;
-}
-
-export interface SQLGetSchemaArgs {
- database: string;
- table?: string;
-}
-
-export interface SQLTestConnectionArgs {
- database: string;
-}
-
-export interface SQLRefreshSchemaArgs {
- database: string;
-}
-
-```
-
-The config-management tools (`sql_add_database`, `sql_update_database`,
-`sql_remove_database`, `sql_get_config`, `sql_set_mcp_configurable`) and
-`sql_list_databases` have no declared argument interfaces. Their handlers take
-`Record<string, unknown>` and read the fields they need, so the authoritative
-description of what each accepts is the `inputSchema` in
-`src/tools/tool-definitions.ts` and the
-[MCP Tools Reference](./mcp-tools-reference.md).
-
-
-### MCPToolResponse
-Tool response structure.
-
-```typescript
-export interface MCPToolResponse {
- content: MCPToolContent[];
- isError?: boolean;
- _meta: {
- progressToken: string | null;
- };
-}
-
-export interface MCPToolContent {
- type: 'text' | 'image' | 'resource';
- text?: string;
- data?: string;
- mimeType?: string;
-}
-```
-
----
-
-## Security Types
-
-### SecurityValidation
-Result of query security validation.
-
-```typescript
-export interface SecurityValidation {
- allowed: boolean;
- reason?: string;
- confidence: number;
- blockedCommand?: string;
-}
-```
-
-### QueryComplexityAnalysis
-Analysis of query complexity and performance characteristics.
-
-```typescript
-export interface QueryComplexityAnalysis {
- score: number;
- factors: string[];
- joinCount: number;
- subqueryCount: number;
- unionCount: number;
- groupByCount: number;
- windowFuncCount: number;
- risk_level: ComplexityRiskLevel;
-}
-
-export type ComplexityRiskLevel = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
-```
-```
-
-
-
-### SecurityConfig
-Security configuration settings.
-
-```typescript
-export interface SecurityConfig {
- max_joins: number;
- max_subqueries: number;
- max_unions: number;
- max_group_bys: number;
- max_complexity_score: number;
- max_query_length: number;
-}
-```
-
----
-
-## SSH Tunnel Types
-
-### SSHTunnelCreateOptions
-Options for creating SSH tunnels.
-
-```typescript
-export interface SSHTunnelCreateOptions {
- sshConfig: SSHConnectionConfig;
- forwardConfig: SSHForwardConfig;
-}
-
-export interface SSHConnectionConfig {
- host: string;
- port: number;
- username: string;
- password?: string;
- privateKey?: string;
- passphrase?: string;
- timeout?: number;
-}
-
-export interface SSHForwardConfig {
- sourceHost: string;
- sourcePort: number;
- destinationHost: string;
- destinationPort: number;
-}
-```
-
-### SSHTunnelInfo
-Information about an active SSH tunnel.
-
-```typescript
-export interface SSHTunnelInfo {
- database: string;
- localPort: number;
- remoteHost: string;
- remotePort: number;
- sshHost: string;
- sshPort: number;
- status: SSHTunnelStatus;
- createdAt: Date;
- lastUsed?: Date;
-}
-
-export type SSHTunnelStatus = 
- | 'connecting' 
- | 'connected' 
- | 'error' 
- | 'disconnected' 
- | 'reconnecting';
-```
-
----
-
-## Configuration Types
-
-### ParsedServerConfig
-Complete server configuration after parsing.
-
-```typescript
-export interface ParsedServerConfig {
- databases: Record<string, DatabaseConfig>;
- security?: SecurityConfig;
- extension?: ExtensionConfig;
-}
-
-export interface ExtensionConfig {
- max_rows: number;
- max_batch_size: number;
- query_timeout: number;
-}
-```
-
----
-
-## Error Types
-
-### Error Classes
-Custom error classes with specific error codes.
-
-```typescript
-export class SQLMCPError extends Error {
- _code: string;
- _details?: Record<string, unknown>;
-
- constructor(message: string, code: string, details?: Record<string, unknown>);
-}
-
-export class SecurityViolationError extends SQLMCPError {
- constructor(message: string, details?: Record<string, any>);
-}
-
-export class ConnectionError extends SQLMCPError {
- constructor(message: string, details?: Record<string, any>);
-}
-```
-
-### TestConnectionResult
-Result of database connection testing.
-
-```typescript
-export interface TestConnectionResult {
- success: boolean;
- database: string;
- message?: string;
- error?: string;
- ssh_tunnel: boolean;
- select_only_mode: boolean;
- schema_captured: boolean;
- schema_info?: {
- table_count: number;
- view_count: number;
- total_columns: number;
- };
-}
-```
-
----
-
-## Utility Functions
-
-### Type Guards
-Functions to check types at runtime.
-
-```typescript
-// Redaction config guards (src/types/database.ts)
-export function isValidRedactionType(value: string): value is RedactionType;
-
-// MCP guards (src/types/mcp.ts)
-export function isSQLQueryArgs(args: unknown): args is SQLQueryArgs;
-export function isSQLBatchQueryArgs(args: unknown): args is SQLBatchQueryArgs;
-export function isSQLGetSchemaArgs(args: unknown): args is SQLGetSchemaArgs;
-export function isSQLTestConnectionArgs(args: unknown): args is SQLTestConnectionArgs;
-
-// SSH (src/types/ssh.ts)
-export function validateSSHConfig(config: SSHConnectionConfig): SSHTunnelValidationResult;
-```
-
-### Configuration Utilities
-Helper functions for configuration management.
-
-```typescript
-// src/database/adapters/AdapterFactory.ts
-AdapterFactory.getRequiredFields(type: DatabaseTypeString, config?: DatabaseConfig): string[];
-```
-
----
-
-## Constants
-
-### Default Configurations
-Default configuration values.
-
-```typescript
-export const DEFAULT_SECURITY_CONFIG: SecurityConfig = {
- max_joins: 10,
- max_subqueries: 5,
- max_unions: 3,
- max_group_bys: 5,
- max_complexity_score: 100,
- max_query_length: 10000
-};
-
-export const DEFAULT_EXTENSION_CONFIG: ExtensionConfig = {
- max_rows: 1000,
- max_batch_size: 10,
- query_timeout: 30000
-};
-
-export const DEFAULT_DATABASE_PORTS: Record<string, number> = {
- mysql: 3306,
- postgresql: 5432,
- postgres: 5432,
- mssql: 1433,
- sqlserver: 1433
-};
-
-export const DEFAULT_CONNECTION_TIMEOUT = 30000;
-export const DEFAULT_SSH_PORT = 22;
-```
-
-### Version Information
-Server and protocol version constants.
-
-```typescript
-export const MCP_PROTOCOL_VERSION = '2025-06-18';
-export const SERVER_VERSION = '2.3.1';
-export const SERVER_NAME = 'argos';
-```
-
-### Enum Arrays
-Arrays of valid enum values.
-
-```typescript
-export const DATABASE_TYPES = ['mysql', 'postgresql', 'postgres', 'sqlite', 'mssql', 'sqlserver'] as const;
-export const COMPLEXITY_RISK_LEVELS = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'] as const;
-export const TOKEN_TYPES = ['KEYWORD', 'IDENTIFIER', 'STRING', 'OPERATOR', 'UNKNOWN'] as const;
-export const LOG_SEVERITIES = ['INFO', 'WARNING', 'ERROR', 'CRITICAL'] as const;
-export const SSH_AUTH_METHODS = ['password', 'privateKey', 'agent'] as const;
-export const SSH_TUNNEL_STATUSES = ['connecting', 'connected', 'error', 'disconnected', 'reconnecting'] as const;
-```
-
----
-
-## Usage Examples
-
-### Creating and Using SQLMCPServer
-```typescript
-import { SQLMCPServer } from '../../src/classes/SQLMCPServer.js';
-import type { DatabaseConfig } from '../../src/types/index.js';
-
-const server = new SQLMCPServer();
-
-// Event handling
-server.on('initialized', () => {
- console.log('Server initialized successfully');
+const reply = await client.callTool({
+  name: 'sql_query',
+  arguments: { database: 'shop', query: 'SELECT id, total FROM orders WHERE id = ?', params: [42] },
 });
 
-server.on('error', (error) => {
- console.error('Server error:', error);
-});
+const [item] = reply.content as { type: string; text: string }[];
+if (reply.isError) throw new Error(item.text);
+console.log(JSON.parse(item.text).rows);
 
-// Initialize and run
-async function startServer() {
- try {
- await server.initialize('./config.ini');
- await server.run();
- } catch (error) {
- console.error('Failed to start server:', error);
- }
-}
-
-startServer();
+await client.close();
 ```
 
-### Custom Security Validation
-```typescript
-import { SecurityManager } from '../../src/classes/SecurityManager.js';
-import type { SecurityValidation } from '../../src/types/index.js';
+Your program gets the permissions of the managed home, like every other client. A request that needs approval waits for you in `argos tui`.
 
-class CustomSecurityManager extends SecurityManager {
- validateCustomRule(query: string): SecurityValidation {
- if (/CUSTOM_FORBIDDEN_PATTERN/.test(query)) {
- return {
- allowed: false,
- reason: 'Custom forbidden pattern detected',
- blockedCommand: 'CUSTOM_PATTERN',
- confidence: 1.0,
- };
- }
+## Map of the source
 
- return { allowed: true, confidence: 1.0 };
- }
-}
-```
+| Directory | Contains |
+| --- | --- |
+| `src/cli` | The commands of `argos` |
+| `src/service` | The local service: socket, protocol, routing, execution |
+| `src/tools` | The definitions of the MCP tools and their dispatch |
+| `src/policy` | Statement classification, permission profiles, approvals, redaction |
+| `src/management` | Connections, references, forms and tests |
+| `src/credentials` | Vault, keychain and other providers |
+| `src/storage` | The encrypted SQLite stores |
+| `src/activity` | Recording and retention |
+| `src/schema` | Schema snapshots |
+| `src/database` | The adapters and the privilege check |
+| `src/classes` | Connection manager, tunnel manager, statement validation |
+| `src/terminal` | Drawing and keys of `argos tui` |
+| `src/ui` | The model and layout that pane and terminal share |
+| `src/types` | Shared types |
 
-`confidence` is required on a `SecurityValidation`, and the field naming the
-offending statement is `blockedCommand`.
+The plugin for Claude Code is in `plugin`. It gets its copy of the shared files in `src/ui` during the build.
 
-### Type-Safe Configuration
-```typescript
-import { DEFAULT_DATABASE_PORTS } from '../../src/types/index.js';
-import { AdapterFactory } from '../../src/database/adapters/AdapterFactory.js';
-import type { DatabaseConfig } from '../../src/types/index.js';
+## `DatabaseAdapter`
 
-function createDatabaseConfig(rawConfig: any): DatabaseConfig {
- // Check required fields
- const required = AdapterFactory.getRequiredFields(rawConfig.type);
- const missing = required.filter((field) => !rawConfig[field]);
- 
- if (missing.length > 0) {
- throw new Error(`Missing required fields: ${missing.join(', ')}`);
- }
- 
- return {
- type: rawConfig.type,
- host: rawConfig.host,
- port: parseInt(rawConfig.port) || DEFAULT_DATABASE_PORTS[rawConfig.type],
- database: rawConfig.database,
- username: rawConfig.username,
- password: rawConfig.password,
- select_only: rawConfig.select_only !== 'false'
- };
+`src/database/adapters/base.ts`. The base class for every database. An adapter opens a connection and runs statements. It knows nothing of permissions, redaction or history.
+
+| Member | Does |
+| --- | --- |
+| `connect(options?)` | Opens a connection |
+| `executeQuery(connection, query, params?, managed?)` | Runs one statement. `managed` has the row `limit` and an `AbortSignal` |
+| `disconnect(connection)` | Closes it |
+| `destroyPool?()` | Closes the pool, for drivers that have one |
+| `isConnected(connection)` | Whether it can still be used |
+| `beginTransaction`, `commitTransaction`, `rollbackTransaction` | Transactions on a connection |
+| `transaction(connection)` | Gives a connection with its own `commit` and `rollback` for a batch |
+| `probePrivileges(connection)` | Asks what the role may do. Throws if the engine has no such check |
+| `requiresTls()` | Whether opening it needs TLS |
+
+`executeQuery` returns a `QueryResult`:
+
+```ts
+interface QueryResult {
+  rows: Record<string, unknown>[];
+  rowCount: number;
+  fields: string[];
+  truncated: boolean;
+  execution_time_ms: number;
 }
 ```
 
-### Custom Database Adapter
+### What an adapter must do
 
-A new database is added by extending the abstract `DatabaseAdapter`, not by
-implementing `DatabaseConnection` — that type is the driver's connection handle,
-not the adapter contract. The subclass must supply every abstract member:
+- Stop reading at `limit` and set `truncated`. Do not fetch everything first.
+- Stop the statement on the server when `signal` aborts, if the driver can.
+- Bind `params`. Never put a value in the SQL text.
+- Leave rows as they are. Redaction happens later.
 
-```typescript
-import { DatabaseAdapter } from '../../src/database/adapters/base.js';
-import type { DatabaseConnection, QueryResult, DatabaseSchema } from '../../src/types/index.js';
+`examples/custom-adapters/adapter-template.ts` is a starting point. Add the new type to `AdapterFactory`, to the types in `src/types/database.ts`, to the tokenizer in `src/policy/objects.ts` and to the catalog queries in `src/service/catalog.ts`. Without the last two, permissions on tables do not work.
 
-class CustomAdapter extends DatabaseAdapter {
- async connect(): Promise<DatabaseConnection> { /* ... */ }
- async executeQuery(connection: DatabaseConnection, query: string, params?: unknown[]): Promise<QueryResult> { /* ... */ }
- async disconnect(connection: DatabaseConnection): Promise<void> { /* ... */ }
- async captureSchema(connection: DatabaseConnection): Promise<DatabaseSchema> { /* ... */ }
- isConnected(connection: DatabaseConnection): boolean { /* ... */ }
- async beginTransaction(connection: DatabaseConnection): Promise<void> { /* ... */ }
- async commitTransaction(connection: DatabaseConnection): Promise<void> { /* ... */ }
- async rollbackTransaction(connection: DatabaseConnection): Promise<void> { /* ... */ }
- buildExplainQuery(query: string): string { /* ... */ }
+## `ConnectionManager`
 
- protected extractRawRows(result: unknown): unknown[] { /* ... */ }
- protected extractFieldNames(result: unknown): string[] { /* ... */ }
-}
+`src/classes/ConnectionManager.ts`. Keeps the open connection of one connection revision.
+
+| Member | Does |
+| --- | --- |
+| `initialize(databases)` | Takes the configuration |
+| `getConnection(name)` | Gives the open connection, or opens it |
+| `createConnection(name)` | Opens it: credential, tunnel, adapter, privilege check |
+| `getAdapter(name)` | The adapter in use |
+| `isConnected(name)` | Whether it is open |
+| `getPrivileges(name)` | The result of the privilege check |
+| `ping(name)` | Runs a minimal query, for a connection test |
+| `closeConnection(name)`, `closeAllConnections()` | Close them |
+
+There is one manager per revision. Change a connection, and the service drops the manager with everything it had open.
+
+## `EnhancedSSHTunnelManager`
+
+`src/classes/EnhancedSSHTunnelManager.ts`. Opens a local port that leads to the database through a bastion.
+
+| Member | Does |
+| --- | --- |
+| `createTunnel(name, options)` | Connects, checks the host key and starts listening |
+| `getTunnel(name)`, `hasTunnel(name)`, `isConnected(name)` | State of a tunnel |
+| `closeTunnel(name)`, `closeAllTunnels()` | Close it and free the port |
+
+[SSH tunnels in detail](../features/enhanced-ssh-tunneling.md) has the timeouts and the choice of port.
+
+## `SecurityManager`
+
+`src/classes/SecurityManager.ts`. Checks one statement: is it a single statement, is it allowed in **SELECT only**, and does it stay within the limits? It works on text and needs no database. The permission profile comes after it.
+
+## Policy functions
+
+`src/policy/evaluate.ts`:
+
+| Function | Does |
+| --- | --- |
+| `queryRequest(connection, profile, input, metadata?)` | Makes the frozen request that all checks use |
+| `evaluate(request)` | Answers `allow`, `approve` or `deny` |
+| `loadProfile(store, id)` | Reads a permission profile. A missing one gives an error, never access |
+
+`builtins` in the same file holds Read-only, Developer and Unrestricted.
+
+## Errors
+
+`src/utils/error-handler.ts` has `SQLMCPError` and its subclasses `ConnectionError` and `ConfigurationError`. They stay inside the service. `publicDriverError` turns a driver error into one of the fixed texts in [error messages](error-codes.md).
+
+## Build and test
+
+```sh
+npm ci
+npm run build
+npm test
+npm run validate
 ```
 
-`examples/custom-adapters/adapter-template.ts` is a complete version of the
-above with each method commented, and is a better starting point than this
-outline. Register the finished class in
-`src/database/adapters/AdapterFactory.ts`.
-
-Optionally override `getPerformanceRecommendations(explainResult, query)` to
-turn the output of your `buildExplainQuery` into advice; the base implementation
-returns nothing.
-
-
-### Error Handling with Type Safety
-```typescript
-import {
- SQLMCPError,
- SecurityViolationError,
- ConnectionError,
-} from '../../src/utils/error-handler.js';
-import { isSecurityViolationError } from '../../src/types/index.js';
-
-async function handleDatabaseOperation() {
- try {
- // Database operation
- await server.executeQuery('SELECT * FROM users');
- } catch (error) {
- if (isSecurityViolationError(error)) {
- console.log('Security violation:', error.message);
- console.log('Blocked operation:', error.details?.blockedOperation);
- } else if (error instanceof ConnectionError) {
- console.log('Connection error:', error.message);
- console.log('Database:', error.details?.database);
- } else if (error instanceof SQLMCPError) {
- console.log('Argos Error:', error.code, error.message);
- } else {
- console.log('Unknown error:', error);
- }
- }
-}
-```
-
-This comprehensive TypeScript API reference provides developers with all the types, interfaces, and classes needed to work with or extend the Argos effectively.
+[Development setup](../development/development-setup.md) explains the rest.

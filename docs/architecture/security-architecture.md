@@ -1,524 +1,122 @@
-# Security Architecture
+# Security architecture
 
-> **Legacy Argos 6 guide.**
-> These instructions apply to the older INI workflow. For managed Argos, see [installation](../install.md), [migration](../commands.md), [connections](../connections.md) and [MCP tools](../api/mcp-tools-reference.md).
+How the protections in Argos work and what they rest on. The [security guide](../guides/security-guide.md) is about using them.
 
-The Argos implements a comprehensive, multi-layered security architecture designed to protect database assets while providing secure access to Claude Code. This document details the security model, threat analysis, and protective mechanisms.
-
-## Security Philosophy
-
-The security architecture follows the principle of **Defense in Depth**, implementing multiple security layers to protect against various threat vectors:
-
-1. **Assume Breach**: Design for the scenario where one layer is compromised
-2. **Least Privilege**: Minimum necessary access by default
-3. **Fail Secure**: Default to blocking rather than allowing uncertain operations
-4. **Audit Everything**: Comprehensive logging of all security-relevant events
-5. **Defense in Depth**: Multiple independent security layers
-
-## Security Layers
-
-```mermaid
-graph TB
- Claude[Claude Code] --> Transport[Transport Security]
- Transport --> Protocol[MCP Protocol Validation]
- Protocol --> Authentication[Authentication Layer]
- Authentication --> Authorization[Authorization & Access Control]
- Authorization --> QueryValidation[Query Validation]
- QueryValidation --> ComplexityAnalysis[Complexity Analysis]
- ComplexityAnalysis --> PatternDetection[Dangerous Pattern Detection]
- PatternDetection --> SelectOnly[SELECT-Only Enforcement]
- SelectOnly --> ConnectionIsolation[Connection Isolation]
- ConnectionIsolation --> AuditLogging[Audit & Monitoring]
- AuditLogging --> Database[(Database)]
-```
-
-## Core Security Components
-
-### 1. Query Validation Engine
-
-The `SecurityManager` class provides comprehensive SQL query validation through multiple stages:
-
-#### SQL Tokenization & Parsing
-```typescript
-interface SQLToken {
- value: string;
- type: 'KEYWORD' | 'IDENTIFIER' | 'STRING' | 'OPERATOR' | 'UNKNOWN';
- position: number;
- normalized: string;
-}
-```
-
-**Features:**
-- **Lexical Analysis**: Breaks queries into tokens for detailed analysis
-- **Keyword Classification**: Distinguishes between allowed and blocked keywords
-- **Comment Stripping**: Removes SQL comments that could hide malicious code
-- **Normalization**: Standardizes whitespace and casing for consistent analysis
-
-#### Keyword-Based Filtering
-```typescript
-// Blocked keywords in SELECT-only mode
-const blockedKeywords = [
- 'INSERT', 'UPDATE', 'DELETE', 'DROP', 'CREATE', 'ALTER',
- 'TRUNCATE', 'REPLACE', 'MERGE', 'UPSERT', 'GRANT', 'REVOKE',
- 'EXEC', 'EXECUTE', 'CALL', 'SET', 'DECLARE', 'USE', 'LOAD',
- 'IMPORT', 'EXPORT', 'BACKUP', 'RESTORE', 'ATTACH', 'DETACH'
-];
-
-// Allowed keywords in SELECT-only mode 
-const allowedKeywords = [
- 'SELECT', 'WITH', 'FROM', 'WHERE', 'JOIN', 'GROUP', 'BY',
- 'HAVING', 'ORDER', 'LIMIT', 'UNION', 'CASE', 'WHEN', 'THEN',
- 'COUNT', 'SUM', 'AVG', 'MIN', 'MAX', 'SHOW', 'EXPLAIN', 'DESCRIBE'
-];
-```
-
-### 2. Query Complexity Analysis
-
-Advanced complexity scoring prevents resource abuse and potential DoS attacks:
-
-#### Complexity Metrics
-```typescript
-interface QueryComplexityAnalysis {
- score: number; // Overall complexity score
- factors: string[]; // Contributing complexity factors
- joinCount: number; // Number of JOIN operations
- subqueryCount: number; // Number of nested subqueries
- unionCount: number; // Number of UNION operations
- groupByCount: number; // Number of GROUP BY fields
- windowFuncCount: number; // Number of window functions
- risk_level: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
-}
-```
-
-#### Complexity Scoring Algorithm
-```typescript
-calculateComplexityScore(query: string): number {
- let score = 0;
- 
- // Weight different operations by resource impact
- score += joinCount * 5; // JOINs are expensive
- score += subqueryCount * 10; // Nested queries multiply complexity
- score += unionCount * 8; // UNIONs require result merging
- score += groupByCount * 3; // GROUP BY requires sorting/aggregation
- score += windowFuncCount * 7; // Window functions are resource intensive
- score += Math.floor(query.length / 100); // Length factor
- 
- return score;
-}
-```
-
-#### Configurable Limits
-```ini
-[security]
-max_joins=10 # Maximum JOIN operations
-max_subqueries=5 # Maximum nested subqueries 
-max_unions=3 # Maximum UNION operations
-max_group_bys=5 # Maximum GROUP BY clauses
-max_complexity_score=100 # Overall complexity threshold
-max_query_length=10000 # Maximum query character length
-```
-
-### 3. Dangerous Pattern Detection
-
-Multi-layered pattern recognition identifies potential security threats:
-
-#### SQL Injection Detection
-```typescript
-const injectionPatterns = [
- /;\s*(DROP|DELETE|UPDATE|INSERT|EXEC|EXECUTE)/i, // Command chaining
- /UNION\s+SELECT.*INTO/i, // Union-based injection
- /'\s*OR\s+'1'\s*=\s*'1/i, // Classic tautology
- /'\s*;\s*DROP\s+TABLE/i, // Table dropping
- /CONCAT\s*\(\s*CHAR\s*\(/i // Character encoding bypass
-];
-```
-
-#### Function-Based Threats
-```typescript
-const dangerousFunctions = [
- 'LOAD_FILE', // File system access
- 'INTO OUTFILE', // File writing
- 'INTO DUMPFILE', // Binary file writing 
- 'SYSTEM', // System command execution
- 'BENCHMARK', // DoS via CPU consumption
- 'SLEEP', // DoS via time delays
- 'WAITFOR DELAY' // SQL Server time delays
-];
-```
-
-#### Privilege Escalation Detection
-```typescript
-const privilegePatterns = [
- /CREATE\s+USER/i, // User creation
- /GRANT\s+ALL/i, // Permission grants
- /ALTER\s+USER/i, // User modification
- /SET\s+PASSWORD/i // Password changes
-];
-```
-
-### 4. SELECT-Only Mode Enforcement
-
-Provides read-only database access for production environments:
-
-#### Access Control Matrix
-| Operation Category | SELECT-Only Mode | Full Access Mode |
-|-------------------|------------------|------------------|
-| **Data Retrieval** | Allowed | Allowed |
-| `SELECT`, `WITH` | | |
-| **Schema Inspection** | Allowed | Allowed |
-| `SHOW`, `EXPLAIN`, `DESCRIBE` | | |
-| **Data Modification** | Blocked | Allowed |
-| `INSERT`, `UPDATE`, `DELETE` | | |
-| **Schema Changes** | Blocked | Allowed |
-| `CREATE`, `ALTER`, `DROP` | | |
-| **System Operations** | Blocked | Blocked |
-| `EXEC`, `LOAD_FILE`, `SYSTEM` | | |
-
-#### Database-Specific Allowances
-```typescript
-const dbSpecificAllowed = {
- mysql: ['SHOW', 'DESCRIBE', 'DESC', 'EXPLAIN'],
- postgresql: ['\\d', '\\dt', '\\l', 'EXPLAIN', 'ANALYZE'], 
- mssql: ['sp_help', 'sp_columns', 'sp_tables'],
- sqlite: ['.schema', '.tables', '.indices']
-};
-```
-
-## Threat Model Analysis
-
-### Identified Threats
-
-#### 1. SQL Injection Attacks
-**Threat:** Malicious SQL code injection through query parameters or Claude's query generation
-
-**Mitigation:**
-- Comprehensive pattern matching for injection signatures
-- Query tokenization and syntax analysis
-- Parameter binding enforcement where possible
-- Query complexity limits prevent elaborate injection payloads
-
-#### 2. Data Exfiltration
-**Threat:** Unauthorized access to sensitive data through legitimate query interfaces
-
-**Mitigation:**
-- SELECT-only mode prevents data modification that could signal extraction
-- Query result limits prevent bulk data export
-- Audit logging tracks all data access patterns
-- Connection-level access controls
-
-#### 3. Denial of Service (DoS)
-**Threat:** Resource exhaustion through complex or numerous database queries
-
-**Mitigation:**
-- Query complexity scoring and limits
-- Connection timeouts and query timeouts
-- Batch operation limits
-- Resource usage estimation and throttling
-
-#### 4. Privilege Escalation
-**Threat:** Attempts to gain higher database privileges or system access
-
-**Mitigation:**
-- Keyword-based blocking of privilege management commands
-- Database user isolation with minimal necessary permissions
-- Function-based blocking of system access functions
-- Audit logging of privilege escalation attempts
-
-#### 5. Information Disclosure
-**Threat:** Unintended exposure of database schema or sensitive metadata
-
-**Mitigation:**
-- Error message sanitization
-- Controlled schema exposure through dedicated tools
-- Audit logging of schema access
-- Configurable information exposure levels
-
-### Attack Vectors & Countermeasures
-
-```mermaid
-graph LR
- Attacker[Attacker] --> Vector1[Direct Query Manipulation]
- Attacker --> Vector2[Claude Prompt Injection]
- Attacker --> Vector3[Configuration Exploitation]
- Attacker --> Vector4[Connection Hijacking]
- 
- Vector1 --> Defense1[Query Validation Engine]
- Vector2 --> Defense2[Pattern Detection]
- Vector3 --> Defense3[Configuration Validation]
- Vector4 --> Defense4[Connection Isolation]
- 
- Defense1 --> Audit[Audit System]
- Defense2 --> Audit
- Defense3 --> Audit
- Defense4 --> Audit
-```
-
-## Security Validation Process
-
-### Multi-Stage Validation Pipeline
-```mermaid
-sequenceDiagram
- participant C as Claude Request
- participant V as Validator
- participant P as Pattern Detector
- participant A as Complexity Analyzer
- participant E as Execution Engine
- participant L as Audit Logger
- 
- C->>V: SQL Query
- V->>V: Tokenize & Parse
- V->>V: Keyword Validation
- V->>P: Pattern Analysis
- P->>P: Injection Detection
- P->>P: Function Scanning
- P->>A: Complexity Analysis
- A->>A: Score Calculation
- A->>A: Limit Checking
- A->>L: Log Security Event
- 
- alt Query Allowed
- A->>E: Execute Query
- E->>L: Log Successful Execution
- else Query Blocked
- A->>C: Security Violation Error
- A->>L: Log Security Violation
- end
-```
-
-### Validation Stages
-
-1. **Input Sanitization**
- - Remove SQL comments (`--`, `/* */`, `#`)
- - Normalize whitespace and casing
- - Basic format validation
-
-2. **Lexical Analysis**
- - Tokenize query into constituent parts
- - Classify tokens (keywords, identifiers, strings, operators)
- - Build query structure representation
-
-3. **Keyword Validation**
- - Check against blocked/allowed keyword lists
- - Database-specific keyword handling
- - Context-sensitive validation
-
-4. **Pattern Detection**
- - SQL injection pattern matching
- - Dangerous function detection
- - Privilege escalation attempts
- - System access attempts
-
-5. **Complexity Analysis**
- - Calculate complexity score
- - Check against configured limits
- - Assess resource usage impact
- - Risk level classification
-
-6. **Deep Validation**
- - Nested query analysis
- - Cross-reference validation
- - Contextual security checks
- - Final approval/rejection
-
-## Audit & Monitoring
-
-### Comprehensive Audit Logging
-
-Every executed query appends one line to `~/.argos/audit/<database>.log`
-(directory 0700, file 0600; `src/utils/audit-logger.ts`). The line carries no SQL text,
-only a hash of the normalised query:
+## Boundaries
 
 ```text
-<ISO 8601 timestamp>  <database>  <first 8 hex chars of SHA-256(query)>  <duration>ms  <outcome>
+untrusted      agent and its SQL
+                      │
+                      ▼
+your account     argos serve
+                      │
+                      ▼
+                   service  ◀────  you, in a terminal
+                      │  ▲
+                      ▼  │  rows, untrusted as well
+elsewhere          database
 ```
 
-### Security Event Categories
+Argos treats the agent as untrusted, and everything the agent writes: SQL, values, labels. It treats the database's answers as data that may be sensitive. It trusts your operating system account, and therefore every program that runs under it.
 
-#### Information Events
-- Query executions (allowed)
-- Schema access
-- Connection establishments
-- Configuration updates
+| Threat | Answer |
+| --- | --- |
+| The agent runs something destructive | Permission profile, approval, grants of the role |
+| The agent hides a second statement | One statement per query, read the way the database reads it |
+| The agent changes its own permissions | Settings are not reachable over MCP |
+| Text in a table tells the agent to do something | The agent still has only its own permissions |
+| Sensitive columns end up in a conversation | Masking before the result leaves the service |
+| A secret leaks through an error message | Fixed texts, no driver messages |
+| Someone copies the disk | Encrypted storage and vault |
+| Another account on the machine | Private home, socket and pipe |
+| A program under your own account | **Not covered.** Protected and Strict make it harder |
 
-#### Warning Events
-- Query blocks (security violations)
-- Complexity limit violations
-- Unusual usage patterns
-- Failed connection attempts
+## Deciding about a statement
 
-#### Critical Events
-- Suspected injection attempts
-- Privilege escalation attempts
-- System function access attempts
-- Multiple rapid failures
+### Reading the SQL
 
-### Real-Time Monitoring
+Argos splits a statement into tokens by the rules of that database: how strings, comments and quoted names work. The difference matters. `#` starts a comment in MySQL and is an operator in PostgreSQL. If Argos and the database disagree about where a comment ends, a statement can hide in it.
 
-```typescript
-// Every query is validated before it reaches the database. A rejection is thrown as a
-// SecurityViolationError, which the tool layer logs and returns to the client.
-const validation = dbConfig.select_only
- ? securityManager.validateSelectOnlyQuery(query, dbConfig.type)
- : securityManager.validateAnyQuery(query, dbConfig.type);
-if (!validation.allowed) {
- throw new SecurityViolationError(`Query blocked: ${validation.reason}`, { database, reason: validation.reason });
-}
-```
+What Argos cannot classify with certainty is refused. That sometimes hits a harmless query. The alternative is guessing.
 
-## Security Configuration
+### The order of the checks
 
-### Production Security Baseline
-```ini
-[security]
-# Query complexity limits
-max_joins=5 # Reduced for production
-max_subqueries=3 # Conservative nesting
-max_unions=2 # Limited union operations
-max_group_bys=3 # Controlled aggregation
-max_complexity_score=50 # Strict complexity limit
-max_query_length=5000 # Shorter queries only
+1. The connection is enabled, and its revision is current.
+2. One statement, no forbidden constructs, within the limits.
+3. **SELECT only**, if it is on.
+4. The operation, looked up in the permission profile.
+5. Tables and columns, if the profile limits them.
 
-# Database access controls
-[database.production]
-select_only=true # READ-ONLY ACCESS
-ssl=true # Encrypted connections
-timeout=15000 # Quick timeouts
-```
+Each step can only make the answer stricter: allow, approve, deny. In a batch, the strictest answer counts for the whole batch.
 
-### Development Security Configuration
-```ini
-[security]
-# Relaxed limits for development
-max_joins=10
-max_subqueries=5
-max_unions=3
-max_group_bys=5
-max_complexity_score=100
-max_query_length=10000
+### Limits on tables and columns
 
-[database.development]
-select_only=false # Full access for testing
-ssl=false # Optional for local dev
-timeout=30000 # Longer timeouts
-debug=true # Enable debug logging
-```
+For a profile with such limits, every name in the statement must lead to a real table and column. Argos reads the catalog for that, and accepts only forms it can follow completely: named columns, joins on columns and simple conditions. It refuses a view, a function or a subquery, because that can reach data the statement does not name.
 
-## Security Best Practices
+The catalog is read again after the statement. If a table was replaced in the meantime, you do not get the result.
 
-### Deployment Security
+## Approvals
 
-1. **Network Security**
- ```ini
- # Use SSH tunnels for remote databases
- ssh_host=bastion.company.com
- ssh_private_key=/secure/path/to/key
- 
- # Enable SSL/TLS for database connections
- ssl=true
- ```
+A request that needs approval goes into a queue in memory, with at most 64 entries. It holds the frozen request, and a decision counts only for that one.
 
-2. **Database User Configuration**
- ```sql
- -- Create dedicated read-only user
- CREATE USER 'claude_mcp'@'%' IDENTIFIED BY 'strong_random_password';
- 
- -- Grant minimal required permissions
- GRANT SELECT ON app_database.* TO 'claude_mcp'@'%';
- GRANT SHOW VIEW ON app_database.* TO 'claude_mcp'@'%';
- 
- -- No administrative privileges
- REVOKE ALL PRIVILEGES ON mysql.* FROM 'claude_mcp'@'%';
- ```
+- The review shows the exact input, with unusual characters escaped, so a look-alike letter or a hidden line stands out. You have to go through all pages before you can approve.
+- A request that touches a masked column is refused instead of queued. Showing it could reveal the value, and hiding it would mean you approve something you cannot see.
+- A decision needs a terminal and, depending on the mode, a password.
+- After two minutes the request expires. It also ends if the client leaves, the service restarts or the settings change.
 
-3. **Configuration Hardening**
- ```ini
- # Strict production settings
- [extension]
- max_rows=500 # Limit result sets
- query_timeout=10000 # Quick timeouts
- max_batch_size=5 # Small batches only
- debug=false # No debug info
- ```
+## Passwords
 
-### Operational Security
+There are up to three, for three purposes:
 
-1. **Log Management**
- - Centralized security log collection
- - Real-time alerting on security violations
- - Regular security log analysis
- - Long-term audit trail retention
+| Password | Protects | Checked how |
+| --- | --- | --- |
+| Storage passphrase | The files in the home | Gives the key. Argos stores only its salt |
+| Management password | Changing settings and approving | Compared with a stored scrypt result |
+| Vault password | Stored credentials | Gives the key |
 
-2. **Access Control**
- - Regular credential rotation
- - Principle of least privilege
- - Network access restrictions
- - Multi-factor authentication where possible
+All three go through scrypt, with N = 131072, r = 8 and p = 1, and a random salt. The purpose is part of the calculation, so the same password gives a different key for each. A management password check takes the same time whether it is nearly right or completely wrong.
 
-3. **Monitoring & Alerting**
- - Unusual query pattern detection
- - Failed connection monitoring
- - Resource usage anomaly detection
- - Security threshold breach alerts
+None of them can be recovered.
 
-## Encryption & Data Protection
+## Storage
 
-### Data in Transit
-- **MCP Protocol**: JSON-RPC over stdio (process isolation)
-- **Database Connections**: SSL/TLS encryption required for production
-- **SSH Tunnels**: End-to-end encryption for remote database access
+With encryption on:
 
-### Transport Model & Client Authentication
+- Each record is sealed with AES-256-GCM and a fresh random number. The identity of the record is part of it, so a record cannot be moved to another place.
+- The names of records are replaced by an HMAC.
+- Each file and each kind of data has its own key, derived from the main one.
 
-This server uses the MCP **stdio transport only** (`StdioServerTransport`): it is spawned as a
-child process by the MCP client and communicates over stdin/stdout. There is no network
-listener, so there is no remote attack surface to authenticate and MCP client authentication
-(OAuth) is intentionally **not** implemented — the trust boundary is OS process ownership.
+What stays visible: the size of the files, the number of records, their length and when a file changed. Encryption does not notice that someone put back an old copy of all files.
 
-**Important:** exposing this server over an HTTP/SSE transport is **out of scope and unsupported**.
-Doing so would make several controls that currently assume a local, single-user context
-(plaintext credentials in `config.ini`, host-local logging, fail-open-on-opt-out defaults)
-remotely reachable. If an HTTP transport is ever added, MCP client authentication and
-authorization become a hard prerequisite, not an option.
+Without encryption the files are protected only by the permissions of the home.
 
-### Data at Rest
-- **Configuration Files**: Secure file permissions (600)
-- **Log Files**: Encrypted storage recommended
-- **SSH Keys**: Secure key storage and permissions
-- **Database**: Database-level encryption (TDE) recommended
+## Credentials
 
-### Sensitive Data Handling
-```typescript
-// Automatic sensitive data redaction (src/utils/error-handler.ts)
-// sanitizeMessage() redacts passwords, tokens, keys, secrets, card and SSN-shaped
-// numbers, and truncates to 500 characters. sanitizeError() applies it to any thrown value.
-const safe = sanitizeError(error);
-```
+A connection stores a reference to a credential. The service looks it up when it opens the connection and keeps it in memory until that connection closes. It is not in the settings a client can see, not in an export and not in the history.
 
-## Security Validation Testing
+Vault entries are encrypted with the vault key, also if storage itself is not encrypted. Entries in the operating system's store fall under the rules of that store.
 
-### Automated Security Tests
-```typescript
-describe('Security Validation', () => {
- it('should block SQL injection attempts', () => {
- const maliciousQueries = [
- "SELECT * FROM users WHERE id = 1; DROP TABLE users;",
- "SELECT * FROM users WHERE name = '' OR '1'='1'",
- "SELECT * FROM users UNION SELECT password FROM admin"
- ];
- 
- maliciousQueries.forEach(query => {
- const result = securityManager.validateSelectOnlyQuery(query);
- expect(result.allowed).toBe(false);
- });
- });
- 
- it('should enforce complexity limits', () => {
- const complexQuery = buildComplexQuery({ joins: 20 }); // Exceeds limit
- const result = securityManager.validateSelectOnlyQuery(complexQuery);
- expect(result.allowed).toBe(false);
- expect(result.reason).toContain('complexity');
- });
-});
-```
+## Local access
 
-This security architecture provides comprehensive protection while maintaining usability for legitimate database operations. The multi-layered approach ensures that even if one security mechanism is bypassed, additional layers provide continued protection.
+- The home must be a directory of your own with no access for others. The service refuses to start otherwise.
+- The socket has mode `0600`. Before connecting, a client checks that the socket belongs to the same account.
+- On Windows, the pipe is closed to everyone until its access list is set. Both sides then prove that they know a key that is new at each start, over TLS 1.2 with a pre-shared key.
+
+## What leaves the service
+
+Results pass through the redaction profile before anything else sees them. The history, the cache, the pane and the reply all get the same masked rows. No function returns the original.
+
+The security audit has a fixed set of fields: time, IDs, action, decision and revision numbers. There is no room in it for SQL or values, so it can be kept longer than history without keeping data.
+
+## Limits of this design
+
+- Classifying SQL says what a statement is, not what a function or trigger does.
+- Redaction looks at column names, not at values.
+- Argos does not see what other programs do with the same database account.
+- Whoever controls your account controls Argos.
+
+So give the database account as little as possible. That is the only check on this page that holds if all others fail.
+
+## Report a problem
+
+Found a way around one of these checks? Please report it privately, through **Report a vulnerability** under [Security](https://github.com/AraneaDev/argos/security) in the repository.

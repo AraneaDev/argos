@@ -1,239 +1,78 @@
-# Field Redaction Configuration
+# Redact sensitive columns
 
-> **Legacy Argos 6 guide.**
-> These instructions apply to the older INI workflow. For managed Argos, see [installation](../install.md), [migration](../commands.md), [connections](../connections.md) and [MCP tools](../api/mcp-tools-reference.md).
+Redaction replaces values before they reach Claude, the pane and stored history. Choose a profile for each connection, test it with sample data and add rules for the names your database uses.
 
-The Argos supports automatic redaction of sensitive fields in query results to protect privacy and comply with data protection regulations.
+## Pick a profile
 
-## Overview
+New connections use **Secrets**.
 
-Field redaction automatically masks, replaces, or partially obscures sensitive data in database query results before they are returned to Claude or other clients. This provides an additional layer of data protection without requiring application-level changes.
+| Profile | Masks |
+| --- | --- |
+| **None** | Nothing |
+| **Secrets** | Names containing password, passwd, pwd, secret, token, api key, private key, credential, passphrase or authorization |
+| **Personal data** | The same, plus email, phone, mobile, ssn, address, birth, name, iban and card |
+| **Strict** | Every column, except those you allow by name |
 
-## Configuration
+**Personal data** matches on parts of names. `product_name` and `filename` contain `name`, so those are masked too. Copy the profile and adjust it if that gets in the way.
 
-Add redaction configuration to any database section in your `config.ini` file:
+## Make your own
 
-### Basic Configuration
+Press `p` in `argos setup`, choose **Create profile from template** and give the copy a name.
 
-```ini
-[database.production]
-type=postgresql
-host=prod-db.company.com
-database=app_db
-username=readonly_user
-password=secure_pass
+![Redaction actions for the *phone* column pattern with Last characters selected](../images/terminal/redaction.png)
 
-# Enable field redaction
-redaction_enabled=true
-redaction_rules=email:partial_mask,phone:full_mask,ssn:replace:[PROTECTED]
+Rules match the column name, without regard to capitals. `*` stands for any text and `?` for one character. The first matching rule wins, so put exceptions above general rules.
+
+| Action | `0612345678` becomes |
+| --- | --- |
+| **Mask** | `[REDACTED]` |
+| **Last characters**, 4 | `***5678` |
+| **Partial** | A shortened version with the middle hidden |
+| **Pseudonym** | The same code for the same value, so you can still count and compare |
+| **Replace** | A text of your choice |
+| **Remove** | The column disappears from the result |
+
+A pseudonym is valid until the service stops. The same value gets another code afterwards, and a different one on another connection. Short values stay recognisable with **Partial**. Choose **Mask** for anything secret.
+
+Use **Preview sample** to try a column name with invented data, save the profile and select it under **Redaction profile** in the connection.
+
+## Aliases and expressions
+
+Renaming a column does not remove its protection. With `*email*` masked, all of these stay hidden:
+
+```sql
+SELECT email AS contact FROM customers
 ```
 
-### Advanced Configuration
-
-```ini
-[database.production]
-type=postgresql
-host=prod-db.company.com
-database=app_db
-username=readonly_user
-password=secure_pass
-
-# Field Redaction Configuration
-redaction_enabled=true
-
-# Define redaction rules (field:type[:options])
-redaction_rules=*email*:partial_mask,*phone*:full_mask,*ssn*:replace:[SSN_REDACTED],*password*:replace:[HIDDEN],customer_id:replace:[CUST_ID]
-
-# Global settings
-redaction_replacement_text=[REDACTED]
-redaction_log_access=true
-redaction_case_sensitive=false
-redaction_audit_queries=true
+```sql
+SELECT LOWER(email) AS contact FROM customers
 ```
 
-## Configuration Options
+When Argos cannot trace where a value comes from, it chooses the safe side. A query with a subquery or `WITH` that mentions a protected column gets **every** column masked:
 
-### Core Settings
-
-- **`redaction_enabled`**: Enable or disable redaction for this database (`true`/`false`)
-- **`redaction_rules`**: Comma-separated list of field redaction rules
-- **`redaction_replacement_text`**: Default replacement text for `replace` type redaction
-- **`redaction_log_access`**: Log when redacted fields are accessed (`true`/`false`)
-- **`redaction_case_sensitive`**: Whether field matching is case sensitive (`true`/`false`, default: `false`)
-- **`redaction_audit_queries`**: Keep audit trail of queries accessing redacted data (`true`/`false`)
-
-## Redaction Rules
-
-Redaction rules follow the format: `field_pattern:redaction_type[:options]`
-
-### Field Patterns
-
-1. **Exact Match**: `email` - matches only fields named exactly "email"
-2. **Wildcard Match**: `*email*` - matches any field containing "email" (e.g., "user_email", "email_address", "contact_email")
-3. **Regex Match**: `/^user_.+$/` - matches fields using regular expressions (e.g., fields starting with "user_")
-
-### Redaction Types
-
-#### 1. Full Masking (`full_mask`)
-
-Replaces the entire value with mask characters.
-
-```ini
-redaction_rules=phone:full_mask
+```sql
+WITH recent AS (SELECT id, email FROM customers WHERE id > 100)
+SELECT id, email FROM recent
 ```
 
-**Examples:**
-- `john@email.com` -> `*************`
-- `555-123-4567` -> `************`
-- `123-45-6789` -> `***********`
+If Claude reports a result full of `[REDACTED]`, ask it to leave the protected column out or to write the query without a subquery. The reply names each affected column under `transformed`.
 
-#### 2. Partial Masking (`partial_mask`)
+JSON columns are masked as a whole when a key inside them matches a rule.
 
-Preserves format while masking content. Automatically detects data types (email, phone, generic).
+## What redaction does not do
 
-```ini
-redaction_rules=email:partial_mask,phone:partial_mask
-```
+- **Filters still work.** `WHERE email = 'ada@example.com'` shows whether a row exists. Counts and sorting reveal things too.
+- **Names are all it sees.** A phone number in a column called `notes` passes through.
+- **The database sends the real value.** It passes through the memory of the service.
 
-**Examples:**
-- `john.doe@example.com` -> `j******.e@*****.com`
-- `555-123-4567` -> `***-***-4567`
-- `sensitive_data` -> `s*********a`
+For data Claude must never touch, revoke the grant in the database or use [object restrictions](../permissions.md#object-restrictions).
 
-#### 3. Fixed Replacement (`replace`)
+## Approvals and redaction
 
-Replaces values with fixed text.
+An approval shows the exact SQL and parameters. A request that mentions a protected column cannot be shown safely, so Argos refuses it before it reaches the queue. If you want to approve changes to such a table, give that work a separate connection with another profile.
 
-```ini
-redaction_rules=ssn:replace:[SSN_PROTECTED],password:replace:[HIDDEN]
-```
+## Coming from Argos 6
 
-**Examples:**
-- `123-45-6789` -> `[SSN_PROTECTED]`
-- `mypassword123` -> `[HIDDEN]`
-- Any value -> `[REDACTED]` (if no replacement text specified)
+Rules from an INI file are imported with the connection and keep working as **Legacy redaction**. When an old rule and a profile both match, the value is fully masked. Move the rules to a profile when it suits you, then switch the legacy rules off.
 
-#### 4. Custom Pattern (`custom`)
-
-Uses regex patterns for advanced redaction.
-
-```ini
-redaction_rules=user_id:custom:\d+:[ID_HIDDEN]
-```
-
-**Examples:**
-- `user_12345_profile` -> `user_[ID_HIDDEN]_profile`
-- Custom patterns allow fine-grained control over redaction
-
-## Complete Examples
-
-### E-commerce Database
-
-```ini
-[database.ecommerce]
-type=mysql
-host=ecommerce-db.company.com
-database=shop_db
-username=readonly_user
-password=secure_pass
-
-# Redact customer PII
-redaction_enabled=true
-redaction_rules=*email*:partial_mask,*phone*:partial_mask,*address*:replace:[ADDRESS],*credit_card*:replace:[CARD],*ssn*:replace:[SSN]
-redaction_log_access=true
-```
-
-### HR Database
-
-```ini
-[database.hr]
-type=postgresql
-host=hr-db.internal
-database=hr_system
-username=hr_readonly
-password=hr_pass
-
-# Comprehensive employee data protection
-redaction_enabled=true
-redaction_rules=email:partial_mask,*phone*:full_mask,ssn:replace:[SSN_REDACTED],salary:replace:[SALARY],*address*:replace:[ADDRESS],emergency_contact:replace:[CONTACT]
-redaction_replacement_text=[PROTECTED]
-redaction_log_access=true
-redaction_audit_queries=true
-```
-
-### Analytics Database
-
-```ini
-[database.analytics]
-type=mssql
-host=analytics-server.com
-database=data_warehouse
-username=analyst_user
-password=analyst_pass
-
-# Protect customer identifiers while preserving analytics
-redaction_enabled=true
-redaction_rules=customer_email:partial_mask,*phone*:full_mask,user_id:replace:[USER_ID],session_id:replace:[SESSION]
-redaction_case_sensitive=false
-```
-
-## How It Works
-
-1. **Query Execution**: Queries execute normally against the database
-2. **Result Processing**: Before returning results, the redaction manager examines each field
-3. **Pattern Matching**: Field names are matched against configured redaction rules
-4. **Value Redaction**: Matching fields have their values redacted according to the rule type
-5. **Result Return**: Redacted results are returned to Claude/clients
-
-## Benefits
-
-- **Privacy Protection**: Automatically protects sensitive data without application changes
-- **Compliance**: Helps meet data protection regulations (GDPR, HIPAA, etc.)
-- **Flexibility**: Multiple redaction patterns for different data types
-- **Performance**: Minimal overhead - only processes configured fields
-- **Auditability**: Optional logging of redacted field access
-- **Backwards Compatibility**: Opt-in feature that doesn't affect existing configurations
-
-## Security Considerations
-
-1. **Configuration Security**: Store config files securely as they define what data is sensitive
-2. **Logging**: Be careful with redaction logs to avoid inadvertently logging sensitive data
-3. **Rule Testing**: Test redaction rules thoroughly before production use
-4. **Performance Impact**: Redaction adds minimal processing overhead per query
-5. **Data Types**: Redacted values are returned as strings regardless of original data type
-
-## Testing Redaction
-
-You can test your redaction configuration using the interactive setup wizard or by examining query results. The system will show which fields were redacted and how many values were affected.
-
-## Troubleshooting
-
-### Common Issues
-
-1. **Rules Not Applied**: Check field name spelling and pattern matching
-2. **Case Sensitivity**: Ensure `redaction_case_sensitive` setting matches your field naming
-3. **Wildcard Patterns**: Remember that `*email*` matches any field containing "email"
-4. **Regex Patterns**: Validate regex syntax for custom patterns
-5. **Performance**: Too many complex rules can impact query performance
-
-### Debug Tips
-
-- Enable `redaction_log_access=true` to see when redaction is applied
-- Use the test functionality to verify rules work with sample data
-- Start with simple exact matches before using wildcards or regex
-- Check logs for redaction warnings or errors
-
-## Best Practices
-
-1. **Start Simple**: Begin with exact field matches before using wildcards
-2. **Test Thoroughly**: Verify redaction works with real data samples
-3. **Document Rules**: Keep track of which fields are redacted and why
-4. **Regular Review**: Periodically review and update redaction rules
-5. **Performance Monitoring**: Monitor query performance impact
-6. **Compliance Alignment**: Ensure redaction rules meet your compliance requirements
-
-## Integration with Claude
-
-When redaction is enabled, Claude will automatically receive redacted data in query results. This provides seamless privacy protection during data analysis and conversation without requiring changes to how you interact with Claude.
-
-The redacted data appears natural in conversation while protecting sensitive information, allowing for meaningful data analysis while maintaining privacy compliance.
+[Permissions](../permissions.md#redaction) describes the screens, and the [security guide](../guides/security-guide.md) shows where redaction fits.
