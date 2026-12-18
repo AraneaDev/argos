@@ -42,7 +42,7 @@ npm run build
 sh scripts/package-release.sh
 ```
 
-That makes `argos-mcp-<version>.tgz` and `argos-v<version>.zip`, and checks that the installer inside them works. Install the tarball in a temporary directory and open the copy with `--managed-home`.
+That makes `argos-mcp-<version>.tgz`, `argos-v<version>.zip` and `SHA256SUMS`. It checks that the installer inside the packages works, and runs `install.sh` against the new tarball with a temporary home, so your own Argos, storage and Claude Code stay as they are. Install the tarball in a temporary directory and open the copy with `--managed-home`.
 
 ## What happens after the merge
 
@@ -51,7 +51,9 @@ The **Release Please** workflow:
 1. creates the tag `vX.Y.Z` and the GitHub release,
 2. installs, builds, lints, checks types and runs the tests on that commit,
 3. makes the packages and tries the installer in them,
-4. attaches the `.tgz` and the `.zip` to the release.
+4. attaches the `.tgz`, the `.zip`, `install.sh` and `SHA256SUMS` to the release.
+
+`install.sh` and `SHA256SUMS` must keep exactly these names. The line you give users, `curl -fsSL https://github.com/AraneaDev/argos/releases/latest/download/install.sh | sh`, and the installer itself look for them under `latest/download`.
 
 The release is visible before the packages are attached. Wait for the workflow before you announce anything.
 
