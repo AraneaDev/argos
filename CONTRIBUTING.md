@@ -25,7 +25,7 @@ docs(install): document the project scope for claude mcp add
 
 **Types:** `build`, `chore`, `ci`, `docs`, `feat`, `fix`, `perf`, `refactor`, `revert`, `style`, `test`.
 
-Only `feat` and `fix` cut a release. A `!` after the type — or a `BREAKING CHANGE:` footer — makes it a major bump.
+`feat`, `fix`, `perf` and `refactor` cut a release. A `!` after the type — or a `BREAKING CHANGE:` footer — makes it a major bump.
 
 Because a squash merge takes the **pull request title** as the commit subject on `main`, the PR title is what release-please actually parses. That is why it is checked separately from the individual commits.
 
@@ -53,7 +53,7 @@ Build before checking the documentation. `validate-docs` compares version marker
 
 You do not bump versions by hand — there is no `bump-version` script any more.
 
-1. Merge a `feat:` or `fix:` pull request into `main`.
+1. Merge a pull request that cuts a release into `main`.
 2. release-please opens (or updates) a **Release PR** with the version bump and the generated `CHANGELOG.md` entry.
 3. Merging that Release PR tags `vX.Y.Z`, creates the GitHub Release, and attaches the packaged artifacts.
 

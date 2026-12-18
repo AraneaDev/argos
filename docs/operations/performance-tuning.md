@@ -1,134 +1,109 @@
-# Performance Tuning
+# Performance tuning
 
-> **Legacy Argos 6 guide.**
-> These instructions apply to the older INI workflow. For managed Argos, see [installation](../install.md), [migration](../commands.md), [connections](../connections.md) and [MCP tools](../api/mcp-tools-reference.md).
+Get answers faster and keep heavy queries away from a busy database. Most of the gain is in the database and the question. [The tutorial](../tutorials/advanced-04-performance.md) works through an example.
 
-## Where the time actually goes
+## Find out where the time goes
 
-Argos does very little work of its own. A slow session is nearly always one of
-three things, and they are worth separating before changing anything:
+1. Open **Queries** and look at the time of the statement. That is the time Argos waited for the database, including sending the rows.
+2. Ask Claude to use `sql_analyze_performance` on it. Argos runs the query once and returns the time, the number of rows and advice.
 
-1. **The query is slow at the database.** By far the most common. The fix is an
-   index or a better query, and it belongs in the database.
-2. **The result is large.** Time goes into transferring, redacting and
-   formatting rows, and then into the model reading them. The fix is to return
-   fewer rows.
-3. **The connection is slow to establish.** Usually an SSH tunnel being set up,
-   which happens once per database per session.
-
-`sql_analyze_performance` distinguishes the first from the rest: it reports the
-execution time, the plan, and advice drawn from the plan.
-
-## The levers Argos has
-
-All of these are in `config.ini`. There is no runtime tuning API and no pool to
-size — one session is one process holding at most ten connections per database,
-which is not a number worth adjusting for a single conversation.
-
-```ini
-[extension]
-max_rows=1000          ; cap on rows returned
-query_timeout=30000    ; server-side statement timeout, milliseconds
-
-[database.reporting]
-cache_ttl_seconds=60   ; per database; how long an identical SELECT stays fresh
+```json
+{
+  "rowCount": 1000,
+  "truncated": true,
+  "elapsedMs": 1840,
+  "recommendations": [
+    "Select only the columns you need.",
+    "Use pagination to limit the number of rows returned.",
+    "Review the database execution plan for expensive scans and sorts."
+  ]
+}
 ```
 
-### max_rows
+Argos does not return an execution plan, and it refuses `EXPLAIN` as a statement. Get the plan with the database's own client, under an account for that purpose.
 
-The most effective single setting. Rows are streamed and counted as they arrive,
-so a query matching a million rows never materialises a million rows in memory —
-the retained set stops at `max_rows`, and the response reports the true count
-with `truncated` set so nothing is silently lost.
+3. If the query is fast and the first answer is slow, the time is in connecting. See [connections](#connections).
 
-Lower it when sessions routinely return large results: everything after the
-query — redaction, formatting, and the model's own reading — scales with the row
-count.
+## Query limits
 
-### query_timeout
+Every connection has its own limits, in **Edit** → **Query limits**.
 
-Enforced by the database rather than merely abandoned by the client:
-`statement_timeout` on PostgreSQL, `max_execution_time` on MySQL
-(`max_statement_time` on MariaDB), and an interrupt on SQLite. A runaway query
-stops consuming server resources instead of running on unobserved.
+| Limit | Default | Raise it when | Lower it when |
+| --- | --- | --- | --- |
+| Max rows | 1000 | You export small tables | Claude only needs samples |
+| Query timeout (ms) | 30000 | A report is known to be slow | The database also serves customers |
+| Connection timeout (ms) | 30000 | A VPN or bastion is slow | You want to notice an outage quickly |
+| Max batch size | 10 | You load test data in batches | — |
+| Max joins | 10 | Your schema is heavily normalized | Claude writes joins that are too wide |
+| Max subqueries | 5 | Reports nest more | — |
+| Max unions | 3 | You combine many partitions | — |
+| Max GROUP BY clauses | 5 | — | — |
+| Max complexity score | 100 | A good query is refused on its score | — |
+| Max query length | 10000 | Generated SQL is long | — |
 
-Keep it low enough that a mistake is cheap.
+### How the score works
 
-### cache_ttl_seconds
+Argos adds up points for what is in the statement:
 
-Identical `SELECT`s are served from an in-memory cache, per database, capped at
-100 entries. Statements that are not `SELECT`, or that contain non-deterministic
-constructs, are never cached, and a write to a database drops that database's
-entries. The cache lives as long as the session.
+| Part | Points each |
+| --- | --- |
+| Join | 5 |
+| Subquery | 10 |
+| Union | 8 |
+| GROUP BY | 3 |
+| ORDER BY | 2 |
+| Window function | 7 |
 
-`sql_get_metrics` reports `cache.hitRate`. A rate near zero means the workload
-does not repeat queries, which is normal for exploratory work and not a problem
-to solve.
+A long statement gets some extra points. Up to 20 is low, up to 50 is medium, and everything up to the maximum is high. Above the maximum the statement is refused. The score says nothing about the size of a table: `SELECT * FROM events` scores low on a billion rows. The timeout and row limit are what protect you there.
 
-## Reading the metrics
+### What a timeout does
 
-`sql_get_metrics` gives `latency` as min, max, avg and p95 over the last 1000
-queries, plus per-category error counts and circuit-breaker transitions.
+| Database | On a timeout |
+| --- | --- |
+| PostgreSQL | The server also has `statement_timeout`, so it stops by itself |
+| MySQL | `max_execution_time` on reads, and Argos cancels |
+| MariaDB | `max_statement_time`, and Argos cancels |
+| SQL Server | Argos cancels the request |
+| SQLite | Argos interrupts the statement |
 
-- **p95 far above avg** — a minority of queries are much slower. Find them and
-  run `sql_analyze_performance` on one.
-- **Circuit events** — the database was failing often enough to trip the
-  breaker, so queries were rejected without being sent. Look at `errors` for the
-  category, and `argos.log` for the driver's message.
-- **avg climbing over a session** — usually the database under load rather than
-  anything here, since Argos keeps no state that grows.
+The answer is `Outcome unknown`, because Argos cannot see whether the server finished just before. For a read that does not matter. For a write, check before you repeat it.
 
-## Tuning the database
+## Response size
 
-This is where the wins are. The settings below are the database's own and are
-unrelated to Argos, but they are what a slow plan usually needs.
+A reply holds at most 420 KiB of rows. If there is more, Argos leaves out whole rows at the end and sets `truncated`. Wide text and JSON columns reach that first. Ask for the columns you need, or for the length of a text instead of the text.
 
-### PostgreSQL
+## Result cache
 
-```sql
--- Find the expensive statements
-SELECT query, calls, mean_exec_time, rows
-FROM pg_stat_statements
-ORDER BY mean_exec_time DESC
-LIMIT 20;
+With recording on **Full**, Argos can answer a repeated read from memory. Such an answer has `cached` set to true. The conditions:
 
--- Confirm an index would be used before creating it
-EXPLAIN (ANALYZE, BUFFERS) SELECT …;
-```
+- one `SELECT` with the same text and parameters,
+- no object restrictions in the permission profile,
+- no current time in the query, such as `now()` or `CURRENT_DATE`,
+- no other statement on this connection since. A statement that cannot be cached empties the cache.
 
-Sequential scans on large tables, and nested loops reporting heavy buffer use,
-are what `sql_analyze_performance` flags for PostgreSQL.
+The cache holds sixteen results per connection and disappears with the service. **Clear cache** on a connection empties it. Argos does not notice changes made by other programs, so use another recording level for data that moves.
 
-### MySQL
+## Connections
 
-```sql
--- Statements worth attention
-SELECT digest_text, count_star, avg_timer_wait/1e9 AS avg_ms
-FROM performance_schema.events_statements_summary_by_digest
-ORDER BY avg_timer_wait DESC
-LIMIT 20;
-```
+The service keeps one connection per database and runs the statements for it one after the other. Two clients on the same connection therefore wait for each other. Waiting for an approval does not hold that place.
 
-Full table scans, filesorts and temporary tables are what the MySQL advice
-reports, read from the JSON plan.
+The first query after a service start is slower, because it opens the connection and the tunnel. The service stops a minute after the last client leaves. Keep `argos tui` open to keep it running, or raise `ARGOS_SERVICE_IDLE_MS`.
 
-### SQLite
+If long reports block short questions, make a second connection to the same database for the reports, with its own timeout. Each connection has its own queue.
 
-`ANALYZE` updates the statistics the planner uses, and is worth running after
-bulk changes. Table scans and temporary B-trees are what the SQLite advice
-reports.
+## Schema snapshots
 
-## Connections and tunnels
+Reading the structure of a database with thousands of tables takes time. Argos keeps it for 60 seconds. Raise the interval in the **Schema explorer** if your structure rarely changes, up to a day, and use `argos schema <name> --refresh` after a migration.
 
-An SSH tunnel is established once per database per session and reused. If the
-first query of a session is slow but later ones are not, that is the tunnel
-being set up, not the query.
+With object restrictions, Argos also reads the catalog before and after every statement, to be sure the tables are what it checked. That costs a few extra queries per request.
 
-Connections are created on demand and kept for the session. There is no pool to
-warm and nothing to pre-connect.
+## In the database
 
-## Related
+- **Indexes.** An index on the columns in `WHERE` and `JOIN` helps more than any setting here.
+- **A replica.** Point a reporting connection at a read replica.
+- **Views.** Put a complicated report in a view. The query Claude writes gets shorter and cheaper to check.
+- **Server limits.** Set a timeout on the role itself as a second line of defence, for example `ALTER ROLE argos_reader SET statement_timeout = '30s'` in PostgreSQL.
 
-- [Monitoring](./monitoring.md) — what `sql_get_metrics` reports
-- [Advanced Performance Tutorial](../tutorials/advanced-04-performance.md) —
-  database-side tuning in more depth
+## Ask better questions
+
+Tell Claude what you know: the period, the table, the number of rows you need. "Orders over 500 euro last week, only ID and total" leads to a small query. "Show me the orders" does not.

@@ -1,531 +1,124 @@
-# Tutorial 2: Connecting Your First Database
+# Connect your first server database
 
-> **Legacy Argos 6 guide.**
-> These instructions apply to the older INI workflow. For managed Argos, see [installation](../install.md), [migration](../commands.md), [connections](../connections.md) and [MCP tools](../api/mcp-tools-reference.md).
+Start a small PostgreSQL shop in Docker, give Argos a read-only account and ask Claude a question about it. The next two tutorials use the same database. You need Argos [installed](./01-installation.md) and Docker.
 
-This tutorial walks you through connecting your first database to the Argos, from initial setup to running your first query with Claude Code.
+No Docker? The [quick start](../guides/quick-start.md) does the same with a SQLite file.
 
-## What You'll Learn
+## Step 1: start PostgreSQL
 
-- How to configure different database types
-- Setting up secure connections with SSL/SSH
-- Testing database connectivity
-- Making your first Claude query
-
-## Prerequisites
-
-- Argos installed ([Tutorial 1: Installation](01-installation.md))
-- A database to connect to (PostgreSQL, MySQL, SQLite, or SQL Server)
-- Database credentials and network access
-
-## Database Connection Examples
-
-### PostgreSQL Database
-
-#### Basic Local Connection
-```ini
-[database.local_postgres]
-type=postgresql
-host=localhost
-port=5432
-database=myapp_development
-username=postgres
-password=postgres123
-ssl=false
-select_only=true
-timeout=30000
+```sh
+docker run --name argos-shop -e POSTGRES_PASSWORD=local-admin -p 127.0.0.1:5433:5432 -d postgres:17
 ```
 
-#### Secure Production Connection
-```ini
-[database.production]
-type=postgresql
-host=db.company.com
-port=5432
-database=production_db
-username=readonly_user
-password=secure_random_password
-ssl=true
-select_only=true
-timeout=15000
-```
+The database listens on port 5433 of your own machine only.
 
-#### With SSH Tunnel
-```ini
-[database.remote_postgres]
-type=postgresql
-host=internal-db.company.local
-port=5432
-database=analytics
-username=analytics_reader
-password=analytics_pass
-ssl=true
-select_only=true
-timeout=30000
+## Step 2: fill the shop
 
-# SSH Tunnel Configuration
-ssh_host=bastion.company.com
-ssh_port=22
-ssh_username=deploy_user
-ssh_private_key=/home/user/.ssh/id_rsa
-ssh_passphrase=optional_key_passphrase
-local_port=0
-```
+Save this as `shop.sql`:
 
-### MySQL Database
-
-#### Basic Connection
-```ini
-[database.local_mysql]
-type=mysql
-host=localhost
-port=3306
-database=webapp
-username=app_user
-password=app_password
-ssl=false
-select_only=true
-timeout=30000
-```
-
-#### Production with SSL
-```ini
-[database.mysql_prod]
-type=mysql
-host=mysql.company.com
-port=3306
-database=production
-username=readonly
-password=secure_mysql_pass
-ssl=true
-select_only=true
-timeout=20000
-```
-
-### SQLite Database
-
-#### Local File Database
-```ini
-[database.local_sqlite]
-type=sqlite
-file=./data/application.sqlite
-select_only=true
-```
-
-#### Shared Development Database
-```ini
-[database.dev_sqlite]
-type=sqlite
-file=/shared/development/app.db
-select_only=false
-```
-
-### SQL Server Database
-
-#### Windows Authentication
-```ini
-[database.sqlserver_local]
-type=mssql
-host=localhost
-port=1433
-database=AdventureWorks
-username=sa
-password=SqlServer123!
-ssl=false
-encrypt=true
-select_only=true
-timeout=30000
-```
-
-#### Azure SQL Database
-```ini
-[database.azure_sql]
-type=mssql
-host=myserver.database.windows.net
-port=1433
-database=mydatabase
-username=azureuser@myserver
-password=azure_password
-ssl=true
-encrypt=true
-select_only=true
-timeout=30000
-```
-
-## Step-by-Step Configuration
-
-### Step 1: Choose Your Database
-
-Decide which database you want to connect first. For this tutorial, we'll use PostgreSQL, but the process is similar for all database types.
-
-### Step 2: Gather Connection Information
-
-You'll need:
-- **Host/Server**: Database server hostname or IP address
-- **Port**: Database port (default: PostgreSQL=5432, MySQL=3306, SQL Server=1433)
-- **Database Name**: Name of the specific database/schema
-- **Username**: Database user account
-- **Password**: User password
-- **SSL Requirements**: Whether the database requires encrypted connections
-
-### Step 3: Run the Setup Wizard
-
-```bash
-npm run setup
-```
-
-The interactive wizard will guide you through configuration:
-
-```
-=== Claude SQL Extension Configuration ===
-
-Configuring database connection #1:
-Database name (e.g., primary, analytics): production
-Database type (postgresql/mysql/sqlite/mssql): postgresql
-Database host: db.company.com
-Database port (default: 5432): 
-Database name: production_app
-Username: app_readonly
-Password: [hidden]
-Use SSL? (y/n): y
-Use SSH tunnel? (y/n): n
-
---- Access Permissions ---
-SELECT-only mode restricts this database to SELECT, WITH, SHOW, EXPLAIN, and DESCRIBE statements only.
-This is recommended for production databases or read-only access scenarios.
-Enable SELECT-only mode? (y/n): y
-
- Database 'production' configured with SELECT-only access
-```
-
-### Step 4: Test the Connection
-
-The setup wizard will offer to test your connection:
-
-```
-Test database connections now? (y/n): y
-
---- Testing Connections ---
-Testing production...
- Connected
- Schema captured: 23 tables, 456 columns
- Access mode: SELECT-only
-```
-
-If the test fails, you'll see diagnostic information:
-
-```
- Connection failed: Connection timeout after 30000ms
-
-Troubleshooting:
-- Verify database host and port are correct
-- Check firewall rules allow connections
-- Ensure database credentials are correct
-- Try increasing timeout value
-```
-
-### Step 5: Start the MCP Server
-
-```bash
-npm start
-```
-
-You should see:
-```
-Argos running on stdio
-Connection established: production
-Schema cached: production
-Server ready for Claude Code integration
-```
-
-## Security Configuration Deep Dive
-
-### SELECT-Only Mode (Recommended for Production)
-
-SELECT-only mode provides read-only access to your database:
-
-```ini
-# Production database - read-only access
-[database.production]
-type=postgresql
-host=prod-db.company.com
-database=production
-username=readonly_user
-password=readonly_pass
-ssl=true
-select_only=true # <- This enables read-only mode
-```
-
-**What's Allowed:**
-- `SELECT` - Query data
-- `WITH` - Common table expressions
-- `SHOW` - Database information (MySQL/PostgreSQL specific)
-- `EXPLAIN` - Query execution plans
-- `DESCRIBE` - Table structure information
-
-**What's Blocked:**
-- `INSERT`, `UPDATE`, `DELETE` - Data modification
-- `CREATE`, `ALTER`, `DROP` - Schema changes 
-- `TRUNCATE` - Data deletion
-- `EXEC`, `CALL` - Stored procedure execution
-
-### Full Access Mode (Use with Caution)
-
-```ini
-# Development database - full access
-[database.development]
-type=postgresql
-host=dev-db.company.local
-database=development
-username=dev_user
-password=dev_pass
-ssl=false
-select_only=false # <- Full access mode
-```
-
-**Use Cases for Full Access:**
-- Development and testing databases
-- Data import/export operations
-- Database maintenance tasks
-- When you need write operations
-
-### SSL/TLS Configuration
-
-Always use SSL for production databases:
-
-```ini
-# PostgreSQL with SSL
-[database.secure_postgres]
-ssl=true # Enable SSL/TLS encryption
-
-# SQL Server with encryption
-[database.secure_mssql]
-ssl=true
-encrypt=true # SQL Server specific encryption
-```
-
-### SSH Tunneling for Remote Access
-
-For databases behind firewalls or on private networks:
-
-```ini
-[database.remote_secure]
-type=postgresql
-host=internal-db-server.local # Internal hostname
-port=5432
-database=production
-username=app_user
-password=secure_pass
-ssl=true
-select_only=true
-
-# SSH Tunnel through bastion host
-ssh_host=bastion.company.com
-ssh_port=22
-ssh_username=tunnel_user
-
-# SSH Key Authentication (Recommended)
-ssh_private_key=/path/to/ssh/key
-ssh_passphrase=key_passphrase # If key is encrypted
-
-# OR Password Authentication
-# ssh_password=ssh_password
-
-local_port=0 # Auto-assign local port
-```
-
-## Database-Specific Setup Tips
-
-### PostgreSQL
-
-**Create a Read-Only User:**
 ```sql
--- Create dedicated user
-CREATE USER claude_readonly WITH PASSWORD 'secure_random_password';
+CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT, country TEXT);
+CREATE TABLE products (id INTEGER PRIMARY KEY, title TEXT NOT NULL, price NUMERIC(8,2) NOT NULL);
+CREATE TABLE orders (
+  id INTEGER PRIMARY KEY,
+  customer_id INTEGER NOT NULL REFERENCES customers(id),
+  product_id INTEGER NOT NULL REFERENCES products(id),
+  quantity INTEGER NOT NULL,
+  status TEXT NOT NULL,
+  created_at DATE NOT NULL
+);
 
--- Grant schema usage
-GRANT USAGE ON SCHEMA public TO claude_readonly;
+INSERT INTO customers VALUES
+  (1, 'Ada', 'ada@example.com', 'NL'), (2, 'Grace', 'grace@example.com', 'US'),
+  (3, 'Linus', 'linus@example.com', 'FI'), (4, 'Margaret', 'margaret@example.com', 'US');
+INSERT INTO products VALUES (1, 'Notebook', 12.50), (2, 'Pen', 3.00), (3, 'Desk lamp', 45.00);
+INSERT INTO orders VALUES
+  (1, 1, 1, 2, 'paid', '2026-10-03'), (2, 1, 3, 1, 'paid', '2026-10-21'),
+  (3, 2, 2, 10, 'paid', '2026-11-02'), (4, 3, 1, 1, 'open', '2026-11-15'),
+  (5, 2, 3, 2, 'paid', '2026-11-28'), (6, 1, 2, 5, 'cancelled', '2026-12-01');
 
--- Grant SELECT on all current tables
-GRANT SELECT ON ALL TABLES IN SCHEMA public TO claude_readonly;
-
--- Grant SELECT on all future tables
-ALTER DEFAULT PRIVILEGES IN SCHEMA public 
- GRANT SELECT ON TABLES TO claude_readonly;
-
--- Allow EXPLAIN queries
-GRANT EXECUTE ON FUNCTION pg_stat_statements_reset() TO claude_readonly;
+CREATE ROLE argos_reader LOGIN PASSWORD 'reader-demo';
+GRANT USAGE ON SCHEMA public TO argos_reader;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO argos_reader;
 ```
 
-**Connection String Format:**
-```
-postgresql://username:password@host:port/database?sslmode=require
-```
+Load it:
 
-### MySQL
-
-**Create a Read-Only User:**
-```sql
--- Create user
-CREATE USER 'claude_readonly'@'%' IDENTIFIED BY 'secure_random_password';
-
--- Grant SELECT privileges
-GRANT SELECT ON myapp_production.* TO 'claude_readonly'@'%';
-
--- Allow SHOW commands
-GRANT SHOW VIEW ON myapp_production.* TO 'claude_readonly'@'%';
-
--- Refresh privileges
-FLUSH PRIVILEGES;
+```sh
+docker exec -i argos-shop psql -U postgres < shop.sql
 ```
 
-**MySQL 8.0+ Authentication:**
-```sql
--- For compatibility with older auth methods
-CREATE USER 'claude_readonly'@'%' IDENTIFIED WITH mysql_native_password BY 'password';
+The last three lines create the account Argos will use. It can read these tables and nothing else. Whatever goes wrong in a client or in Argos, the database itself refuses a write.
+
+## Step 3: store the password
+
+Run `argos setup`.
+
+1. Open **Security** → **Security and vault** and choose **Create vault**, unless you already have one. The vault keeps database passwords encrypted behind a password of its own.
+2. Open **Credentials and SSH** → **New database credential**. Choose `vault`, name it `Shop reader` and enter `reader-demo` at the prompt.
+
+![Security section of setup with Security and vault, Credentials and SSH and Permission profiles](../images/terminal/manage-security.png)
+
+## Step 4: create the connection
+
+Go to **Connections** → **New connection** → **postgresql** and fill in:
+
+| Field | Value |
+| --- | --- |
+| **Name** | `shop` |
+| **Host** | `127.0.0.1` |
+| **Port** | `5433` |
+| **Database** | `postgres` |
+| **Username** | `argos_reader` |
+| **Database credential** | `Shop reader` |
+| **TLS** | Off |
+
+TLS is off because this container has no certificate and the traffic stays on your machine. Leave it on for a real server.
+
+Leave the rest alone: **Read-only** permissions, **SELECT only** and **Secrets** redaction.
+
+## Step 5: test and enable
+
+Choose **Save offline**, read the review with `j` and confirm with `y`. Open `shop` again and choose **Test**.
+
+| Stage | Checks |
+| --- | --- |
+| **credentials** | Argos can read the password |
+| **dns**, **socket** | The server can be reached |
+| **tls** | Encryption, when it is on |
+| **authentication** | The login works |
+| **database** | The database answers a query |
+| **privileges** | Whether the account could write. A warning here means it has more rights than it needs |
+
+Choose **Enable** when the stages pass. Until then Claude cannot see the connection.
+
+## Step 6: ask a question
+
+Press `q` and check the result from the command line:
+
+```sh
+argos connections
+argos schema shop
 ```
 
-### SQLite
+Then start Claude Code, with [Argos registered](./01-installation.md#step-4-connect-claude-code), and ask:
 
-**File Permissions:**
-```bash
-# Set appropriate file permissions
-chmod 644 /path/to/database.sqlite
+> Which customer in the shop database spent the most on paid orders?
 
-# For read-only access
-chmod 444 /path/to/database.sqlite
-```
+Claude reads the schema, joins three tables and answers Grace, with 120.00. Open `/argos` to see the statement it used.
 
-**WAL Mode for Better Concurrency:**
-```sql
-PRAGMA journal_mode = WAL;
-PRAGMA synchronous = NORMAL;
-```
+![Queries tab with three recorded queries, the newest statement and its four result rows](../images/claude-code/queries.png)
 
-### SQL Server
+## If a stage fails
 
-**Create a Read-Only User:**
-```sql
--- Create login and user
-CREATE LOGIN claude_readonly WITH PASSWORD = 'SecurePassword123!';
-USE YourDatabase;
-CREATE USER claude_readonly FOR LOGIN claude_readonly;
+- **socket**: run `docker ps`. If port 5433 is taken, choose another in the first command and in the connection.
+- **authentication**: the password of the credential differs from `shop.sql`.
+- **tls**: switch TLS off for this container.
 
--- Grant read permissions
-ALTER ROLE db_datareader ADD MEMBER claude_readonly;
+The [troubleshooting guide](../guides/troubleshooting-guide.md) has more.
 
--- Allow view definitions
-GRANT VIEW DEFINITION TO claude_readonly;
-```
+## Next
 
-## Testing Your Connection
+[Work with Claude on your data](./03-claude-integration.md), or connect a database of your own: [PostgreSQL](../databases/postgresql.md), [MySQL](../databases/mysql.md), [SQL Server](../databases/sql-server.md) or [SQLite](../databases/sqlite.md).
 
-### Manual Connection Test
-
-You can test connectivity outside of the setup wizard:
-
-```bash
-# Test connections only
-npm run setup
-# Choose option 2: "Test existing connections"
-```
-
-### Test with Simple Queries
-
-Once connected, try these test queries through Claude Code:
-
-1. **Basic Connection Test:**
- > "Test the connection to my production database"
-
-2. **Schema Exploration:**
- > "Show me the table structure of my production database"
-
-3. **Simple Data Query:**
- > "Count the total number of records in each table"
-
-4. **Sample Data:**
- > "Show me 5 sample records from the users table"
-
-### Common Connection Issues
-
-#### Connection Timeout
-```
- Connection timeout after 30000ms
-```
-**Solutions:**
-- Increase timeout in configuration: `timeout=60000`
-- Check network connectivity: `ping database-host`
-- Verify firewall rules allow database port
-
-#### Authentication Failed
-```
- Authentication failed for user 'username'
-```
-**Solutions:**
-- Verify username and password are correct
-- Check if user exists in database
-- Confirm user has necessary permissions
-- For PostgreSQL, check `pg_hba.conf` settings
-
-#### Database Not Found
-```
- Database 'myapp' does not exist
-```
-**Solutions:**
-- Verify database name is correct
-- Check if database exists: `\l` (PostgreSQL) or `SHOW DATABASES;` (MySQL)
-- Confirm user has access to the specified database
-
-#### SSL Connection Issues
-```
- SSL connection required but not supported
-```
-**Solutions:**
-- Enable SSL in your configuration: `ssl=true`
-- Verify database server supports SSL
-- Check SSL certificates are properly configured
-- For development, try `ssl=false` temporarily
-
-#### SSH Tunnel Problems
-```
- SSH tunnel failed: Authentication failed
-```
-**Solutions:**
-- Test SSH connection manually: `ssh user@bastion-host`
-- Verify SSH credentials are correct
-- Check SSH key permissions: `chmod 600 ~/.ssh/id_rsa`
-- Ensure SSH user has tunneling permissions
-
-## Next Steps
-
-Once you have a working database connection:
-
-1. **[Tutorial 3: Claude Integration](03-claude-integration.md)** - Configure Claude Code
-2. **[Tutorial 4: Basic Queries](04-basic-queries.md)** - Run your first queries
-3. **[Advanced Multi-Database Setup](advanced-01-multi-database.md)** - Add more databases
-4. **[SSH Tunnel Configuration](advanced-02-ssh-tunnels.md)** - Secure remote access
-
-## Pro Tips
-
-### Security Best Practices
-- Always use SELECT-only mode for production databases
-- Create dedicated database users with minimal permissions
-- Use SSL/TLS for encrypted connections
-- Implement SSH tunnels for remote database access
-- Regularly rotate database passwords
-
-### Performance Optimization
-- Set appropriate connection timeouts based on network conditions
-- Use connection pooling for high-throughput scenarios
-- Consider read replicas for analytical queries
-- Monitor query performance and set appropriate limits
-
-### Configuration Management
-- Keep configuration files in version control (without passwords)
-- Use environment variables for sensitive values
-- Document your database configurations
-- Test configuration changes in development first
-
----
-
-**Need help?** Check the [troubleshooting guide](../guides/troubleshooting-guide.md) or ask in [GitHub Discussions](https://github.com/AraneaDev/argos/discussions).
+When you have finished the tutorials, disable `shop` in setup and run `docker rm -f argos-shop`.

@@ -1,222 +1,112 @@
-# Security Guide
+# Security guide
 
-> **Legacy Argos 6 guide.**
-> These instructions apply to the older INI workflow. For managed Argos, see [installation](../install.md), [migration](../commands.md), [connections](../connections.md) and [MCP tools](../api/mcp-tools-reference.md).
+What Argos protects, what it does not, and how to set it up for the risk you have. [Permissions and privacy](../permissions.md) is the reference for each setting.
 
-## What protects what
+## What stands between Claude and your data
 
-Argos runs with credentials you give it, driven by a model that will send it
-whatever the conversation suggests. Every control below exists because the model
-is not trusted to restrain itself, and most of them cannot be relaxed from
-inside a session.
+Every statement passes these checks, in this order:
 
-| Control | Where it lives | Can the model change it? |
-|---------|----------------|--------------------------|
-| SELECT-only enforcement | `SecurityManager` | No — `config.ini` only |
-| Dangerous-construct blocking | `SecurityManager` | No |
-| Query complexity limits | `[security]` in `config.ini` | No |
-| Field redaction | `RedactionManager` | No |
-| TLS certificate verification | adapters | Only ever *on*; off requires editing `config.ini` |
-| SSH host-key verification | `EnhancedSSHTunnelManager` | No |
-| SQLite path confinement | `SQL_MCP_SQLITE_BASE_DIR` | No |
-| Adding a database | MCP tools | Yes, but always read-only |
+1. **Connection.** It must be enabled. A disabled connection does not exist for a client.
+2. **Statement check.** Argos parses the SQL, decides which operation it is and refuses what it does not recognise. One statement per query, no stacked statements.
+3. **Limits.** Length, joins, subqueries, unions and the complexity score.
+4. **Permission profile.** Allow, require approval or deny, per operation and optionally per table and column.
+5. **Your approval**, if the profile asks for it. You see the exact SQL and parameters.
+6. **Audit.** Argos writes the decision first. If it cannot, the statement does not run.
+7. **The database role.** The grants of the account you configured.
+8. **Redaction.** Masked values leave the service already masked.
 
-## SELECT-only mode
+Claude cannot change any of these. The [MCP tools](../api/mcp-tools-reference.md) have no way to approve, unlock, edit a connection or read a credential.
 
-With `select_only=true`, a query must satisfy all of the following before it
-reaches the driver:
+## What it does not protect against
 
-- **The leading command is on the allowlist** — `SELECT`, `WITH`, `SHOW`,
-  `EXPLAIN`, `DESCRIBE`, plus the database's own metadata commands, matched
-  exactly. A procedure whose name merely contains an allowed word does not pass.
-- **There is exactly one statement.** Anything after a `;` that looks like
-  another statement is refused, because a driver that executes batches would run
-  it.
-- **Comments cannot hide any of it.** Comments are stripped by a scanner that
-  understands string literals, quoted identifiers and dollar quoting, so a `--`
-  inside a string no longer swallows the rest of the line. Block comments end at
-  the first `*/` on every engine, because MySQL and SQLite do not nest them.
-- **No dangerous construct appears** — `INTO OUTFILE`, `INTO DUMPFILE`,
-  `COPY … PROGRAM`, `WAITFOR DELAY`, and function calls such as `LOAD_FILE`,
-  `SYSTEM`, `SHELL`, `EXEC`, `BENCHMARK`, `SLEEP`, `pg_read_file`, `pg_ls_dir`,
-  `pg_sleep`, every `dblink*`, `lo_*` and `pg_file_*` function, and the
-  PostgreSQL functions that change state from inside a SELECT: `set_config`,
-  `pg_terminate_backend`, `pg_cancel_backend`, `pg_reload_conf`, `nextval` and
-  `setval`. These are matched as function calls with a word boundary, so an
-  ordinary column named `description` is not mistaken for `SCRIPT`.
-- **No invisible formatting characters.** A zero-width space inside a keyword
-  hides the keyword from the scan, so none are accepted.
-- **It is within the complexity limits** from `[security]`: joins, subqueries,
-  unions, group-bys, overall score and raw length.
+- **Another program under your account.** It can read your files and your terminal, and start Argos itself. In Standard mode it could also confirm an action. Run an agent you do not trust under another account or in a container.
+- **What a client does with a result.** Once rows are in a conversation, the client's own storage and logging apply.
+- **Meaning.** An allowed `SELECT` can still answer a question you would rather not have answered. Redaction works on column names, so a value under another name gets through.
+- **Side effects inside the database.** A function or trigger can write during a read. Only grants stop that.
 
-A rejection comes back as a `SecurityViolationError` naming the reason, so the
-model can see why and reformulate rather than retrying blindly.
+That is why the database account matters more than any setting in Argos.
 
-Write mode (`select_only=false`) still applies the dangerous-construct and
-complexity checks. It only stops restricting the leading command.
+## Start with the database account
 
-### The limits of it
-
-The published bypass families (stacked statements, comments as whitespace,
-`SET`, data-modifying CTEs, `SELECT ... INTO`, `COPY ... TO PROGRAM`, side-effect
-functions, case and Unicode tricks) are pinned as a regression suite in
-`tests/unit/security-bypass-regression.test.ts`. What no keyword list can see is
-the inside of a function: a SELECT that calls a user-defined or extension
-function that writes passes the filter.
-
-This is defence in depth, not a substitute for database permissions. **Give the
-account only the rights it needs.** If the account cannot write, no parser bug
-can make it write:
+Create an account for Argos that can read what Claude needs and nothing else. For PostgreSQL:
 
 ```sql
--- PostgreSQL
-CREATE USER argos_ro WITH PASSWORD '…';
-GRANT CONNECT ON DATABASE app TO argos_ro;
-GRANT USAGE ON SCHEMA public TO argos_ro;
-GRANT SELECT ON ALL TABLES IN SCHEMA public TO argos_ro;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO argos_ro;
+CREATE ROLE argos_reader LOGIN PASSWORD 'choose-a-long-one';
+GRANT CONNECT ON DATABASE shop TO argos_reader;
+GRANT USAGE ON SCHEMA public TO argos_reader;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO argos_reader;
 ```
 
-```sql
--- MySQL
-CREATE USER 'argos_ro'@'%' IDENTIFIED BY '…';
-GRANT SELECT ON app.* TO 'argos_ro'@'%';
-```
+The guides for [PostgreSQL](../databases/postgresql.md), [MySQL](../databases/mysql.md) and [SQL Server](../databases/sql-server.md) have the full version. Then turn on **Require read-only role** for the connection. Argos asks the database what the role may do and refuses the connection if it can write.
 
-### Database role check
+## Choose a management mode
 
-Argos checks that boundary for you. Each time it connects to a `select_only`
-database it asks the database, with read-only queries, what the role may do:
+![First setup page with Standard, Protected and Strict](../images/terminal/security-mode.png)
 
-| Engine | What it reads | Counts as "can write" |
-|--------|---------------|-----------------------|
-| SQL Server | `USER_NAME()`, `IS_ROLEMEMBER` for `db_owner`, `db_datawriter`, `db_ddladmin`, `IS_SRVROLEMEMBER('sysadmin')` (NULL on Azure SQL Database), `HAS_PERMS_BY_NAME` on the database and every visible table | any of those roles, entering as `dbo`, or INSERT/UPDATE/DELETE/CREATE TABLE granted directly |
-| PostgreSQL | `rolsuper`, membership of `pg_execute_server_program`, `pg_read_server_files`, `pg_write_server_files`, `pg_write_all_data`, `has_table_privilege` on every visible table, `has_schema_privilege(..., 'CREATE')`, `default_transaction_read_only` | superuser, any of those roles, INSERT/UPDATE/DELETE/TRUNCATE on a table, or CREATE in a schema |
-| MySQL | `SHOW GRANTS FOR CURRENT_USER()` | anything beyond `SELECT`, `SHOW VIEW` and `USAGE`; `FILE` is named on its own |
-| SQLite | the mode Argos opened the file in | a file opened read-write |
+| Mode | Fits |
+| --- | --- |
+| Standard | Your own machine and test databases |
+| Protected | A connection to data that matters. You sign in once per session. |
+| Strict | Production writes. You authenticate again for every sensitive action. |
 
-When the role can write, `sql_test_connection`, `sql_list_databases` and the
-pane say so:
+## Choose permissions
 
-```
-Warning: select_only is on, but this connection can write as dbo (db_owner).
-Argos's filter is the only guard. Connect as a read-only role.
-```
+| Situation | Permission profile | SELECT only | Redaction |
+| --- | --- | --- | --- |
+| Explore production | Read-only | Yes | Personal data |
+| Analyse a few tables | A copy of Read-only with a table allowlist | Yes | Personal data |
+| Develop on a test database | Developer | No | Secrets |
+| Guarded production writes | A copy of Developer where insert and update also need approval | No | Personal data |
+| A disposable local file | Unrestricted | No | Secrets |
 
-It is a warning, not a block. Set `require_readonly_role=true` on the database to
-refuse the connection instead; with it on, a check that could not run also
-refuses, because "unknown" is not "read-only".
+Developer allows inserts and updates **without** asking. For production, duplicate it and set both to **Require approval**.
 
-Two results surprise people:
+## Review an approval properly
 
-- **Azure SQL with `authentication=azure-cli`, signed in as the server's Entra
-  admin.** The admin is a member of `db_owner` in every user database and enters
-  each one as `dbo`. Sign in as a dedicated reader identity instead; see the
-  [SQL Server guide](../databases/sql-server.md#azure-cli-authentication).
-- **PostgreSQL 14 and older.** Every role may create tables in `public` unless
-  that was revoked, so the check reports `CREATE in schema public`. Fix it with
-  `REVOKE CREATE ON SCHEMA public FROM PUBLIC;`.
+![Private review of a pending delete with its target, client, policy, SQL and parameter](../images/terminal/approval-review.png)
 
-MySQL roles granted to the user are listed in `SHOW GRANTS` by name only. The
-check does not expand them, so a granted role counts as "can write": unknown is
-not read-only. Grant `SELECT` to the user directly to get a clean result.
+Check four things before you press `y`:
 
-## Parameters
+1. **Target.** Is it the connection you think it is?
+2. **WHERE.** Does it select the rows you mean? Ask Claude to run the matching `SELECT` first.
+3. **Parameters.** They are listed apart from the SQL, in order.
+4. **The batch.** One approval covers every statement in it.
 
-Pass values through `params` rather than building them into the SQL. Each
-adapter binds them with its driver's own mechanism, so a value is never parsed
-as SQL:
+An approval is good for that one request. If you wait longer than two minutes, the request expires and Claude has to ask again.
 
-```
-Run: SELECT * FROM orders WHERE customer_id = ? AND status = ?
-with params [42, 'shipped']
-```
+## Keep secrets out of reach
 
-SQL Server uses named parameters internally; the `?` placeholders are rewritten
-to `@param0`, `@param1` and so on, skipping any `?` inside a string literal or
-comment.
+- Store passwords in the vault or the operating system's credential store.
+- Encrypt the home with `argos setup --encrypt` **before** the first normal start. [Backup and recovery](../operations/backup-recovery.md) covers converting an existing home.
+- Use different passwords for storage, management and the vault. They protect different things.
+- Keep secrets out of SQL and parameters. The client that sends them may log them.
+- Delete an imported INI file when you no longer need it. It still contains its passwords in plain text.
 
-## What the model may change
+## Encrypt the network
 
-Databases can be added and updated at runtime through the MCP tools, within
-limits that the tools enforce and the model cannot lift:
+Leave **Use TLS** and **Verify certificate** on. If verification fails, install the certificate authority on the machine where the service runs instead of turning the check off. Through SSH, keep host key checking on and get the fingerprint from the administrator, not from the network.
 
-- A database added this way is **always** `select_only=true`. Granting write
-  access needs a human editing `config.ini`.
-- `select_only` cannot be changed through any tool.
-- `ssl_verify` can only ever be set to `true`. Any other value, including the
-  string `"false"`, is refused. Disabling verification needs a `config.ini`
-  edit.
-- File paths for SQLite and SSH keys are rejected if they contain `..` or point
-  into `/dev`, `/proc`, `/sys` or `/etc`. Setting `SQL_MCP_SQLITE_BASE_DIR`
-  additionally confines them to one directory, which is worth doing wherever the
-  model can add databases.
+## Watch what happens
 
-Set `mcp_configurable=false` on a database to keep the tools away from it
-entirely.
+![Security audit page with recent events](../images/terminal/audit.png)
 
-## Sensitive values
+**Queries** shows what Claude ran. **Security audit** shows every decision, including refusals, also when recording is off. [Monitoring](../operations/monitoring.md) explains how to read both.
 
-**In results:** configure redaction per database so protected columns never
-reach the model. Rules match exactly or by `*` wildcard, follow a column through
-an alias (`SELECT email AS e`, `SELECT lower(email) e`), and fail closed — if
-redacting a value throws, the field is replaced with `[REDACTION_ERROR]` rather
-than passed through. See [Field Redaction](../features/field-redaction.md).
+## If something looks wrong
 
-**In errors:** messages are scrubbed before they leave the server. Passwords,
-tokens, PEM blocks, connection strings, email addresses and database usernames
-are replaced with placeholders, quoted values included.
+1. Disable the connection. That takes effect at once and cancels what is running.
+2. Check **Security audit** and **Queries** for what was executed.
+3. Change the password of the database account, then use **Replace** on the credential.
+4. Check the database's own log. It also has what other clients did.
 
-**In logs:** the same scrubbing applies to log messages. `argos.log` is
-written `0600`, and the audit log records a hash of each statement rather than
-the statement.
+## Checklist for production
 
-**In config:** `config.ini` holds credentials in the clear. Keep it `0600`; the
-server warns on startup if it is group- or world-readable.
+- [ ] The database account has only the grants it needs
+- [ ] **Require read-only role** is on, or every write needs approval
+- [ ] TLS and certificate verification are on
+- [ ] A redaction profile covers personal data, tested with **Preview sample**
+- [ ] Management runs in Protected or Strict mode
+- [ ] The managed home is encrypted and has a verified backup
+- [ ] You know who looks at the audit, and when
 
-## Name check
-
-`name_check` (default `true`) is a per-connection option. Before a SELECT runs,
-Argos compares its column names with the cached schema and, when it is sure a
-column doesn't exist, returns the correction instead of running the query. It
-never runs a query against your tables and never blocks on table names: it
-captures the schema when none is cached, and before a block it runs one schema
-fingerprint check and, if the schema changed, refreshes the cache. Set
-`name_check=false` to turn this off for a connection; the corrections appended
-to the database's own unknown-name errors stay on. It is a convenience, not a
-security control.
-
-## Connections
-
-Prefer `ssl=true` and leave `ssl_verify` alone — verification is on unless the
-configuration explicitly disables it, and an unrecognised value leaves it on
-rather than off.
-
-For SSH tunnels, pin the host key:
-
-```ini
-ssh_host_fingerprint=SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU
-```
-
-Without a pinned fingerprint the tunnel refuses to connect at all, unless
-`ssh_strict_host_key_checking=false` is set deliberately. Private key files must
-be `0600`; a key others can read is refused with the file named.
-
-## Reviewing what happened
-
-`~/.argos/audit/<database>.log` records one line per query — timestamp,
-database, statement hash, duration, outcome. Blocked queries and their reasons
-appear in `argos.log`. Neither contains the SQL itself or any values.
-
-```bash
-grep -i "Query blocked" argos.log
-grep -v ' success$' ~/.argos/audit/production.log
-```
-
-## Related
-
-- [Security Architecture](../architecture/security-architecture.md) — how the
-  layers fit together
-- [Security Hardening](../operations/security-hardening.md) — database grants,
-  network exposure, file modes
-- [Field Redaction](../features/field-redaction.md)
+[Security hardening](../operations/security-hardening.md) turns this list into steps. [Security architecture](../architecture/security-architecture.md) describes how the checks work. Report a vulnerability through the [security policy](https://github.com/AraneaDev/argos/security/policy).

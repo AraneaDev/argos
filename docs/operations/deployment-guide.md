@@ -1,183 +1,102 @@
-# Argos Deployment Guide
+# Deployment guide
 
-> **Legacy Argos 6 guide.**
-> These instructions apply to the older INI workflow. For managed Argos, see [installation](../install.md), [migration](../commands.md), [connections](../connections.md) and [MCP tools](../api/mcp-tools-reference.md).
+Argos runs where the person using it works. It is a local service for one operating system account, started on demand, with no network port. This page covers the situations where that needs some planning: a shared workstation, a remote development machine, a container and a team.
 
-## What deploying this means
+## What runs where
 
-Argos speaks the Model Context Protocol over stdio. The MCP client starts the
-process when a session begins, talks to it over stdin and stdout, and the
-process exits with the session. It never opens a port and never runs as a
-daemon.
-
-That shapes everything below. There is no service to keep alive, no endpoint to
-put a load balancer in front of, no instance count to scale and no rolling
-restart to orchestrate. Deploying Argos means putting the built code and a
-configuration file somewhere the client can reach, and registering it.
-
-If you are looking for redundancy or throughput, both belong to the database:
-replicas, connection limits and failover are configured there, and Argos
-connects to whatever endpoint you point it at.
-
-## Installing
-
-```bash
-git clone https://github.com/AraneaDev/argos.git /opt/argos
-cd /opt/argos
-npm ci
-npm run build
+```text
+Claude Code ── argos serve ─┐
+                            ├── socket ── service ── database
+argos tui ──────────────────┘                │
+                                         ~/.argos7
 ```
 
-`npm run build` type-checks first, so a build that succeeds has already been
-type-checked. It produces `dist/cli.js`, the `argos` command (`argos serve` for the server,
-`argos setup` for the configuration wizard), plus the deprecated `argos-mcp` and
-`argos-setup` aliases, all executable.
+- Each MCP client starts its own `argos serve`. It holds no settings and only passes requests on.
+- The first one starts the service. The service stops a minute after the last one leaves.
+- Only the service opens the managed home, and only one service can own a home.
 
-## Configuration
+So there is nothing to install as a daemon, and no port to open in a firewall. The machine only needs outgoing access to the database or the bastion.
 
-Create the configuration with the wizard, which writes to
-`~/.config/argos/config.ini` by convention:
+## Choose an arrangement
 
-```bash
-npm run setup
-chmod 600 ~/.config/argos/config.ini
+| Situation | Arrangement |
+| --- | --- |
+| One person, one machine | The default home |
+| One person, separate customers | One managed home per customer |
+| Several people on one machine | One operating system account per person, each with its own home |
+| Remote development over SSH | Install Argos on the remote machine, next to the client |
+| Dev container | Install in the image, keep the home on a volume |
+| A team | Everyone their own installation, with an export as shared starting point |
+
+Argos has no server mode for several users. Two people never share a home, because everyone with access to a home has all of its connections.
+
+## A home per context
+
+```sh
+argos setup --encrypt --managed-home "$HOME/.argos-customer"
+claude mcp add argos-customer --scope project -- "$(command -v argos)" serve --managed-home "$HOME/.argos-customer"
 ```
 
-The file holds database credentials. The server warns on startup if it is
-group- or world-readable.
+The connections of this home are only available to projects that register it. Open its terminal with the same option:
 
-The server finds it in one of three ways, in order:
-
-1. The path given to `--config`
-2. `config.ini` in the working directory the client started the process in
-3. `config.ini` next to the installation
-
-The working directory is whatever the MCP client happens to use, which is not
-something you control, so pass `--config` explicitly for anything but a local
-checkout you run by hand. Relying on the fallbacks is how a server ends up
-reading a configuration you forgot was there.
-
-## Registering with the client
-
-```bash
-claude mcp add argos --scope user -- \
-  node /opt/argos/dist/cli.js serve --config "$HOME/.config/argos/config.ini"
+```sh
+argos tui --managed-home "$HOME/.argos-customer"
 ```
 
-Confirm it connected:
+The pane follows one home, the one it was installed for.
 
-```bash
-claude mcp list
+## A remote development machine
+
+Install Argos on the remote machine and use `argos tui` in an SSH session for management and approvals. Two things to plan for:
+
+- **Unlocking.** With encrypted storage or a vault, someone has to unlock after each service start. Keep a terminal open on `argos tui`, which also keeps the service running.
+- **Credentials.** There is usually no keychain. Use the vault, or `environment` credentials set in the shell that starts the client.
+
+An SSH agent credential uses the `SSH_AUTH_SOCK` of the process that started the service. With agent forwarding that socket disappears when you log out.
+
+## A dev container
+
+```dockerfile
+FROM node:24-bookworm
+COPY argos-mcp-*.tgz /tmp/
+RUN npm install --global /tmp/argos-mcp-*.tgz && rm /tmp/argos-mcp-*.tgz
+USER node
+RUN mkdir -m 700 /home/node/.argos7
 ```
 
-See the [Quick Start](../guides/quick-start.md) for the scope options and what
-they mean.
+Mount a volume on `/home/node/.argos7` to keep settings between builds. The directory must belong to the user that runs Argos and have mode `700`, or the service refuses to start.
 
-## Separating environments
+Do not put a managed home with credentials in an image. Anyone who can pull the image has it.
 
-One installation reads one configuration, and a configuration can hold many
-databases. Keep environments apart by registering them separately rather than by
-switching a flag:
+Approvals need a person at a terminal. Open a shell in the container and run `argos tui`:
 
-```bash
-claude mcp add argos-staging    --scope user -- node /opt/argos/dist/cli.js serve --config /etc/argos/staging.ini
-claude mcp add argos-production --scope user -- node /opt/argos/dist/cli.js serve --config /etc/argos/production.ini
+```sh
+docker exec -it dev-container argos tui
 ```
 
-Each appears under its own name, so a query addressed to one cannot reach the
-other. Give the production configuration `select_only=true` on every database
-unless there is a specific reason not to; that setting cannot be changed through
-the MCP tools, only by editing the file.
+## Automated runs
 
-## Containers
+Argos has no unattended unlock and no unattended approval. A job without a person can use it only if storage is not encrypted, credentials come from the environment and the permission profile never asks for approval. In practice that means a read-only connection to data you would not mind losing. For anything else, let the job talk to the database directly, with an account made for that job.
 
-A container only helps if the MCP client runs inside it too, because the client
-starts the server as a child process. Running Argos in a container of its own
-and expecting something to connect to it does not work: there is nothing
-listening.
+## Give a team the same setup
 
-Where the client is containerised, install Argos into the same image and mount
-the configuration read-only:
+1. Set up one home with the right connections, limits, permission profiles and redaction.
+2. Choose **Files** → **Export**. The file contains no secrets.
+3. Everyone installs Argos and creates the same credential, permission and redaction entries the export refers to.
+4. Everyone chooses **Restore**, tests each connection and enables it.
 
-```yaml
-services:
-  workspace:
-    image: your-workspace-image
-    volumes:
-      - ./config.ini:/etc/argos/config.ini:ro
-    environment:
-      - SQL_MCP_SQLITE_BASE_DIR=/app/data
-```
+An export refers to other entries by ID, not by name. If one is missing, restore refuses the whole file. [Backup and recovery](backup-recovery.md) explains how to resolve that.
 
-`SQL_MCP_SQLITE_BASE_DIR` confines SQLite paths supplied through the MCP tools
-to one directory, which is worth setting wherever the model can add databases.
+Use a personal database account per person where you can. The database log then shows who did what.
 
-## Upgrading
+## Keep versions together
 
-```bash
-cd /opt/argos
-git pull
-npm ci
-npm run build
-```
+The client side and the service must come from the same version. After an update, close all clients and let the old service stop before you start the new one. Install the pane again with `argos install-plugin --execute`, because it records the path of the executable. [Updating](../guides/installation-guide.md#update) has the steps.
 
-The next session the client starts picks up the new build. Running sessions keep
-the code they started with, so restart the client to move an active session
-across. There is no migration step: configuration is read fresh each start, and
-nothing is persisted between runs except the schema cache and the audit log,
-both of which are safe to delete.
+## Before you rely on it
 
-To roll back, check out the previous tag and rebuild.
-
-## What to back up
-
-| Item | Why |
-|------|-----|
-| `config.ini` | Credentials and security settings. Not reproducible. |
-| SSH private keys it references | Same. |
-| `~/.argos/audit/` | Query history, if you are keeping it for review. |
-
-The schema cache under `schemas/` is derived and rebuilds itself on demand.
-`dist/` is a build artefact.
-
-## Verifying a deployment
-
-```bash
-# The build produced both entry points
-test -x /opt/argos/dist/cli.js && echo ok
-
-# The configuration is owner-only
-stat -c '%a %n' ~/.config/argos/config.ini   # expect 600
-
-# The client can reach it
-claude mcp list
-```
-
-Then ask the model to run `sql_list_databases`, and `sql_test_connection` for
-each database. A failure there names the database and the reason, and the detail
-is in `argos.log`.
-
-## Troubleshooting a deployment
-
-Startup problems surface in `argos.log` in the process's working directory,
-not on the console: stdout is the JSON-RPC channel, so the server never writes
-diagnostics there.
-
-The usual causes, in the order they occur:
-
-- **No configuration found** — `--config` was omitted and the working directory
-  had no `config.ini`. Pass the path explicitly.
-- **The wrong configuration was read** — one of the fallbacks matched. The log
-  records which file was loaded on startup.
-- **A database fails to connect but others work** — credentials or network, not
-  deployment. `sql_test_connection` gives the driver's own error.
-
-[Troubleshooting Guide](../guides/troubleshooting-guide.md) covers these in
-depth.
-
-## Related
-
-- [Security Hardening](./security-hardening.md) — file modes, database grants,
-  network exposure
-- [Monitoring](./monitoring.md) — what is observable and where
-- [Backup and Recovery](./backup-recovery.md)
+- [ ] `argos doctor` passes while `argos tui` is open
+- [ ] Every connection passes **Test** from the machine the service runs on
+- [ ] You can unlock with the passwords you wrote down
+- [ ] An encrypted backup opens on its own with `--managed-home`
+- [ ] The [hardening steps](security-hardening.md) are done for production connections

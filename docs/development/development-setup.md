@@ -67,7 +67,7 @@ After changing a screen, regenerate the images and review the PNGs alongside the
 | `npm run lint` | ESLint with `--fix` |
 | `npm run lint:check` | ESLint without fixing, as CI runs it |
 | `npm run format` / `format:check` | Prettier, writing or checking |
-| `npm run validate` | lint:check, format:check, type-check, test — run this before pushing |
+| `npm run validate` | lint:check, format:check, type-check, test. Run this before pushing |
 | `npm run validate-docs` | Checks the docs against the code for the things it can verify |
 | `npm run build` | Clean, type-check, compile |
 | `npm run build:fast` | TypeScript compilation without type checking |
@@ -119,9 +119,11 @@ src/
   migration/, storage/     INI import and managed stores
   credentials/             credential providers
   database/adapters/       one adapter per engine, over a shared base class
-  tools/                   MCP tool definitions, dispatcher, handlers
+  tools/                   MCP tool definitions and dispatcher
   types/                   shared types
-  utils/                   config, logging, errors, auditing
+  classes/                 connection, tunnel and statement checks
+  schema/                  schema snapshots
+  utils/                   limits, errors, ports, auditing
 tests/
   unit/                    mirrors src/
   integration/             server and tunnel behaviour end to end
