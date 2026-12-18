@@ -23,13 +23,15 @@ To remove the user-scope pane, run `claude plugin uninstall argos@argos --scope 
 
 Open `/argos` and focus the pane, or run `argos tui` in a terminal. Both show the same six tabs, drawn by the same code: **Queries**, **Schema**, **Connections**, **Activity**, **Audit** and **Approvals**, numbered `1` to `6`. Neither edits or runs a query. Claude writes every query and sends it through Argos; these tabs show what it ran and what came back.
 
-![Queries tab in the pane with three recorded queries, the newest statement and its four result rows](../images/claude-code/queries.png)
+![Connections tab in the terminal, with the m and q keys the pane does not have](../images/terminal/connections.png)
 
 The title, the connections and the pending approvals count sit on top, the tabs below them, then a row of figures for the current tab. The list fills the middle, with details beside it from 72 columns and under it on a narrower screen. The bottom row names the keys. The terminal adds `m` for management and `q` to quit.
 
 The terminal uses the colours the pane takes from Claude Code's default dark theme, so both look alike. Terminals advertising `COLORTERM=truecolor` or `COLORTERM=24bit` show the exact colours, other terminals the nearest of 256. Your terminal controls the background. Run `NO_COLOR=1 argos tui` to turn off colours.
 
 With the pane open, a new request brings up **Approval required** on any tab. Use Ctrl+X Tab to focus the pane if needed. Press `v` to review, `n` to start a denial, or Esc to return to your work and leave the request pending. Both decisions require confirmation in a private local terminal. [Review a request](../permissions.md#review-a-request)
+
+![Approval popup in the pane with the Review, Deny, Later and Queue keys](../images/claude-code/approval.png)
 
 The pane and the terminal take the same keys once the pane has the focus:
 
@@ -51,16 +53,27 @@ Management lives in the terminal only: run `argos` and press `m`, or `argos setu
 In Standard mode both surfaces show what Claude can already read.
 
 - **Queries** lists each query with its time, connection, statement and tables. The details show the full statement as recorded, with literals replaced by `?`, then the client, row count and duration. Claude's newest query also shows its result rows, held in memory only. For an older query, ask Claude to run it again.
+
+  ![Queries tab in the pane with three recorded queries, the newest statement and its four result rows](../images/claude-code/queries.png)
+
 - **Schema** lists the tables and views of one connection's snapshot, with figures for the snapshot. `n` moves to the next connection. A selected table shows its columns with keys, types and nullability, then its relations. Ask Claude for the schema of a connection to take or refresh a snapshot.
 
   ![Schema tab listing three tables and a view, with the columns and relations of customers](../images/claude-code/schema.png)
 
 - **Connections** lists the enabled connections and their revision.
 
-  ![Connections tab in the terminal with three enabled connections](../images/terminal/connections.png)
+  ![Connections tab in the pane with four enabled connections](../images/claude-code/connections.png)
 
 - **Activity** shows when each connection was last used, how many queries ran and how many failed.
+
+  ![Activity tab with the shop connection selected and its latest queries](../images/claude-code/activity.png)
+
 - **Audit** shows recent security events with their decision.
+
+  ![Audit tab listing authorized and completed executions on shop](../images/claude-code/audit.png)
+
 - **Approvals** lists requests waiting for a decision.
+
+  ![Approvals tab with one pending request, its deadline and its ID](../images/claude-code/approvals.png)
 
 Connections with recording Off or Ephemeral appear without queries, and Metadata only shows no statement. Strict mode keeps the Queries, Schema, Activity and Audit tabs empty, as its sign-in requires. Session identifiers never appear.

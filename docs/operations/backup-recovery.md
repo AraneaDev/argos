@@ -6,6 +6,8 @@ Open `argos setup` in a private terminal. Sign in and choose a destination outsi
 
 Choose **Export · new absolute path**. Check the proposed contents and confirm **Write export**. Treat the JSON as sensitive. It contains group and connection settings, including names and endpoints. Dependencies such as credentials, SSH profiles and custom permission and redaction profiles appear as **opaque reference IDs**. The file contains no credential values, private keys or login tokens.
 
+![Files section of setup with Import INI, Export, Restore and Encrypted backup](../images/terminal/manage-files.png)
+
 Choose **Restore · absolute path** and review **Restore disabled**. The destination must already have the same referenced IDs. A matching display name is insufficient. A missing dependency, invalid entry or conflict blocks the whole import. Resolve it before retrying. Successful restores start disabled. Test each connection and confirm shared access before enabling it.
 
 ## Make an encrypted backup

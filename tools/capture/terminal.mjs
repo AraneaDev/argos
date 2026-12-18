@@ -10,7 +10,6 @@ import { managementController } from '../../dist/management/controller.js';
 import { createDiagnostics } from '../../dist/management/diagnostics.js';
 import { createRouter } from '../../dist/service/router.js';
 import { openRuntime } from '../../dist/service/runtime.js';
-import { renderAlert } from '../../dist/terminal/alert.js';
 import { renderMenu } from '../../dist/terminal/menu.js';
 import { paintRows } from '../../dist/terminal/paint.js';
 import { render } from '../../dist/terminal/render.js';
@@ -18,6 +17,7 @@ import { renderSetup } from '../../dist/terminal/setup.js';
 import { layoutFrame } from '../../dist/ui/frame.js';
 import { insightLoader } from '../../dist/ui/insight.js';
 import {
+  alertFrame,
   approvalAlert,
   approvalItem,
   cells,
@@ -27,6 +27,7 @@ import {
 import { reduce } from '../../dist/ui/reduce.js';
 import { framePage } from './frame.mjs';
 import { renderPng } from './render.mjs';
+import { openTui } from './tui.mjs';
 
 delete process.env.NO_COLOR;
 process.env.COLORTERM = 'truecolor';
@@ -103,21 +104,9 @@ async function examples(runtime, service, signal) {
     items,
   });
   capture('connections', render(dashboard));
-  const pending = reduce(dashboard, {
-    type: 'refresh',
-    screen: 'approvals',
-    pendingCount: 1,
-    items: [
-      approvalItem({
-        id: 'c80d4f16-674b-4000-8000-000000000001',
-        deadline: Date.parse('2026-12-17T14:32:00Z'),
-      }),
-    ],
-  });
-  capture('approval', renderAlert(pending, approvalAlert(pending)));
 }
 
-/** The pane's Queries and Schema tabs, filled by the real service from a disposable shop database. */
+/** Every pane tab, the management pages and an approval, from the real service and a disposable shop database. */
 async function insight(runtime, service, signal) {
   const file = join(home, 'shop.sqlite');
   const db = new DatabaseSync(file);
@@ -136,7 +125,13 @@ async function insight(runtime, service, signal) {
   db.close();
   const row = newConnection('sqlite');
   await service.connections.saveConnection(
-    { ...row, ...parseFields({ type: 'sqlite', file }, {}), name: 'shop', enabled: true },
+    {
+      ...row,
+      ...parseFields({ type: 'sqlite', file, select_only: 'false' }, {}),
+      name: 'shop',
+      enabled: true,
+      policyId: 'developer',
+    },
     service.connections.revision()
   );
   const session = { id: 'docs', channel: 'local', requestId: 'docs', signal, disconnected: signal };
@@ -152,7 +147,14 @@ async function insight(runtime, service, signal) {
   ])
     await tool('sql_query', { query });
 
-  const { route } = createRouter('docs', runtime.stores, undefined, undefined, undefined, service);
+  const { route } = createRouter(
+    'docs',
+    runtime.stores,
+    undefined,
+    undefined,
+    service.approvals,
+    service
+  );
   let view = reduce(initialView(paneCols, 30), {
     type: 'refresh',
     screen: 'connections',
@@ -174,28 +176,130 @@ async function insight(runtime, service, signal) {
       },
     }
   );
+  function keep(name, frame, rows) {
+    const lines = paintRows(layoutFrame(frame, paneCols, rows, 'pane'));
+    if (lines.some((line) => cells(stripVTControlCharacters(line)) > paneCols))
+      throw Error('Overflow in ' + name);
+    paneShots.push({
+      name,
+      rows: lines.length,
+      page: framePage(lines.join('\n'), {
+        cols: paneCols,
+        rows: lines.length,
+        theme: 'knossos',
+      }),
+    });
+  }
   async function pane(screen, rows) {
     view = reduce({ ...view, height: rows }, { type: 'open', screen });
     if (screen === 'schema') view = { ...view, schemaConnection: row.id };
     loader.reset();
     // The overview selects a row, the next poll loads that row's details.
     for (let i = 0; i < 3; i++) await loader.poll();
-    const lines = paintRows(layoutFrame(screenFrame(view, 'pane'), paneCols, rows, 'pane'));
-    const text = lines.join('\n');
-    if (
-      stripVTControlCharacters(text)
-        .split('\n')
-        .some((line) => cells(line) > paneCols)
-    )
-      throw Error('Overflow in ' + screen);
-    paneShots.push({
-      name: screen,
-      rows: lines.length,
-      page: framePage(text, { cols: paneCols, rows: lines.length, theme: 'knossos' }),
-    });
+    if (screen === 'activity') view = { ...view, selectedId: row.id };
+    keep(screen, screenFrame(view, 'pane'), rows);
   }
   await pane('queries', 34);
   await pane('schema', 26);
+  await pane('connections', 20);
+  await pane('activity', 24);
+  await pane('audit', 26);
+
+  const tui = await openTui(home, runtime, service, { cols });
+  try {
+    await management(tui);
+    await approval(tui);
+  } finally {
+    await tui.close();
+  }
+
+  /** A delete that needs approval, shown in the pane and the terminal, then withdrawn. */
+  async function approval(tui) {
+    const caller = new AbortController();
+    const asked = service
+      .tool(
+        {
+          ...session,
+          requestId: 'docs-delete',
+          signal: caller.signal,
+          disconnected: caller.signal,
+        },
+        'sql_query',
+        { database: row.id, query: 'DELETE FROM orders WHERE id = ?', params: [2] }
+      )
+      .catch(() => undefined);
+    try {
+      await tui.until('Approval required');
+      const { approvals } = await route(session, 'changes', null);
+      view = reduce(view, {
+        type: 'refresh',
+        screen: 'approvals',
+        pendingCount: approvals.length,
+        items: approvals.map(approvalItem),
+      });
+      keep('approval', alertFrame(view, approvalAlert(view)), 12);
+      view = { ...view, alerts: [] };
+      await pane('approvals', 20);
+
+      capture('approval', await tui.shot(12));
+      await tui.press('v');
+      await tui.until('Inspect exact input');
+      capture('approval-request', await tui.shot(12));
+      // A review belongs to one window size, so the window gets its size first.
+      await tui.shot(REVIEW_ROWS);
+      await tui.select('Inspect exact input');
+      await tui.press('enter', 'y');
+      await tui.until('(JSON)');
+      capture('approval-review', tui.frame());
+    } finally {
+      caller.abort();
+      await asked;
+    }
+  }
+}
+
+const REVIEW_ROWS = 40;
+
+/** The management pages, reached with the keys a person would press. */
+async function management(tui) {
+  const page = async (name, rows) => capture(name, await tui.shot(rows));
+  const visit = async (section, label, name, rows) => {
+    await tui.press(section);
+    await tui.select(label);
+    await tui.press('enter');
+    await page(name, rows);
+    await tui.press('escape');
+    await tui.until('Manage connections');
+  };
+  await tui.press('m');
+  await tui.until('Choose management security');
+  await page('security-mode', 16);
+  await tui.press('enter', 'y');
+  await tui.until('Manage connections');
+  await tui.press('1');
+  await tui.select('shop');
+  await tui.press('enter');
+  await page('database', 20);
+  await tui.press('escape');
+  await tui.until('Manage connections');
+  for (const [key, name] of [
+    ['2', 'manage-groups'],
+    ['3', 'manage-security'],
+    ['4', 'manage-redaction'],
+    ['5', 'manage-files'],
+    ['6', 'manage-activity'],
+  ]) {
+    await tui.press(key);
+    await page(name, 16);
+  }
+  await visit('3', 'Security and vault', 'vault', 16);
+  await visit('3', 'Credentials and SSH', 'credentials', 16);
+  await visit('3', 'Permission profiles', 'profiles', 16);
+  await visit('4', 'Redaction profiles', 'redaction-profiles', 16);
+  await visit('6', 'Recording', 'recording', 17);
+  await visit('6', 'Activity', 'activity', 24);
+  await visit('6', 'Security audit', 'audit', 24);
+  await tui.press('q');
 }
 
 const home = await mkdtemp(join(tmpdir(), 'argos-docs-'));

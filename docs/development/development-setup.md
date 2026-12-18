@@ -44,7 +44,13 @@ Run `npm run docs:screenshots` from the repository root with Chrome or Chromium 
 CAPTURE_CHROME=/path/to/chromium npm run docs:screenshots
 ```
 
-The command builds Argos and runs `tools/capture/terminal.mjs`. It renders the terminal screens with xterm.js in headless Chromium and replaces six PNGs in `docs/images/terminal/`. The examples use a temporary managed home, in-memory SQLite connections and a fixed approval deadline. You can run it without Claude Code or access to a database server.
+The command builds Argos and runs `tools/capture/terminal.mjs`. It renders the screens with xterm.js in headless Chromium and replaces the PNGs in `docs/images/terminal/` and `docs/images/claude-code/`. The terminal pages come from a running `argos tui` with real key presses, the pane tabs from the same layout code the pane uses. The examples use a temporary managed home and a small SQLite shop database. You can run it without Claude Code or access to a database server.
+
+The README animation is separate, because it records a real Claude Code session and costs two short model turns on the account you are signed in to. It needs tmux, ffmpeg and a current login. The session gets its own configuration directory and a copy of the access token without the refresh token.
+
+```bash
+npm run build && node tools/capture/hero.mjs
+```
 
 After changing a screen, regenerate the images and review the PNGs alongside the relevant instructions. Run `npm run validate-docs` to check the documentation.
 

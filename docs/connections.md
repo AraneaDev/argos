@@ -1,6 +1,6 @@
 # Manage connections
 
-Open `argos setup` or press `m` in the terminal. In the [Claude Code pane](./claude-code/pane.md), press `m` and choose **Manage all · including disabled**. Sign in if prompted. Changes apply to the selected managed home.
+Open `argos setup` or press `m` in the terminal. The [Claude Code pane](./claude-code/pane.md) shows connections but does not manage them. Sign in if prompted. Changes apply to the selected managed home.
 
 Use `1` through `6` to switch sections in setup. In **Connections**, use the arrow keys to select **New connection** or a saved database, then press Enter.
 
@@ -20,9 +20,15 @@ The form below shows the draft before saving. Replace the example path with the 
 
 An unreachable enabled connection stays listed when discovery is allowed. Use **Edit** to correct it, or **Duplicate** to start a separate disabled draft. Review the endpoint and select credentials again. **Paste URI** accepts a connection string in the private terminal and discards any password. Never put a URI with secrets in a command, public pane field or chat.
 
+![Actions for a saved connection: Edit, Duplicate, Test, Disable, Clear cache, Recording, Redaction rules and Permissions](./images/terminal/database.png)
+
 ## Server databases
 
 In the **Security** section, open **Credentials and SSH** → **New database credential**. Choose a provider and a descriptive name. Enter a stored secret only after reviewing the prompt. For `vault`, first use **Security and vault** → **Create vault** or **Unlock vault**. The `native` provider requires an available operating-system credential store. With `environment`, enter the variable name and make the value available to the process starting the service.
+
+![Security section of setup with Security and vault, Credentials and SSH and Permission profiles](./images/terminal/manage-security.png)
+
+![Credentials and SSH page with entries for a database credential, an SSH credential and an SSH profile](./images/terminal/credentials.png)
 
 Choose **Check providers** in either credential picker to check local prerequisites in the running service. It checks read access to a dedicated native test entry, the vault lock, the presence of the Azure CLI on the service path and whether the SSH agent socket variable is set. Environment references are resolved on use. The check does not sign in, contact an agent or test the database. You can still edit offline and create references before the external identity is available.
 
@@ -58,3 +64,5 @@ Argos preserves `name_check` when importing and editing a legacy connection. Aut
 - For rotation, create the replacement credential first. Select the old credential → **Replace**, review every dependent connection and SSH profile, then confirm. The old credential stays until separately removed. Reassign all uses before **Remove**.
 - A change can interrupt pending work and purge affected history, results and caches. If another session changes settings, reopen the form and review again. Check the database outcome of interrupted writes before proceeding.
 - To move settings, see [export and encrypted backup](./operations/backup-recovery.md).
+
+![Groups section of setup with New group selected](./images/terminal/manage-groups.png)

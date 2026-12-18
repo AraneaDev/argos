@@ -84,7 +84,7 @@ const SGR = /\u001b\[([0-9;]*)m/gy;
 export function paneFocused(ansi) {
   const row = ansi.split('\n')[0] ?? '';
   let dim = false;
-  for (let i = 0; i < row.length; ) {
+  for (let i = 0; i < row.length;) {
     SGR.lastIndex = i;
     const m = SGR.exec(row);
     if (m !== null) {
@@ -164,7 +164,7 @@ export function maskFrame(ansi, from, to = SHOWN_DATA_DIR) {
  * is sent only while the pane (or, with `field`, a field in it, where the
  * terminal cursor then stands) does not have it, and checked again after.
  */
-async function focusPane(session, { field = false, prompt = false } = {}) {
+export async function focusPane(session, { field = false, prompt = false } = {}) {
   const has = async () => {
     const frame = await snap(session);
     if (prompt) return !paneFocused(frame);

@@ -22,7 +22,7 @@
 
 Argos gives MCP clients access to PostgreSQL, MySQL, SQL Server and SQLite. Claude writes the queries. You see what it ran and what came back, in Claude Code or a terminal, and manage connections in the terminal. Every client using the same managed home shares its enabled connections. Start with a read-only account on a test database.
 
-![Queries tab showing the queries Claude ran, the newest statement and its result rows](docs/images/claude-code/queries.png)
+![Claude Code with the Argos pane beside it: Claude queries a shop database, the pane shows the statement, rows and schema, and a delete waits for approval](docs/images/claude-code/hero.gif)
 
 ## Install
 
