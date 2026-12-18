@@ -105,7 +105,7 @@ The command prints this on one line. Its exit code is 1 if a check failed, so yo
 | `plugin` | The pane is not installed, or it belongs to another home, Node or package |
 | `service` | Nothing is running. Doctor does not start it |
 | `permissions` | The home or a file in it is readable by others or owned by someone else |
-| `storage` | Storage is locked or damaged, or the service is not running |
+| `storage` | `locked` means the service runs and waits for you to unlock it with `argos tui`. `unavailable` means storage is damaged or the service is not running |
 | `vault` | Locked or not created. Normal if you do not use it |
 
 ## Keep an eye on disk space

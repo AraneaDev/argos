@@ -55,7 +55,7 @@ These commands print one general message on stderr and end with exit code 1. The
 | `Unknown or retired command.` | Any | The spelling. `query`, `history`, `result`, `pin` and `unpin` are gone |
 | `argos:` and a short reason | `argos install-plugin` | The reason itself |
 
-`argos doctor` always prints its report. The exit code is 1 if one of the checks is `failed`.
+`argos doctor` always prints its report. The exit code is 1 if one of the checks is `failed`. A service with locked storage is running, so `service` is `passed` and `storage` is `locked`. Run `argos tui` to unlock it.
 
 Two causes come up often:
 
