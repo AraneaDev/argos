@@ -223,8 +223,16 @@ reported=$("$work/stage/node_modules/.bin/argos" version) || reported=
 [ "$reported" = "Argos v$version" ] ||
   die "Argos $version does not start on this system. Nothing was replaced."
 # `argos version` does not load the native module, and storage needs it.
-node -e 'require("module").createRequire(process.argv[1])("sqlite3")' \
-  "$work/stage/node_modules/argos-mcp/package.json" >>"$work/npm.log" 2>&1 || {
+# Only a module inside this install counts: not one from NODE_PATH or a node_modules
+# above it. Both sides are real paths, so a symlinked HOME does not matter.
+NODE_PATH='' node -e '
+  const fs = require("fs");
+  const own = fs.realpathSync(process.argv[1] + "/node_modules") + require("path").sep;
+  const found = require("module").createRequire(process.argv[1] + "/node_modules/argos-mcp/package.json");
+  const driver = fs.realpathSync(found.resolve("sqlite3"));
+  if (!driver.startsWith(own)) throw Error("sqlite3 resolves outside the install: " + driver);
+  found("sqlite3");
+' "$work/stage" >>"$work/npm.log" 2>&1 || {
   cat "$work/npm.log" >&2
   die "the sqlite3 module of Argos $version does not load. Nothing was replaced.
 npm probably blocked its install scripts. Check that \`npm config get ignore-scripts\` says false and try again."

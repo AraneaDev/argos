@@ -45,6 +45,8 @@ interface ReleaseOptions {
   reports?: string;
   /** Pack a native module that does not load, as npm leaves it when install scripts are blocked. */
   noBinary?: boolean;
+  /** Pack no native module at all, so a lookup can only succeed outside the release. */
+  noModule?: boolean;
 }
 
 /** Build a release directory: one dependency-free package and its checksums. */
@@ -68,20 +70,22 @@ function release(version: string, options: ReleaseOptions = {}) {
     'esac',
   ]);
   const native = join(source, 'package/node_modules/sqlite3');
-  mkdirSync(native, { recursive: true });
-  writeFileSync(join(native, 'package.json'), '{"name":"sqlite3","version":"6.0.1"}');
-  writeFileSync(
-    join(native, 'index.js'),
-    options.noBinary ? 'throw Error("Could not locate the bindings file.")' : ''
-  );
+  if (!options.noModule) {
+    mkdirSync(native, { recursive: true });
+    writeFileSync(join(native, 'package.json'), '{"name":"sqlite3","version":"6.0.1"}');
+    writeFileSync(
+      join(native, 'index.js'),
+      options.noBinary ? 'throw Error("Could not locate the bindings file.")' : ''
+    );
+  } else mkdirSync(source + '/package', { recursive: true });
   writeFileSync(
     join(source, 'package/package.json'),
     JSON.stringify({
       name: 'argos-mcp',
       version,
       bin: { argos: 'bin/argos' },
-      dependencies: { sqlite3: '6.0.1', ...options.dependencies },
-      bundleDependencies: ['sqlite3'],
+      dependencies: options.noModule ? {} : { sqlite3: '6.0.1', ...options.dependencies },
+      ...(options.noModule ? {} : { bundleDependencies: ['sqlite3'] }),
     })
   );
   const file = `argos-mcp-${version}.tgz`;
@@ -346,6 +350,24 @@ describe('install.sh', () => {
     expect(result.code).toBe(1);
     expect(result.err).toMatch(/^error: /m);
     expect(result.err).toMatch(message);
+    expect(box.version()).toBe('Argos v1.0.0');
+    expect(readdirSync(box.share)).toEqual(['argos7']);
+  });
+
+  it('does not accept a SQLite driver from outside the installed version', async () => {
+    const box = sandbox();
+    await box.run();
+    const stray = join(box.home, 'node_modules/sqlite3');
+    const onPath = join(dirname(box.home), 'elsewhere/sqlite3');
+    for (const dir of [stray, onPath]) {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'package.json'), '{"name":"sqlite3","version":"6.0.1"}');
+      writeFileSync(join(dir, 'index.js'), '');
+    }
+    const bad = release('1.2.0', { name: 'no-module', noModule: true });
+    const result = await box.run({ base: bad, env: { NODE_PATH: dirname(onPath) } });
+    expect(result.code).toBe(1);
+    expect(result.err).toMatch(/^error: .*sqlite3/im);
     expect(box.version()).toBe('Argos v1.0.0');
     expect(readdirSync(box.share)).toEqual(['argos7']);
   });
