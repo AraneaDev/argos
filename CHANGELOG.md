@@ -5,6 +5,17 @@ All notable changes to the Argos-MCP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.0.0](https://github.com/AraneaDev/argos/compare/v6.2.1...v7.0.0) (2026-12-18)
+
+
+### ⚠ BREAKING CHANGES
+
+* **argos:** Argos 7 keeps its settings in a managed home (~/.argos7) instead of an INI file. Run argos setup, import the INI from Manage connections, and register argos serve with your client. The query, history, result, pin, unpin and pins commands and the pane's query editor are gone.
+
+### Features
+
+* **argos:** Argos 7: one local service, management, approvals and a shared terminal and pane ([#78](https://github.com/AraneaDev/argos/issues/78)) ([a5c07fe](https://github.com/AraneaDev/argos/commit/a5c07feed24dcdf32feaa462f531375cb36db4d0))
+
 ## [6.2.1](https://github.com/AraneaDev/argos/compare/v6.2.0...v6.2.1) (2026-12-16)
 
 

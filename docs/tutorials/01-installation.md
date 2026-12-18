@@ -4,7 +4,7 @@ The repository tracks its package version here for release checks.
 
 <!-- x-release-please-start-version -->
 ```text
-Argos v6.2.1
+Argos v7.0.0
 ```
 <!-- x-release-please-end-version -->
 
