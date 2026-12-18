@@ -60,7 +60,7 @@ To return to a deferred request, press `a` in the main view, select the pending 
 
 1. Read the SQL behind the `|` bar. A `:` marks the rest of a line that was too long for the window. Unusual characters appear as JSON escapes, so nothing can hide in the text.
 2. Read every parameter, then the client, session, policy and connection. Press `j` for the next page of a long request. You can only approve on the last page.
-3. Press `y` for **Approve once**. That is the decision itself, without a second question. `y` only counts after half a second without any key, so a sentence you were typing or a key you hold down cannot approve.
+3. Press `y` for **Approve once**. That is the decision itself, without a second question. `y` only counts after a second without any key, so a sentence you were typing or a key you hold down cannot approve.
 4. Press `n` to leave the review without a decision. The request stays pending. To refuse it, choose **Deny request** and confirm.
 5. Check execution separately in **Security audit**.
 

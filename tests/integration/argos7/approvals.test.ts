@@ -302,13 +302,17 @@ test('standalone notification, protected paging, pasted keys, resize, approval a
     ui.send('y');
     await delay(50);
     expect(ui.last()).toContain('y Approve once');
-    // Neither does a sentence, nor a key that is held.
+    // Neither does a sentence, nor a key that is held, also when its repeat starts late.
+    await delay(600);
+    ui.send('y');
+    await delay(50);
+    expect(ui.last()).toContain('y Approve once');
     for (const key of 'erify that every yyyyyyyyyyyyyyyyyyyyyyyy') {
       ui.send(key);
       await delay(40);
     }
     expect(ui.last()).toContain('y Approve once');
-    await delay(550);
+    await delay(1050);
     ui.send('y');
     await expect(wait).resolves.toBe(true);
     await ui.wait('Approved once');
@@ -384,7 +388,7 @@ test.each(['standard', 'protected'])(
         ui.send(password + '\r');
       }
       await ui.wait(canary);
-      await delay(550);
+      await delay(1050);
       ui.send('y');
       await expect(wait).resolves.toBe(true);
       await ui.done;
@@ -404,7 +408,7 @@ test('strict asks for the password twice, and shows no yes or no page around the
     expect(ui.last()).not.toContain(canary);
     ui.send(password + '\r');
     await ui.wait(canary);
-    await delay(550);
+    await delay(1050);
     ui.send('y');
     await ui.wait('Management password');
     expect(ui.last()).not.toContain(canary);
@@ -566,7 +570,7 @@ test.each(['approve', 'deny'])(
       if (decision === 'approve') {
         ui.send('v');
         await ui.wait(canary);
-        await delay(550);
+        await delay(1050);
       } else {
         ui.send('v');
         await ui.wait(canary);

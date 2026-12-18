@@ -19,8 +19,7 @@ async function isOpen(io: Port) {
 }
 
 /** Close the popup, unless the pane has become the person's. */
-async function dismiss(io: Port) {
-  const { popup } = mod
+async function dismiss(io: Port, popup: typeof mod.popup) {
   if (!popup.open) return
   popup.open = false
   const view = await io.state.managed.read()
@@ -52,12 +51,14 @@ async function look(io: Port) {
   }
   // `/argos` during the opening made it the person's pane.
   if (!popup.open) return
-  if (!popup.calls) return dismiss(io)
+  if (!popup.calls || mod.popup !== popup) return dismiss(io, popup)
   if (failed === null) {
     const pane = await isOpen(io)
-    if (pane && pane.isPlaced !== false) return popup.calls ? undefined : dismiss(io)
+    // The call ended, or the person took the pane, while this looked.
+    if (!popup.open || !popup.calls) return dismiss(io, popup)
+    if (pane && pane.isPlaced !== false) return
     // Too narrow for a pane nobody asked for. Closed again, `/argos` opens it instead of hiding it.
-    await dismiss(io)
+    await dismiss(io, popup)
   }
   popup.open = false
   await io.ui.toast('Argos needs your approval. Type /argos to review it.')
@@ -83,6 +84,6 @@ export function watchCall(io: Port): () => Promise<void> {
     if (--popup.calls) return
     popup.timer?.cancel()
     popup.timer = null
-    if (!popup.opening) await dismiss(io)
+    if (!popup.opening) await dismiss(io, popup)
   }
 }

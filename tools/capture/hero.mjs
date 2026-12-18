@@ -331,8 +331,8 @@ async function record() {
     await send(session, 'v');
     await wait('review', 'Approve once');
     await hold(4.5);
-    // The review ignores `y` for its first half second.
-    await sleep(600);
+    // The review ignores `y` for its first second.
+    await sleep(1100);
     await send(session, 'y');
     await film(
       () => wait('done', String.raw`Delete order 2 from shop\.[\s\S]*^● (?!Calling)\S`, 60000),

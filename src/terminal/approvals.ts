@@ -39,8 +39,9 @@ function split(line: string, first: boolean): { text: string; role: Role }[] {
   ];
 }
 
-/** `y` counts after this long without any key, so a sentence or a held key cannot approve. */
-const SETTLE_MS = 500;
+/** `y` counts after this long without any key, so a sentence or a held key cannot approve.
+ * Longer than the usual wait before a keyboard starts to repeat. */
+const SETTLE_MS = 1000;
 
 /** One protected page at a time, outside ordinary screen and form state. */
 export function approvalViewer(

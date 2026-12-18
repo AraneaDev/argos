@@ -66,3 +66,13 @@ test('a batch names each verb once and numbers its statements', () => {
   expect(lines).toContain('Statement 2 of 3');
   expect(lines).toContain('Option      transaction = true');
 });
+
+test('the title uses the verb the policy judged, also behind many comments', () => {
+  const title = (sql: string) => approvalTitle(request([{ sql }]));
+  expect(title('--\rDELETE FROM\nreadings WHERE id = 1')).toBe('DELETE on shop');
+  const start = performance.now();
+  expect(title('/**/'.repeat(2400) + '--\rDELETE FROM a')).toBe('DELETE on shop');
+  expect(performance.now() - start).toBeLessThan(1000);
+  expect(title('/* never closed')).toBe('SQL on shop');
+  expect(title('"DELETE" x')).toBe('SQL on shop');
+});

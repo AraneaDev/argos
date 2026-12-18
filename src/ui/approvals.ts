@@ -1,4 +1,5 @@
 import type { Parameter, QueryRequest } from '../policy/evaluate.js';
+import { tokenize, type Adapter } from '../policy/objects.js';
 
 export interface PendingApproval {
   id: string;
@@ -30,12 +31,18 @@ function exact(value: Parameter) {
   return typeof value === 'string' ? '"' + escaped(value) + '"' : String(value);
 }
 
-/** The first word of each statement and the connection. The only part of a request a popup shows. */
+/** The verb as the policy read it. A pattern over the raw SQL would see other comments than the policy. */
+function verb(sql: string, adapter: Adapter) {
+  try {
+    const [first = ''] = tokenize(sql, adapter);
+    return /^[a-z]{1,12}$/i.test(first) ? first.toUpperCase() : 'SQL';
+  } catch {
+    return 'SQL';
+  }
+}
+/** The verb of each statement and the connection. The only part of a request a popup shows. */
 export function approvalTitle({ target, statements }: Pick<QueryRequest, 'target' | 'statements'>) {
-  const verbs = statements.map(
-    ({ sql }) =>
-      /^(?:\s|--[^\n]*\n|\/\*[^]*?\*\/)*([a-z]{1,12})\b/i.exec(sql)?.[1].toUpperCase() ?? 'SQL'
-  );
+  const verbs = statements.map(({ sql }) => verb(sql, target.adapter as Adapter));
   return (
     Array.from(new Set(verbs)).join(', ') +
     (statements.length > 1 ? ' (' + statements.length + ' statements)' : '') +

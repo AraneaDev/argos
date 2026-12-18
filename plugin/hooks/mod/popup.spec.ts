@@ -175,3 +175,32 @@ it('does not repeat a request the person saw in their own pane', async () => {
   expect(port.opened).toEqual(['argos'])
   await done()
 })
+
+it('says nothing about a request whose call has ended', async () => {
+  const { port, answer } = fixture()
+  answer(waiting())
+  const done = watchCall(port.io)
+  const { panes } = port.io.ui
+  port.io.ui.panes = async () => {
+    if ((await panes()).length) await done()
+    return panes()
+  }
+  const toast = vi.spyOn(port.io.ui, 'toast')
+  await port.advance(1000)
+  expect(port.closed).toEqual(['argos'])
+  expect(toast).not.toHaveBeenCalledWith('Argos needs your approval. Type /argos to review it.')
+})
+
+it('an old call leaves the popup of a newer one alone after a reload', async () => {
+  const { port, answer } = fixture()
+  const old = watchCall(port.io)
+  reset({})
+  answer(waiting())
+  const done = watchCall(port.io)
+  await port.advance(1000)
+  expect(mod.popup.open).toBe(true)
+  await old()
+  expect(port.closed).toEqual([])
+  await done()
+  expect(port.closed).toEqual(['argos'])
+})
