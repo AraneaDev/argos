@@ -14,20 +14,6 @@ import type { ConnectionPool as MSSQLConnection } from 'mssql';
 // Database Types
 // ============================================================================
 
-// Database type enum - exported for external use
-// Note: Some values kept for backward compatibility but may be unused internally
-
-export enum DatabaseType {
-  // Commonly used values
-  MYSQL = 'mysql',
-  POSTGRESQL = 'postgresql',
-  POSTGRES = 'postgres',
-  SQLITE = 'sqlite',
-  MSSQL = 'mssql',
-  SQLSERVER = 'sqlserver',
-}
-
-// For backward compatibility, also export as type
 export type DatabaseTypeString =
   'mysql' | 'postgresql' | 'postgres' | 'sqlite' | 'mssql' | 'sqlserver';
 
@@ -100,10 +86,6 @@ export interface DatabaseConfig {
 
   // MCP Configuration Access Control
   mcp_configurable?: boolean; // Whether this database can be modified via MCP tools
-
-  // Caching and Auditing
-  cache_ttl_seconds?: number;
-  audit_log?: boolean;
 
   // Query execution
   query_timeout?: number; // Per-query timeout in ms (default: 30000)

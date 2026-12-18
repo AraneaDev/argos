@@ -4,7 +4,6 @@
 
 // Database types
 export type {
-  DatabaseType,
   DatabaseTypeString,
   DatabaseConfig,
   MSSQLAuthenticationMode,
@@ -48,13 +47,7 @@ export type {
 export type { ParsedServerConfig, ParsedSecurityConfig, ParsedExtensionConfig } from './config.js';
 
 // Error classes (single source of truth in error-handler.ts)
-export {
-  SQLMCPError,
-  SecurityViolationError,
-  NameCheckError,
-  ConnectionError,
-  ConfigurationError,
-} from '../utils/error-handler.js';
+export { SQLMCPError, ConnectionError, ConfigurationError } from '../utils/error-handler.js';
 
 // Type guards
 export { isValidRedactionType } from './database.js';

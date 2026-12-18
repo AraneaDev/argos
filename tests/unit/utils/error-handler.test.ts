@@ -4,8 +4,6 @@
 
 import {
   SQLMCPError,
-  SecurityViolationError,
-  NameCheckError,
   ConnectionError,
   ConfigurationError,
   getErrorMessage,
@@ -14,14 +12,6 @@ import {
 } from '../../../src/utils/error-handler.js';
 
 describe('error-handler', () => {
-  it('NameCheckError carries its correction and sanitizeError leaves it unchanged', () => {
-    const err = new NameCheckError('m', 'c', { k: 1 });
-    expect(err._code).toBe('NAME_CHECK');
-    expect(err.correction).toBe('c');
-    expect(err.name).toBe('NameCheckError');
-    expect(sanitizeError(err)).toBe('m');
-  });
-
   beforeEach(() => {
     jest.clearAllMocks();
   });
@@ -47,19 +37,6 @@ describe('error-handler', () => {
     it('should have a stack trace', () => {
       const err = new SQLMCPError('msg', 'CODE');
       expect(err.stack).toBeDefined();
-    });
-  });
-
-  describe('SecurityViolationError', () => {
-    it('should set correct code and name', () => {
-      const err = new SecurityViolationError('forbidden');
-      expect(err._code).toBe('SECURITY_VIOLATION');
-      expect(err.name).toBe('SecurityViolationError');
-    });
-
-    it('should accept details', () => {
-      const err = new SecurityViolationError('forbidden', { query: 'DROP TABLE' });
-      expect(err._details).toEqual({ query: 'DROP TABLE' });
     });
   });
 
@@ -101,11 +78,6 @@ describe('error-handler', () => {
   // ============================================================================
 
   describe('sanitizeError', () => {
-    it('should return message as-is for SecurityViolationError', () => {
-      const err = new SecurityViolationError('security issue');
-      expect(sanitizeError(err)).toBe('security issue');
-    });
-
     it('should remove password from message', () => {
       const err = new Error('connection failed password=secret123 next');
       const sanitized = sanitizeError(err);
@@ -318,13 +290,6 @@ describe('error-handler', () => {
     it('truncates messages to 500 characters', () => {
       const long = 'a'.repeat(600);
       expect(sanitizeMessage(long)).toBe('a'.repeat(500));
-    });
-  });
-
-  describe('sanitizeError security-violation passthrough', () => {
-    it('returns SecurityViolationError messages verbatim without sanitization', () => {
-      const raw = 'Blocked query containing password=abc123';
-      expect(sanitizeError(new SecurityViolationError(raw))).toBe(raw);
     });
   });
 });

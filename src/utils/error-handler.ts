@@ -19,31 +19,6 @@ export class SQLMCPError extends Error {
 }
 
 /**
- * Security violation error
- */
-export class SecurityViolationError extends SQLMCPError {
-  constructor(message: string, details?: Record<string, unknown>) {
-    super(message, 'SECURITY_VIOLATION', details);
-    this.name = 'SecurityViolationError';
-  }
-}
-
-/**
- * A query was refused because it names a table or column that does not exist.
- * The message is safe to show the agent; `correction` is the suggested fix.
- */
-export class NameCheckError extends SQLMCPError {
-  constructor(
-    message: string,
-    readonly correction: string,
-    details?: Record<string, unknown>
-  ) {
-    super(message, 'NAME_CHECK', details);
-    this.name = 'NameCheckError';
-  }
-}
-
-/**
  * Database connection error
  */
 export class ConnectionError extends SQLMCPError {
@@ -71,22 +46,9 @@ export function getErrorMessage(error: unknown): string {
 }
 
 /**
- * Error categories for classification
- */
-
-/**
- * Error severity levels
- */
-
-/**
  * Create a sanitized error message for security
  */
 export function sanitizeError(error: unknown): string {
-  if (error instanceof SecurityViolationError || error instanceof NameCheckError) {
-    // Already sanitized for security violations and name checks
-    return error.message;
-  }
-
   if (error instanceof Error) {
     return sanitizeMessage(error.message);
   }
@@ -138,7 +100,7 @@ export function redactAssignments(message: string) {
 
 /**
  * Sanitize a raw error message string by removing sensitive information.
- * Used by sanitizeError and by SQLMCPServer when it logs tool arguments.
+ * Used by sanitizeError.
  */
 export function sanitizeMessage(message: string): string {
   // Strip PEM key blocks entirely (private keys, certificates).

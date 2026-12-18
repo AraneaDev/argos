@@ -5,16 +5,10 @@
  */
 
 import {
-  // Constants from types/index.ts
-  SERVER_VERSION,
-  SERVER_NAME,
   // Type guards from types/database.ts
   isValidRedactionType,
-  // Type guards from types/mcp.ts
   // Config utilities from types/config.ts
   DEFAULT_DATABASE_PORTS,
-  // Error classes
-  SecurityViolationError,
 } from '../../../src/types/index.js';
 
 // ============================================================================
