@@ -15,7 +15,7 @@ import { failureNotice } from './notice.js';
 import { renderPrompt, renderReview } from './dialog.js';
 import { moveSetup, renderSetup } from './setup.js';
 import type { Choice, Menu, OrdinaryDraft, SetupSection } from '../ui/menu.js';
-import { fit } from '../ui/model.js';
+import { fit, printable } from '../ui/model.js';
 
 type Status = Operations['management.status']['result'];
 type Prompt = {
@@ -287,11 +287,8 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
   function list() {
     queue = {};
     const previous = menu.items[at]?.key;
-    const items: Choice[] = approvals.map(({ id, deadline }) =>
-      entry(
-        'Pending ' + id.slice(0, 8) + ' · Expires ' + new Date(deadline).toISOString(),
-        'approval:' + id
-      )
+    const items: Choice[] = approvals.map(({ id, title }) =>
+      entry(printable(title) + ' · ' + id.slice(0, 8), 'approval:' + id)
     );
     items.push({ ...entry('Back', 'approval-back'), back: true });
     show(
@@ -310,16 +307,36 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
     queue = { id };
     show(
       {
-        title: 'Pending ' + id.slice(0, 8),
-        hint: id,
+        title: printable(approvals.find((item) => item.id === id)?.title ?? 'Pending request'),
+        hint: 'Request ' + id,
         items: [
-          entry('Inspect exact input', 'inspect:' + id),
+          entry('Review request', 'inspect:' + id),
           entry('Deny request', 'deny:' + id),
           { ...entry('Back', 'approval-list'), back: true },
         ],
       },
       deny ? 1 : 0
     );
+  }
+  /** Straight to the review or the denial. The menu shows only when that was cancelled. */
+  async function decide(id: string, deny: boolean, stop: AbortSignal) {
+    decision(id, deny);
+    await finish(id, deny, stop);
+    leaveQueue();
+    paint();
+  }
+  async function finish(id: string, deny: boolean, stop: AbortSignal) {
+    if (deny)
+      await interactive(
+        client,
+        'approval-deny',
+        { id },
+        (challenge) => consent(challenge, stop),
+        stop
+      );
+    else await viewer.approve(id, stop);
+    stop.throwIfAborted();
+    approvals = approvals.filter((item) => item.id !== id);
   }
   function leaveQueue() {
     queue = undefined;
@@ -329,11 +346,28 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
   }
   async function start(stop: AbortSignal) {
     await refresh(stop);
+    if (
+      !status?.authenticated &&
+      status?.configured &&
+      status.mode === 'standard' &&
+      location.target.startsWith('approval')
+    ) {
+      // Standard has no password, so signing in would only be one more key before the review.
+      await interactive(
+        client,
+        'login',
+        null,
+        async (challenge) => (challenge.fields.length ? consent(challenge, stop) : {}),
+        stop
+      );
+      await refresh(stop);
+    }
     if (!status?.authenticated) return locked();
     if (location.target === 'approvals') return list();
     if (location.target.startsWith('approval-deny:'))
-      return decision(location.target.slice('approval-deny:'.length), true);
-    if (location.target.startsWith('approval:')) return decision(location.target.slice(9));
+      return decide(location.target.slice('approval-deny:'.length), true, stop);
+    if (location.target.startsWith('approval:'))
+      return decide(location.target.slice(9), false, stop);
     if (location.target === 'security') return security();
     const page = await request(
       client,
@@ -380,18 +414,8 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
       if (key === 'approval-list') return list();
       const [kind, id] = key.split(':');
       if (kind === 'approval') return decision(id);
-      if (kind === 'inspect') await viewer.approve(id, stop);
-      else if (kind === 'deny')
-        await interactive(
-          client,
-          'approval-deny',
-          { id },
-          (challenge) => consent(challenge, stop),
-          stop
-        );
-      else return;
-      stop.throwIfAborted();
-      approvals = approvals.filter((item) => item.id !== id);
+      if (kind !== 'inspect' && kind !== 'deny') return;
+      await finish(id, kind === 'deny', stop);
       list();
       notice = kind === 'inspect' ? 'Approved once' : 'Denied';
       return;
@@ -633,10 +657,9 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
     paint();
   }
   function render(width: number, height: number) {
-    const { inset, width: available } = terminalLayout(width);
-    const align = (frame: string) => inset + frame.replaceAll('\r\n', '\r\n' + inset);
-    const protectedInput = viewer.render(available, height);
-    if (protectedInput) return align(protectedInput);
+    const { inset } = terminalLayout(width);
+    const protectedInput = viewer.render(width, height);
+    if (protectedInput) return protectedInput;
     if (width < 16 || height < 5) {
       if (review) review.last = Infinity;
       return fit('Enlarge terminal', width);
@@ -686,8 +709,7 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
     reviewAlert(id: string, deny: boolean) {
       if (!active) return open({ target: (deny ? 'approval-deny:' : 'approval:') + id });
       suspended = { menu, at };
-      decision(id, deny);
-      paint();
+      run((stop) => decide(id, deny, stop));
     },
     pending(next: PendingApproval[]) {
       const changed =

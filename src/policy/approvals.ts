@@ -6,7 +6,12 @@ import type { createConnections } from '../management/connections.js';
 import type { createDisclosure } from './disclosure.js';
 import type { Controller } from './session.js';
 import { evaluate, loadProfile, queryRequest, type QueryRequest } from './evaluate.js';
-import { approvalLines, type PendingApproval, type ReviewPage } from '../ui/approvals.js';
+import {
+  approvalLines,
+  approvalTitle,
+  type PendingApproval,
+  type ReviewPage,
+} from '../ui/approvals.js';
 
 type Outcome = 'approved' | 'denied' | 'expired' | 'cancelled' | 'invalidated';
 interface Entry extends PendingApproval {
@@ -117,6 +122,8 @@ export function createApprovals(
         pending.set(id, {
           id,
           deadline,
+          title: approvalTitle(frozen),
+          client: frozen.client,
           expired,
           request: frozen,
           disclosure: mode,
@@ -251,7 +258,12 @@ export function createApprovals(
     reviewer,
     list(): PendingApproval[] {
       for (const entry of pending.values()) if (entry.expired()) entry.finish('expired');
-      return Array.from(pending.values(), ({ id, deadline }) => ({ id, deadline }));
+      return Array.from(pending.values(), ({ id, deadline, title, client }) => ({
+        id,
+        deadline,
+        title,
+        client,
+      }));
     },
     invalidate(ids: string[]) {
       for (const entry of pending.values())

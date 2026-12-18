@@ -46,25 +46,29 @@ Any restriction limits access to filtered discovery and simple reads from verifi
 
 ## Review a request
 
-When Argos is open, **Approval required** appears over the current tab. The popup shows a short request ID and the deadline. SQL and parameters stay in the private review. If you’re typing in a field, finish or cancel the edit first.
+When a statement needs your approval, **Approval required** appears over the current tab of `argos`. In Claude Code it also appears when the pane is closed. The popup says what kind of statement waits, on which connection, who asked, and how long you have. SQL and parameters stay in the private review. If you’re typing in a field, finish or cancel the edit first.
 
-![Terminal approval popup with a request ID, expiry time and shortcuts for Review, Deny, Later and Queue](./images/terminal/approval.png)
+![Approval popup for a DELETE on shop with who asked, the time left and the keys Later, Review, Deny and Queue](./images/terminal/approval.png)
 
-- Press `v` to review the request before approving it.
-- Press `n` to select **Deny request**. Confirm the denial in the private review.
+- Press `v` to review the request.
+- Press `n` to deny it. Confirm the denial in the private terminal.
 - Press Esc for **Later**. The request stays pending without repeating the popup in this session. The deadline still applies.
 
 To return to a deferred request, press `a` in the main view, select the pending request and press `v`. Inside management use `a` and choose the request. Claude Code opens the review in a private local terminal. Keep a standalone `argos tui` available if the host cannot hand off while a tool is waiting.
 
-1. Choose **Inspect exact input**. Confirm inspection. Read the target, client, session, policy, transaction options, each SQL statement and every typed parameter in order. The review uses JSON escapes for unusual characters. Press `j` for the next page. A request whose input touches a masked column never reaches the queue: Argos refuses it, because its input cannot be shown for review. Incomplete review prevents approval.
-2. Press `y` on the final input page to finish reading. Confirm **Approve once** separately. To refuse, choose **Deny request** and confirm. Cancelling a review or closing one window can leave the request pending in another. Restart the review after a resize.
-3. Check execution separately in **Security audit**. Approval covers exactly one submitted request. A denial anywhere rejects the batch before dispatch. If any statement needs approval, review the entire batch. No transaction waits for the decision.
+![Review of a delete: the SQL first, then the parameter, then the client, policy, connection and request](./images/terminal/approval-review.png)
+
+1. Read the SQL behind the `|` bar. A `:` marks the rest of a line that was too long for the window. Unusual characters appear as JSON escapes, so nothing can hide in the text.
+2. Read every parameter, then the client, session, policy and connection. Press `j` for the next page of a long request. You can only approve on the last page.
+3. Press `y` for **Approve once**. That is the decision itself, without a second question. If management uses a [security level](#management-security) with a password, Argos asks for that password. The review ignores `y` for half a second after the last page appears, so a key you typed too fast cannot approve.
+4. Press `n` to leave the review without a decision. The request stays pending. To refuse it, choose **Deny request** and confirm.
+5. Check execution separately in **Security audit**.
+
+A request whose input touches a masked column never reaches the queue: Argos refuses it, because its input cannot be shown for review. Restart the review after you resize the window. Approval covers exactly one submitted request. A denial anywhere rejects the batch before dispatch. If any statement needs approval, review the entire batch. No transaction waits for the decision.
 
 The first valid decision wins. The default deadline is 120 seconds (service environment `ARGOS_APPROVAL_TIMEOUT_MS` in milliseconds). Expiry, caller disconnect, cancellation, service restart or relevant policy, target or credential changes invalidate pending work. Cached reads still require permission. If execution was already underway, check the database before retrying. No automatic replay occurs.
 
-![Pending request with Inspect exact input, Deny request and Back](./images/terminal/approval-request.png)
-
-![Exact input of a pending delete: target, client, policy, SQL and parameter](./images/terminal/approval-review.png)
+![Pending request with Review request, Deny request and Back](./images/terminal/approval-request.png)
 
 ## Redaction
 

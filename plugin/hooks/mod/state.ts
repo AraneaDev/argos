@@ -16,9 +16,21 @@ function initialRegistration() {
   }
 }
 
+function initialPopup() {
+  return {
+    /** Argos calls running now. */
+    calls: 0,
+    timer: null as Timer | null,
+    /** Requests already shown once. */
+    seen: new Set<string>(),
+    /** Whether the open pane came up by itself. */
+    open: false,
+  }
+}
 
 export const mod = {
   registration: initialRegistration(),
+  popup: initialPopup(),
   cli: { env: null as Promise<CliAnswer<CliEnv>> | null },
   generations: { register: 0 },
 }
@@ -27,5 +39,7 @@ export function reset(_options: PluginOptions): void {
   mod.generations.register++
   mod.registration.timer?.cancel()
   mod.registration = initialRegistration()
+  mod.popup.timer?.cancel()
+  mod.popup = initialPopup()
   mod.cli.env = null
 }
