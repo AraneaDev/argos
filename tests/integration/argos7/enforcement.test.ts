@@ -1,7 +1,12 @@
 jest.unmock('sqlite3');
+jest.unmock('pg');
 import { EventEmitter } from 'node:events';
 import { Readable } from 'node:stream';
-import { MSSQLAdapter, MySQLAdapter } from '../../../src/database/adapters/index.js';
+import {
+  MSSQLAdapter,
+  MySQLAdapter,
+  PostgreSQLAdapter,
+} from '../../../src/database/adapters/index.js';
 import type { DatabaseConnection } from '../../../src/types/index.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -424,6 +429,89 @@ test('SQL Server maps only positional slots, binds native values and bounds stre
     "SELECT '?' AS t, @param0 AS x /* ? */ -- ?\r, @param1 AS y"
   );
   expect(result).toMatchObject({ rows: [{ x: 1 }], truncated: true, rowCount: 2 });
+});
+test('each driver reports how many rows a write changed', async () => {
+  const options = { signal: session.signal, limit: 1 };
+  const sql = 'DELETE FROM orders WHERE id = 1';
+  class ResultSetHeader {
+    affectedRows = 3;
+  }
+  const mysql = await new MySQLAdapter({ type: 'mysql' }).executeQuery(
+    {
+      connection: { query: () => ({ stream: () => Readable.from([new ResultSetHeader()]) }) },
+    } as unknown as DatabaseConnection,
+    sql,
+    [],
+    options
+  );
+  expect(mysql).toMatchObject({ rows: [], rowCount: 3, truncated: false });
+
+  const postgres = (result: unknown) =>
+    new PostgreSQLAdapter({ type: 'postgresql' }).executeQuery(
+      {
+        query: (stream: EventEmitter) => stream.emit('end', result),
+      } as unknown as DatabaseConnection,
+      sql,
+      [],
+      options
+    );
+  expect(await postgres({ rowCount: 3 })).toMatchObject({
+    rows: [],
+    rowCount: 3,
+    truncated: false,
+  });
+  // CREATE TABLE and the like carry no count.
+  expect(await postgres({ rowCount: null })).toMatchObject({ rowCount: 0 });
+
+  const mssql = (rowsAffected: number[]) => {
+    const request = Object.assign(new EventEmitter(), {
+      query: (_sql: string, done: (error: null, result: unknown) => void) =>
+        done(null, { rowsAffected }),
+    });
+    return new MSSQLAdapter({ type: 'mssql' }).executeQuery(
+      { request: () => request } as unknown as DatabaseConnection,
+      sql,
+      [],
+      options
+    );
+  };
+  // A trigger reports its own counts first, the statement itself comes last.
+  expect(await mssql([7, 3])).toMatchObject({ rows: [], rowCount: 3, truncated: false });
+  expect(await mssql([])).toMatchObject({ rowCount: 0 });
+});
+test('a write reports the rows it changed, and nothing left over from an earlier statement', async () => {
+  db.exec(
+    'CREATE TABLE log (id INTEGER); CREATE TRIGGER logged AFTER UPDATE ON sample BEGIN INSERT INTO log VALUES (1), (2), (3); END'
+  );
+  await service.connections.saveConnection(
+    { ...service.connections.get(id), policyId: 'unrestricted' },
+    1
+  );
+  const reply = await call('sql_batch_query', {
+    database: id,
+    queries: [
+      { query: 'INSERT INTO sample (id) VALUES (2)' },
+      { query: 'UPDATE sample SET id = 5' },
+      { query: 'SELECT id FROM sample WHERE id = 1' },
+      { query: 'DELETE FROM sample WHERE id = 1' },
+      { query: '/* both */ DELETE FROM sample WHERE id = 5' },
+    ],
+  });
+  const { results } = data(reply);
+  expect(results.map((r: { rowCount: number }) => r.rowCount)).toEqual([1, 2, 0, 0, 2]);
+  expect(results.every((r: { truncated: boolean }) => !r.truncated)).toBe(true);
+});
+test('a statement that changes no rows does not repeat the count of the write before it', async () => {
+  const driver = new SQLiteAdapter({ type: 'sqlite', file: join(home, 'fixture.sqlite') });
+  const connection = await driver.connect();
+  try {
+    const count = async (sql: string) => (await driver.executeQuery(connection, sql)).rowCount;
+    expect(await count('INSERT INTO sample (id) VALUES (2), (3)')).toBe(2);
+    expect(await count('CREATE TABLE other (id INTEGER)')).toBe(0);
+    expect(await count('DELETE FROM sample WHERE id = 99')).toBe(0);
+  } finally {
+    await driver.disconnect(connection);
+  }
 });
 test('a read grant cannot be substituted for denied catalog discovery', async () => {
   const profile = {

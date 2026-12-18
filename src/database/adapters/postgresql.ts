@@ -246,8 +246,16 @@ export class PostgreSQLAdapter extends DatabaseAdapter {
             if (count++ < managed.limit) kept.push(row);
           });
           stream.on('error', reject);
-          stream.on('end', () =>
-            resolve(this.buildStreamedResult(kept, count, count > kept.length, startTime))
+          // Without rows, the command tag says how many a write changed. DDL has no count.
+          stream.on('end', (result?: { rowCount: number | null }) =>
+            resolve(
+              this.buildStreamedResult(
+                kept,
+                count || (result?.rowCount ?? 0),
+                count > kept.length,
+                startTime
+              )
+            )
           );
           pgClient.query(stream);
         });

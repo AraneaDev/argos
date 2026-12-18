@@ -13,6 +13,7 @@ const sqlite3 = ((sqlite3Ns as unknown as { default?: typeof sqlite3Ns }).defaul
   sqlite3Ns) as typeof sqlite3Ns;
 const { Database } = sqlite3;
 import { DatabaseAdapter, type ManagedQuery } from './base.js';
+import { tokenize } from '../../policy/objects.js';
 import { sqlitePrivileges, type PrivilegeReport } from '../privileges.js';
 import type { DatabaseConnection, QueryResult } from '../../types/index.js';
 
@@ -39,6 +40,15 @@ function onNextTurn<T>(
 // ============================================================================
 // SQLite Adapter Implementation
 // ============================================================================
+
+/** changes() keeps its value after any other statement, so only ask it after one of these. */
+function changesRows(query: string) {
+  try {
+    return /^(?:INSERT|UPDATE|DELETE|REPLACE)$/i.test(tokenize(query, 'sqlite')[0] ?? '');
+  } catch {
+    return false;
+  }
+}
 
 /**
  *
@@ -154,7 +164,15 @@ export class SQLiteAdapter extends DatabaseAdapter {
           reject(this.createError('Failed to execute SQLite query', err));
           return;
         }
-        resolve(this.buildStreamedResult(kept, observed, truncated, startTime));
+        if (observed || !changesRows(query)) {
+          resolve(this.buildStreamedResult(kept, observed, truncated, startTime));
+          return;
+        }
+        // each() does not report changes. Queries on a connection run one at a time, so this
+        // still reads the write above. That write succeeded: a failed count must not undo it.
+        sqliteDb.get('SELECT changes() AS n', (failed: Error | null, row?: { n: number }) =>
+          resolve(this.buildStreamedResult(kept, failed ? 0 : (row?.n ?? 0), truncated, startTime))
+        );
       };
 
       if (timeoutMs > 0) {

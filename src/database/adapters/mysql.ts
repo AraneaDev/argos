@@ -233,6 +233,7 @@ export class MySQLAdapter extends DatabaseAdapter {
       const kept: Record<string, unknown>[] = [];
       let observed = 0;
       let truncated = false;
+      let changed = 0;
       let settled = false;
 
       const finish = (err?: Error): void => {
@@ -242,7 +243,7 @@ export class MySQLAdapter extends DatabaseAdapter {
           reject(this.createError('Failed to execute MySQL query', err));
           return;
         }
-        resolve(this.buildStreamedResult(kept, observed, truncated, startTime));
+        resolve(this.buildStreamedResult(kept, observed || changed, truncated, startTime));
       };
 
       let stream: NodeJS.ReadableStream;
@@ -257,7 +258,10 @@ export class MySQLAdapter extends DatabaseAdapter {
       }
 
       stream.on('data', (row: Record<string, unknown>) => {
-        if (managed && row.constructor?.name === 'ResultSetHeader') return;
+        if (managed && row.constructor?.name === 'ResultSetHeader') {
+          changed = Number(row.affectedRows) || 0;
+          return;
+        }
         observed++;
         if (kept.length < cap) kept.push(row);
         else truncated = true;

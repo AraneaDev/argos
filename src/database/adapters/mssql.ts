@@ -186,10 +186,16 @@ export class MSSQLAdapter extends DatabaseAdapter {
           request.on('error', (error: Error) => {
             failure ??= error;
           });
-          request.query(processedQuery, (error) => {
+          request.query(processedQuery, (error, result) => {
             managed.signal.removeEventListener('abort', cancel);
             if (failure || error) reject(failure ?? error);
-            else resolve(this.buildStreamedResult(kept, count, count > kept.length, startTime));
+            else {
+              // A trigger reports its own counts first, the statement itself comes last.
+              const changed = result?.rowsAffected?.at(-1) ?? 0;
+              resolve(
+                this.buildStreamedResult(kept, count || changed, count > kept.length, startTime)
+              );
+            }
           });
         });
       }
