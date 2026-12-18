@@ -5,6 +5,14 @@ All notable changes to the Argos-MCP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.1.0](https://github.com/AraneaDev/argos/compare/v7.0.1...v7.1.0) (2026-12-18)
+
+
+### Features
+
+* install and update Argos with one line ([#86](https://github.com/AraneaDev/argos/issues/86)) ([df2744d](https://github.com/AraneaDev/argos/commit/df2744d335e5a1fa2aec6faf3e917f78ad599bf1))
+* open the approval popup with the pane closed and shorten the review ([#85](https://github.com/AraneaDev/argos/issues/85)) ([377e713](https://github.com/AraneaDev/argos/commit/377e71339894aa29c9fdf75cdc885bf8588fe090))
+
 ## [7.0.1](https://github.com/AraneaDev/argos/compare/v7.0.0...v7.0.1) (2026-12-18)
 
 
