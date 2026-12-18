@@ -48,14 +48,21 @@ That makes `argos-mcp-<version>.tgz`, `argos-v<version>.zip` and `SHA256SUMS`. I
 
 The **Release Please** workflow:
 
-1. creates the tag `vX.Y.Z` and the GitHub release,
+1. creates the tag `vX.Y.Z` and a draft of the GitHub release,
 2. installs, builds, lints, checks types and runs the tests on that commit,
 3. makes the packages and tries the installer in them,
-4. attaches the `.tgz`, the `.zip`, `install.sh` and `SHA256SUMS` to the release.
+4. attaches the `.tgz`, the `.zip`, `install.sh` and `SHA256SUMS` to the draft and publishes it.
 
 `install.sh` and `SHA256SUMS` must keep exactly these names. The line you give users, `curl -fsSL https://github.com/AraneaDev/argos/releases/latest/download/install.sh | sh`, and the installer itself look for them under `latest/download`.
 
-The release is visible before the packages are attached. Wait for the workflow before you announce anything.
+Until that last step the install line keeps giving the previous version. If a step fails, the release stays a draft that only maintainers see. Running the workflow again does not pick it up: fix the cause, build the packages from the tag with `npm ci`, `npm run build` and `sh scripts/package-release.sh`, then upload and publish them by hand:
+
+```bash
+gh release upload vX.Y.Z argos-mcp-*.tgz argos-*.zip install.sh SHA256SUMS --clobber
+gh release edit vX.Y.Z --draft=false --latest
+```
+
+Wait for the workflow before you announce anything.
 
 ```bash
 gh run watch

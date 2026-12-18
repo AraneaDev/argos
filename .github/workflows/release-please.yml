@@ -43,7 +43,7 @@ jobs:
       tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
       # Opens/updates the Release PR from Conventional Commits. On merge of that
-      # PR, creates the vX.Y.Z tag + GitHub Release and sets release_created=true.
+      # PR, creates the vX.Y.Z tag + a draft release and sets release_created=true.
       #
       # RELEASE_PLEASE_TOKEN is used when it exists. GitHub does not start
       # workflows for events raised by the built-in GITHUB_TOKEN, so a Release
@@ -116,16 +116,17 @@ jobs:
         if: ${{ steps.release.outputs.release_created }}
         run: sh scripts/package-release.sh
 
-      - name: Attach assets to the GitHub Release
+      # release-please leaves the release as a draft, so `releases/latest` keeps
+      # pointing at the previous version until every file is in place. If a step
+      # above fails, users keep getting the previous version.
+      - name: Attach assets and publish the GitHub Release
         if: ${{ steps.release.outputs.release_created }}
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: ${{ steps.release.outputs.tag_name }}
-          files: |
-            argos-mcp-*.tgz
-            install.sh
-            SHA256SUMS
-            argos-*.zip
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.release.outputs.tag_name }}
+        run: |
+          gh release upload "$TAG" argos-mcp-*.tgz argos-*.zip install.sh SHA256SUMS --clobber
+          gh release edit "$TAG" --draft=false --latest
 
       # GitHub downloads only. Intentionally dormant. To go public:
       # remove `if: false` and set up auth (Trusted Publishing / OIDC, or NPM_TOKEN).
