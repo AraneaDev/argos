@@ -5,7 +5,7 @@
 import * as tls from 'node:tls';
 import * as pg from 'pg';
 import type { Client as PgClient, PoolClient } from 'pg';
-import { DatabaseAdapter } from './base.js';
+import { DatabaseAdapter, type ManagedQuery } from './base.js';
 import { usesAzureCliAuth } from '../../utils/config.js';
 import { azureCliCredential, type EntraCredential } from '../azure-credential.js';
 import {
@@ -42,6 +42,7 @@ function isCredentialFailure(error: unknown): boolean {
  *
  */
 export class PostgreSQLAdapter extends DatabaseAdapter {
+  private readonly failed = new WeakSet<PgClient>();
   private _pool?: pg.Pool;
   private credential?: Promise<EntraCredential>;
 
@@ -71,7 +72,14 @@ export class PostgreSQLAdapter extends DatabaseAdapter {
   // Connection Management
   // ============================================================================
 
-  private getPool(): pg.Pool {
+  /** Azure CLI authentication always requires verified TLS. */
+  override requiresTls(): boolean {
+    return (
+      usesAzureCliAuth(this.config) || this.parseConfigValue(this.config.ssl, 'boolean', false)
+    );
+  }
+
+  private getPool(managed = false): pg.Pool {
     if (!this._pool) {
       const host = this.config.host as string;
       const database = this.config.database as string;
@@ -97,7 +105,7 @@ export class PostgreSQLAdapter extends DatabaseAdapter {
         // Server-side cancellation: PostgreSQL aborts a query that runs longer than
         // this, so a runaway query cannot tie up the connection indefinitely.
         statement_timeout: statementTimeout,
-        query_timeout: statementTimeout,
+        query_timeout: managed ? 0 : statementTimeout,
       };
 
       if (azureCli) {
@@ -107,8 +115,7 @@ export class PostgreSQLAdapter extends DatabaseAdapter {
         poolConfig.ssl = this.verifiedTls();
       } else if (this.config.ssl !== undefined) {
         // Mirror the same SSL branches as the old connect() to avoid behavior change
-        const sslEnabled = this.parseConfigValue(this.config.ssl, 'boolean', false);
-        if (sslEnabled) {
+        if (this.requiresTls()) {
           const sslVerify = this.verifyServerCertificate();
           poolConfig.ssl = sslVerify ? this.verifiedTls() : { rejectUnauthorized: false };
         } else {
@@ -117,6 +124,15 @@ export class PostgreSQLAdapter extends DatabaseAdapter {
       }
 
       this._pool = new pg.Pool(poolConfig);
+      // pg-pool removes its idle error listener at checkout. Subscribe once per
+      // physical client, before handoff, and keep it through release and drain.
+      this._pool.on('connect', (client) => {
+        client.on('error', () => this.failed.add(client));
+      });
+      // Idle errors are also forwarded by the pool after it removes the client.
+      this._pool.on('error', (_error, client) => {
+        if (client) this.failed.add(client);
+      });
     }
     return this._pool;
   }
@@ -139,20 +155,23 @@ export class PostgreSQLAdapter extends DatabaseAdapter {
   /**
    *
    */
-  async connect(): Promise<DatabaseConnection> {
+  async connect(options?: {
+    managed?: boolean;
+    existingOnly?: boolean;
+  }): Promise<DatabaseConnection> {
     const azureCli = usesAzureCliAuth(this.config);
     this.validateConfig(
       azureCli ? ['host', 'database', 'username'] : ['host', 'database', 'username', 'password']
     );
     try {
-      const client: PoolClient = await this.getPool().connect();
+      const client: PoolClient = await this.getPool(options?.managed).connect();
       if (this.config.read_only_session) {
         try {
           // Database-enforced: any write in this session fails with
           // "cannot execute ... in a read-only transaction".
           await client.query('SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY');
         } catch (error) {
-          client.release();
+          client.release(true);
           throw error;
         }
       }
@@ -174,7 +193,7 @@ export class PostgreSQLAdapter extends DatabaseAdapter {
   async disconnect(connection: DatabaseConnection): Promise<void> {
     try {
       const poolClient = connection as PoolClient;
-      poolClient.release();
+      poolClient.release(this.failed.has(poolClient));
     } catch (error) {
       throw this.createError('Failed to release PostgreSQL connection to pool', error as Error);
     }
@@ -198,7 +217,7 @@ export class PostgreSQLAdapter extends DatabaseAdapter {
       const pgClient = connection as PgClient & {
         connection?: { stream?: { destroyed?: boolean } };
       };
-      if (!pgClient?.connection?.stream) return false;
+      if (this.failed.has(pgClient) || !pgClient?.connection?.stream) return false;
       return pgClient.connection.stream.destroyed !== true;
     } catch {
       return false;
@@ -215,12 +234,31 @@ export class PostgreSQLAdapter extends DatabaseAdapter {
   async executeQuery(
     connection: DatabaseConnection,
     query: string,
-    params: unknown[] = []
+    params: unknown[] = [],
+    managed?: ManagedQuery
   ): Promise<QueryResult> {
     const startTime = Date.now();
 
     try {
       const pgClient = connection as PgClient;
+      if (managed) {
+        // A pg callback forces row accumulation, including the callback added by
+        // pg's client timeout. The managed service owns that timer, statement_timeout
+        // remains active on the database.
+        return await new Promise<QueryResult>((resolve, reject) => {
+          const kept: Record<string, unknown>[] = [];
+          let count = 0;
+          const stream = new pg.Query(query, params);
+          stream.on('row', (row) => {
+            if (count++ < managed.limit) kept.push(row);
+          });
+          stream.on('error', reject);
+          stream.on('end', () =>
+            resolve(this.buildStreamedResult(kept, count, count > kept.length, startTime, query))
+          );
+          pgClient.query(stream);
+        });
+      }
       const result = await pgClient.query(query, params);
 
       return this.normalizeQueryResult(result, startTime, undefined, query);

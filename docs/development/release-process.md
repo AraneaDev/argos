@@ -123,13 +123,10 @@ containing:
 
 - the version bump in `package.json` and `.release-please-manifest.json`
 - the generated `CHANGELOG.md` entry
-- rewritten version references in `src/types/index.ts`, `README.md`,
+- rewritten version references in `src/types/index.ts`, `plugin/.claude-plugin/plugin.json`,
   `docs/api/typescript-api.md`, and `docs/tutorials/01-installation.md`
 
-Those four files are listed in `release-please-config.json` and each carries an
-`x-release-please-version` annotation. If you add another place the version
-appears, annotate it and register it there — otherwise `npm run validate-docs`
-will fail on the next release.
+The extra files are registered in `release-please-config.json`. Generic files carry release-please version markers.
 
 Review the changelog entry as you would any other diff. This is the moment to
 correct a misleading commit subject, since it is what users will read.
@@ -147,15 +144,13 @@ or an `NPM_TOKEN`.
 
 ### Quality gates
 
-Everything below runs before a release can be cut, on every pull request via
-`.github/workflows/ci.yml`, and locally on `git push` via the `pre-push` hook:
+Run these checks locally before release.
 
 ```bash
-npm run validate       # lint:check + format:check + type-check + test
-npm run validate-docs  # version references across README and docs
-npm run build          # must emit dist/cli.js (plus the dist/index.js and dist/setup.js aliases)
+npm run validate
+npm run build
+npm run validate-docs
 ```
-
 
 ## Hotfix Release Process
 

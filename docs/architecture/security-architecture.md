@@ -1,5 +1,8 @@
 # Security Architecture
 
+> **Legacy Argos 6 guide.**
+> These instructions apply to the older INI workflow. For managed Argos, see [installation](../install.md), [migration](../commands.md), [connections](../connections.md) and [MCP tools](../api/mcp-tools-reference.md).
+
 The Argos implements a comprehensive, multi-layered security architecture designed to protect database assets while providing secure access to Claude Code. This document details the security model, threat analysis, and protective mechanisms.
 
 ## Security Philosophy

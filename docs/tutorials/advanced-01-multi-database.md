@@ -1,5 +1,8 @@
 # Advanced Tutorial 1: Multi-Database Configuration
 
+> **Legacy Argos 6 guide.**
+> These instructions apply to the older INI workflow. For managed Argos, see [installation](../install.md), [migration](../commands.md), [connections](../connections.md) and [MCP tools](../api/mcp-tools-reference.md).
+
 ## Overview
 
 This advanced tutorial demonstrates how to configure and manage multiple database connections within a single Argos instance. You'll learn advanced connection patterns, cross-database queries, data federation strategies, and performance optimization techniques for multi-database environments.

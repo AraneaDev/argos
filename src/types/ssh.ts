@@ -13,6 +13,7 @@ export interface SSHConnectionConfig {
   host: string;
   port: number;
   username: string;
+  agent?: string;
   password?: string;
   privateKey?: Buffer | string;
   passphrase?: string;
@@ -123,7 +124,7 @@ export function validateSSHConfig(config: SSHConnectionConfig): SSHTunnelValidat
     errors.push('SSH username is required');
   }
 
-  if (!config.password && !config.privateKey) {
+  if (!config.password && !config.privateKey && !config.agent) {
     errors.push('Either password or private key must be provided');
   }
 

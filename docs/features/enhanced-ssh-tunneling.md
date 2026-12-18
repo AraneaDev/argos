@@ -1,5 +1,8 @@
 # Enhanced SSH Tunnel Port Management
 
+> **Legacy Argos 6 guide.**
+> These instructions apply to the older INI workflow. For managed Argos, see [installation](../install.md), [migration](../commands.md), [connections](../connections.md) and [MCP tools](../api/mcp-tools-reference.md).
+
 ## Implementation Status
 
 - **Fully Implemented**: Smart port detection, database-specific port suggestions, conflict resolution, enhanced tunnel creation

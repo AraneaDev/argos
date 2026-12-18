@@ -5,7 +5,7 @@
  *
  * Pure: the model in, blocks out.
  */
-import type { EditorState } from '../../types'
+import type { EditorState } from './legacy'
 import type { Arrangement, Block, Section } from './cards'
 import type { ConnectionView } from './contract'
 import { CARD_ICON, mark, OUTCOME } from './marks'

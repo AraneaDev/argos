@@ -1,5 +1,8 @@
 # JSON Schemas Reference
 
+> **Legacy Argos 6 guide.**
+> These instructions apply to the older INI workflow. For managed Argos, see [installation](../install.md), [migration](../commands.md), [connections](../connections.md) and [MCP tools](../api/mcp-tools-reference.md).
+
 This document provides comprehensive JSON schema definitions for all request and response formats used in the Argos.
 
 ## Table of Contents

@@ -2,13 +2,14 @@
  * MySQL Database Adapter
  */
 
+import { createConnection, isIP } from 'node:net';
 import * as mysql from 'mysql2/promise';
 import type {
   Connection as MySQLConnection,
   Pool as MySQLPool,
   PoolConnection as MySQLPoolConnection,
 } from 'mysql2/promise';
-import { DatabaseAdapter } from './base.js';
+import { DatabaseAdapter, type ManagedQuery } from './base.js';
 import { MYSQL_PRIVILEGE_QUERY, mysqlPrivileges, type PrivilegeReport } from '../privileges.js';
 import type {
   DatabaseConnection,
@@ -28,6 +29,7 @@ import type {
  * streaming — exposed as `.connection` on a promise pool connection.
  */
 interface MySQLStreamingConnection {
+  execute: MySQLStreamingConnection['query'];
   query: (sql: string, values?: unknown[]) => { stream: (opts?: unknown) => NodeJS.ReadableStream };
 }
 
@@ -41,6 +43,18 @@ export class MySQLAdapter extends DatabaseAdapter {
   // Connection Management
   // ============================================================================
 
+  private azureHost(): string | undefined {
+    // SSH replaces the socket address. Keep the original host's TLS policy and login.
+    return [this.config.host, this.config.tls_servername].find(
+      (host) => host && /\.(?:mariadb|mysql)\.database\.azure\.com/i.test(host)
+    );
+  }
+
+  /** Azure MySQL and MariaDB require TLS even with password authentication. */
+  override requiresTls(): boolean {
+    return Boolean(this.azureHost()) || this.parseConfigValue(this.config.ssl, 'boolean', false);
+  }
+
   private getPool(): MySQLPool {
     if (!this._pool) {
       const host = this.config.host as string;
@@ -48,9 +62,10 @@ export class MySQLAdapter extends DatabaseAdapter {
       const username = this.config.username as string;
       const password = this.config.password as string;
 
+      const port = this.parseConfigValue(this.config.port, 'number', 3306);
       const poolConfig: mysql.PoolOptions = {
         host,
-        port: this.parseConfigValue(this.config.port, 'number', 3306),
+        port,
         database,
         user: username,
         password,
@@ -59,25 +74,28 @@ export class MySQLAdapter extends DatabaseAdapter {
         connectTimeout: this.connectionTimeout,
       };
 
-      // Handle SSL configuration. No presence check is needed: parseConfigValue
-      // already maps an absent or null value to the default, so guarding on
-      // `!== undefined` only restated what the next line does.
-      const sslEnabled = this.parseConfigValue(this.config.ssl, 'boolean', false);
-      if (sslEnabled) {
-        poolConfig.ssl = { rejectUnauthorized: this.verifyServerCertificate() };
-      }
-
-      // Azure MariaDB/MySQL: force SSL and rewrite username to user@server
-      if (
-        host.includes('.mariadb.database.azure.com') ||
-        host.includes('.mysql.database.azure.com')
-      ) {
-        const sslVerify = this.verifyServerCertificate();
-        poolConfig.ssl = { rejectUnauthorized: sslVerify };
-        if (!username.includes('@')) {
-          const serverName = host.split('.')[0];
-          poolConfig.user = `${username}@${serverName}`;
+      if (this.requiresTls()) {
+        const verify = this.verifyServerCertificate();
+        const identity = this.config.tls_servername ?? host;
+        // mysql2 omits servername for IP literals. With its preconnected
+        // socket Node can then verify against localhost instead of the IP.
+        if (verify && (!identity || isIP(identity)))
+          throw Error('Use a DNS name for verified MySQL TLS');
+        poolConfig.ssl = verify
+          ? { rejectUnauthorized: true, verifyIdentity: true }
+          : { rejectUnauthorized: false };
+        if (identity !== host) {
+          // mysql2 derives both SNI and the verified name from host. Only
+          // the transport connects to the SSH tunnel's local address.
+          poolConfig.host = identity;
+          poolConfig.stream = () =>
+            createConnection({ host, port, noDelay: true, keepAlive: true });
         }
+      }
+      const azureHost = this.azureHost();
+      if (azureHost && !username.includes('@')) {
+        const serverName = azureHost.split('.')[0];
+        poolConfig.user = `${username}@${serverName}`;
       }
 
       this._pool = mysql.createPool(poolConfig);
@@ -192,10 +210,11 @@ export class MySQLAdapter extends DatabaseAdapter {
   async executeQuery(
     connection: DatabaseConnection,
     query: string,
-    params: unknown[] = []
+    params: unknown[] = [],
+    managed?: ManagedQuery
   ): Promise<QueryResult> {
     const startTime = Date.now();
-    const cap = this.getMaxRows();
+    const cap = managed?.limit ?? this.getMaxRows();
     const mysqlConn = connection as MySQLConnection;
 
     // Stream rows and retain only up to maxRows so a huge result set never fully
@@ -205,6 +224,7 @@ export class MySQLAdapter extends DatabaseAdapter {
     const core = (mysqlConn as unknown as { connection?: MySQLStreamingConnection }).connection;
 
     if (!core || typeof core.query !== 'function') {
+      if (managed) throw Error('Streaming required');
       try {
         const [rows, fields] = await mysqlConn.execute(
           query,
@@ -234,13 +254,17 @@ export class MySQLAdapter extends DatabaseAdapter {
 
       let stream: NodeJS.ReadableStream;
       try {
-        stream = core.query(query, (params ?? []) as unknown[]).stream();
+        stream =
+          managed && params.length
+            ? core.execute(query, params).stream()
+            : core.query(query, params).stream();
       } catch (err) {
         finish(err as Error);
         return;
       }
 
       stream.on('data', (row: Record<string, unknown>) => {
+        if (managed && row.constructor?.name === 'ResultSetHeader') return;
         observed++;
         if (kept.length < cap) kept.push(row);
         else truncated = true;

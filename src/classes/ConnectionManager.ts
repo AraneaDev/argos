@@ -2,7 +2,9 @@
  * Database Connection Manager
  */
 
+import { managedSshBind } from '../utils/managed-ssh.js';
 import { EventEmitter } from 'events';
+import { closeBy, closeDeadline } from '../utils/close-deadline.js';
 import { createHash } from 'crypto';
 import type {
   DatabaseConfig,
@@ -27,7 +29,6 @@ import {
   recordSuccess,
 } from '../utils/circuit-breaker.js';
 import { CircuitOpenError, sanitizeError } from '../utils/error-handler.js';
-import { writeAuditLog } from '../utils/audit-logger.js';
 import {
   isPrivilegeReport,
   privilegeWarning,
@@ -93,6 +94,7 @@ async function withRetry<T>(
  *
  */
 export class ConnectionManager extends EventEmitter {
+  private opening?: Promise<ConnectionInfo>;
   private connections = new Map<string, ConnectionInfo>();
   private adapters = new Map<string, DatabaseAdapter>();
   private databases: Record<string, DatabaseConfig> = {};
@@ -106,12 +108,27 @@ export class ConnectionManager extends EventEmitter {
   constructor(
     sshTunnelManager: EnhancedSSHTunnelManager,
     metrics?: MetricsManager,
-    queryCache?: QueryCache
+    queryCache?: QueryCache,
+    private readonly managed?: {
+      diagnostic?: (
+        stage: 'ssh' | 'tls-required' | 'connected' | 'failed',
+        error?: unknown
+      ) => void;
+      signal: AbortSignal;
+      resolve: () => Promise<DatabaseConfig>;
+      maxBatchSize: number;
+      id: string;
+    }
   ) {
     super();
     this.sshTunnelManager = sshTunnelManager;
     this.metrics = metrics;
     this.queryCache = queryCache;
+  }
+
+  private assertCurrent(dbName: string) {
+    if (this.managed && (this.managed.signal.aborted || this.managed.id !== dbName))
+      throw Error('Connection revision changed');
   }
 
   private getCircuit(dbName: string): CircuitBreakerState {
@@ -194,6 +211,27 @@ export class ConnectionManager extends EventEmitter {
    * Create a new database connection
    */
   async createConnection(dbName: string, config: DatabaseConfig): Promise<ConnectionInfo> {
+    this.assertCurrent(dbName);
+    const closing = this.closing.get(dbName);
+    if (closing) {
+      await closing;
+      this.assertCurrent(dbName);
+    }
+    if (!this.managed) return this.openConnection(dbName, config);
+    // Track direct opens and lazy gets alike so retirement can drain either.
+    this.opening ??= this.openConnection(dbName, config).finally(() => {
+      this.opening = undefined;
+    });
+    return this.opening;
+  }
+
+  private async openConnection(dbName: string, config: DatabaseConfig): Promise<ConnectionInfo> {
+    if (this.managed) {
+      config = await this.managed.resolve();
+      this.assertCurrent(dbName);
+      if (config.ssh_host)
+        config = { ...config, ssh_local_host: managedSshBind(config.ssh_local_host) };
+    }
     try {
       this.logger.info(`Creating connection to database '${dbName}'`, {
         type: config.type,
@@ -239,6 +277,7 @@ export class ConnectionManager extends EventEmitter {
             if (this.sshTunnelManager.hasTunnel(dbName)) {
               this.logger.warning(`Existing tunnel for '${dbName}' is unhealthy, recreating...`);
               await this.sshTunnelManager.closeTunnel(dbName);
+              this.assertCurrent(dbName);
             }
 
             // Create new tunnel only if none exists or previous was unhealthy
@@ -251,6 +290,7 @@ export class ConnectionManager extends EventEmitter {
                     ? config.ssh_port
                     : parseInt(String(config.ssh_port || 22), 10),
                 username: config.ssh_username!,
+                agent: config.ssh_agent,
                 password: config.ssh_password,
                 privateKey: config.ssh_private_key,
                 passphrase: config.ssh_passphrase,
@@ -281,6 +321,7 @@ export class ConnectionManager extends EventEmitter {
             });
           }
 
+          this.managed?.diagnostic?.('ssh');
           // Update config to use tunnel
           actualConfig = {
             ...config,
@@ -303,9 +344,22 @@ export class ConnectionManager extends EventEmitter {
       // Establish database connection
       let connection: DatabaseConnection;
       try {
-        connection = await adapter.connect();
+        this.assertCurrent(dbName);
+        if (this.managed?.diagnostic && adapter.requiresTls())
+          this.managed.diagnostic('tls-required');
+        connection = this.managed?.diagnostic
+          ? await adapter.connect({ existingOnly: true })
+          : this.managed && ['postgresql', 'postgres'].includes(config.type)
+            ? await adapter.connect({ existingOnly: false, managed: true })
+            : await adapter.connect();
+        this.managed?.diagnostic?.('connected');
         this.logger.info(`Database connection established for '${dbName}'`);
       } catch (error) {
+        if (this.managed) {
+          this.managed.diagnostic?.('failed', error);
+          const pool = adapter as DatabaseAdapter & { destroyPool?: () => Promise<void> };
+          await pool.destroyPool?.().catch(() => undefined);
+        }
         // Clean up SSH tunnel if connection failed
         if (config.ssh_host) {
           await this.sshTunnelManager.closeTunnel(dbName);
@@ -326,10 +380,15 @@ export class ConnectionManager extends EventEmitter {
         });
       }
 
+      if (this.managed?.signal.aborted) {
+        await this.discardUnpublished(dbName, config, adapter, connection);
+        throw Error('Connection revision changed');
+      }
+
       // The database role is the boundary, the filter a second net: check the role once per
       // connection, before the connection is published, so no caller can be handed it while
       // require_readonly_role is still deciding.
-      if (config.select_only) {
+      if (config.select_only || this.managed?.diagnostic) {
         const probe = await this.runPrivilegeProbe(dbName, adapter, connection);
         if (config.require_readonly_role && !(isPrivilegeReport(probe) && !probe.canWrite)) {
           await this.discardUnpublished(dbName, config, adapter, connection);
@@ -344,6 +403,10 @@ export class ConnectionManager extends EventEmitter {
         }
       }
 
+      if (this.managed?.signal.aborted) {
+        await this.discardUnpublished(dbName, config, adapter, connection);
+        throw Error('Connection revision changed');
+      }
       // Store connection info
       const connectionInfo: ConnectionInfo = {
         connection,
@@ -358,6 +421,13 @@ export class ConnectionManager extends EventEmitter {
 
       return connectionInfo;
     } catch (error) {
+      // Driver and tunnel failures may quote the private material they received.
+      if (this.managed) {
+        this.assertCurrent(dbName);
+        throw new ConnectionError('Connection failed. Run the connection test.', {
+          database: dbName,
+        });
+      }
       if (error instanceof ConnectionError) {
         throw error;
       }
@@ -398,11 +468,12 @@ export class ConnectionManager extends EventEmitter {
     } catch (error) {
       // Driver errors can carry hosts, users or connection strings: the stored text reaches clients.
       probe = { error: sanitizeError(error), checkedAt: new Date().toISOString() };
-      this.logger.info(`Could not check the privileges of '${dbName}'`, { error: probe.error });
+      if (!this.managed)
+        this.logger.info(`Could not check the privileges of '${dbName}'`, { error: probe.error });
     }
     this.privileges.set(dbName, probe);
     const warning = privilegeWarning(probe);
-    if (warning) this.logger.warning(`Database '${dbName}': ${warning}`);
+    if (warning && !this.managed) this.logger.warning(`Database '${dbName}': ${warning}`);
     this.emit('privileges', dbName, probe);
     return probe;
   }
@@ -428,6 +499,7 @@ export class ConnectionManager extends EventEmitter {
 
   /** Check a select_only database's privileges again on its open (or a new) connection. */
   async checkPrivileges(dbName: string): Promise<PrivilegeProbe | undefined> {
+    this.assertCurrent(dbName);
     const config = this.getDatabaseConfig(dbName);
     if (!config?.select_only) return undefined;
     const fresh = !this.connections.has(dbName);
@@ -443,10 +515,20 @@ export class ConnectionManager extends EventEmitter {
    * Get an existing connection or create a new one
    */
   async getConnection(dbName: string): Promise<ConnectionInfo> {
+    this.assertCurrent(dbName);
     // Check if connection already exists
+    const closing = this.closing.get(dbName);
+    if (closing) {
+      await closing;
+      this.assertCurrent(dbName);
+    }
     const existing = this.connections.get(dbName);
     if (existing) {
-      return existing;
+      if (!this.adapters.has(dbName)) throw Error('No adapter found for database ' + dbName);
+      if (this.isConnected(dbName)) return existing;
+      // Only a new acquisition may replace a lost handle. Never replay a query.
+      await this.closeConnection(dbName);
+      this.assertCurrent(dbName);
     }
 
     // Check if database is registered
@@ -454,6 +536,8 @@ export class ConnectionManager extends EventEmitter {
     if (!config) {
       throw new Error(`Database ${dbName} is not registered`);
     }
+
+    if (this.managed) return this.createConnection(dbName, config);
 
     // Create new connection with retry for transient failures
     return await withRetry(
@@ -467,6 +551,7 @@ export class ConnectionManager extends EventEmitter {
    * Get database adapter
    */
   getAdapter(dbName: string): DatabaseAdapter | undefined {
+    if (this.managed?.signal.aborted) return undefined;
     return this.adapters.get(dbName);
   }
 
@@ -495,17 +580,39 @@ export class ConnectionManager extends EventEmitter {
    * Close a specific connection
    */
   async closeConnection(dbName: string): Promise<void> {
+    const existing = this.closing.get(dbName);
+    if (existing) return existing;
+    const pending = this.shutdownConnection(dbName).finally(() => {
+      this.closing.delete(dbName);
+    });
+    this.closing.set(dbName, pending);
+    return pending;
+  }
+
+  private readonly closing = new Map<string, Promise<void>>();
+
+  private async shutdownConnection(dbName: string): Promise<void> {
+    const deadline = closeDeadline();
     const connectionInfo = this.connections.get(dbName);
     const adapter = this.adapters.get(dbName);
 
     if (connectionInfo && adapter) {
       try {
-        await adapter.disconnect(connectionInfo.connection);
+        await closeBy(deadline, adapter.disconnect(connectionInfo.connection));
         this.logger.info(`Database connection closed for '${dbName}'`);
       } catch (error) {
         this.logger.error(`Error closing connection for '${dbName}'`, {
           error: (error as Error).message,
         });
+      }
+
+      // Releasing a pooled client leaves its forwarded socket open. Drain the
+      // pool before waiting for the local SSH server to finish closing.
+      try {
+        const pool = adapter as DatabaseAdapter & { destroyPool?: () => Promise<void> };
+        if (pool.destroyPool) await closeBy(deadline, pool.destroyPool());
+      } catch {
+        this.logger.error(`Error destroying connection pool for '${dbName}'`);
       }
 
       // Emit disconnection event
@@ -514,7 +621,7 @@ export class ConnectionManager extends EventEmitter {
 
     // Close SSH tunnel if exists
     try {
-      await this.sshTunnelManager.closeTunnel(dbName);
+      await this.sshTunnelManager.closeTunnel(dbName, deadline);
     } catch (error) {
       this.logger.error(`Error closing SSH tunnel for '${dbName}'`, {
         error: (error as Error).message,
@@ -530,28 +637,11 @@ export class ConnectionManager extends EventEmitter {
    * Close all connections
    */
   async closeAllConnections(): Promise<void> {
+    // Retirement aborts first. A late opening disposes its own unpublished
+    // connection and tunnel before rejecting. Its caller receives the error.
+    if (this.opening) await this.opening.catch(() => undefined);
     const dbNames = Array.from(this.connections.keys());
-    // Audit H3: capture the adapters BEFORE closeConnection deletes them from
-    // this.adapters. The previous code iterated this.adapters *after* the close
-    // loop, by which point the map was empty, so destroyPool() was never called
-    // and connection pools (with their TCP connections) were leaked on shutdown.
-    const adaptersToDestroy = Array.from(this.adapters.values());
-
-    const PER_CONNECTION_TIMEOUT = 5000;
-    const results = await Promise.allSettled(
-      dbNames.map((dbName) =>
-        Promise.race([
-          this.closeConnection(dbName),
-          new Promise<void>((_, reject) => {
-            const timer = setTimeout(
-              () => reject(new Error(`Timeout closing connection '${dbName}'`)),
-              PER_CONNECTION_TIMEOUT
-            );
-            timer.unref();
-          }),
-        ])
-      )
-    );
+    const results = await Promise.allSettled(dbNames.map((dbName) => this.closeConnection(dbName)));
 
     for (let i = 0; i < results.length; i++) {
       if (results[i].status === 'rejected') {
@@ -562,14 +652,6 @@ export class ConnectionManager extends EventEmitter {
     }
 
     this.logger.info('All database connections closed');
-
-    // Destroy connection pools on shutdown using the captured list.
-    for (const adapter of adaptersToDestroy) {
-      const poolable = adapter as unknown as { destroyPool?: () => Promise<void> };
-      if (typeof poolable.destroyPool === 'function') {
-        await poolable.destroyPool();
-      }
-    }
   }
 
   // ============================================================================
@@ -590,6 +672,7 @@ export class ConnectionManager extends EventEmitter {
   ): Promise<QueryResult> {
     // Get connection (will create if doesn't exist)
     const connectionInfo = await this.getConnection(dbName);
+    this.assertCurrent(dbName);
     const adapter = this.adapters.get(dbName);
 
     if (!adapter) {
@@ -674,6 +757,7 @@ export class ConnectionManager extends EventEmitter {
    * and optional audit logging.
    */
   async executeQuery(dbName: string, query: string, params: unknown[] = []): Promise<QueryResult> {
+    this.assertCurrent(dbName);
     // 1. Circuit breaker — fast-reject if OPEN
     const circuit = this.getCircuit(dbName);
     const decision = shouldReject(circuit, Date.now());
@@ -737,6 +821,7 @@ export class ConnectionManager extends EventEmitter {
 
       this.metrics?.recordQuery(dbName, durationMs, true);
 
+      this.assertCurrent(dbName);
       // Cache result if cacheable
       if (this.queryCache?.shouldCache(query)) {
         const ttl = this.getDatabaseConfig(dbName)?.cache_ttl_seconds ?? 60;
@@ -746,14 +831,6 @@ export class ConnectionManager extends EventEmitter {
       // Invalidate cache for mutation queries
       if (this.queryCache?.isMutation(query)) {
         this.queryCache.invalidate(dbName);
-      }
-
-      // Fire-and-forget audit log
-      const dbConfig = this.getDatabaseConfig(dbName);
-      if (dbConfig?.audit_log) {
-        writeAuditLog(dbName, query, durationMs, 'success').catch(
-          /* audit is best-effort */ () => undefined
-        );
       }
 
       return result;
@@ -787,14 +864,6 @@ export class ConnectionManager extends EventEmitter {
 
       this.metrics?.recordQuery(dbName, durationMs, false, category);
 
-      // Fire-and-forget audit log
-      const dbConfig = this.getDatabaseConfig(dbName);
-      if (dbConfig?.audit_log) {
-        writeAuditLog(dbName, query, durationMs, `error:${category}`).catch(
-          /* audit is best-effort */ () => undefined
-        );
-      }
-
       throw error;
     }
   }
@@ -807,8 +876,11 @@ export class ConnectionManager extends EventEmitter {
     queries: Array<{ query: string; params?: unknown[]; label?: string }>,
     useTransaction = false
   ): Promise<BatchResult> {
+    if (this.managed && queries.length > this.managed.maxBatchSize)
+      throw Error('Batch size limit exceeded');
     // Get connection (will create if doesn't exist)
     const connectionInfo = await this.getConnection(dbName);
+    this.assertCurrent(dbName);
     const adapter = this.adapters.get(dbName);
 
     if (!adapter) {
@@ -838,6 +910,7 @@ export class ConnectionManager extends EventEmitter {
 
       // Execute each query
       for (let i = 0; i < queries.length; i++) {
+        this.assertCurrent(dbName);
         const queryObj = queries[i];
         const queryStartTime = Date.now();
 
@@ -892,6 +965,7 @@ export class ConnectionManager extends EventEmitter {
         }
       }
 
+      this.assertCurrent(dbName);
       // Commit transaction if all succeeded
       if (transactionStarted) {
         await adapter.commitTransaction(connectionInfo.connection);
@@ -934,6 +1008,7 @@ export class ConnectionManager extends EventEmitter {
     op: () => Promise<T>,
     label = 'Operation'
   ): Promise<T> {
+    this.assertCurrent(dbName);
     const queryTimeout = this.getDatabaseConfig(dbName)?.query_timeout ?? 30000;
     let timeoutHandle: ReturnType<typeof setTimeout>;
     const timeoutPromise = new Promise<never>((_, reject) => {
@@ -964,6 +1039,7 @@ export class ConnectionManager extends EventEmitter {
   }> {
     // Get connection (will create if doesn't exist)
     const connectionInfo = await this.getConnection(dbName);
+    this.assertCurrent(dbName);
     const adapter = this.adapters.get(dbName);
 
     if (!adapter) {

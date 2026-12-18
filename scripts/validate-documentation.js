@@ -1,286 +1,124 @@
 #!/usr/bin/env node
+/** Check the release markers and the public documentation against the package build. */
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-/**
- * Documentation Validation Script
- * 
- * This script validates that documented features have corresponding implementations
- * and checks for version consistency across files.
- */
+const root = fileURLToPath(new URL('../', import.meta.url));
+const read = (file) => readFileSync(join(root, file), 'utf8');
+let passed = 0;
+const failures = [];
+function check(ok, description) {
+  if (ok) passed++;
+  else failures.push(description);
+}
 
-import fs from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
+const { version, bin } = JSON.parse(read('package.json'));
+for (const [file, pattern] of [
+  ['src/types/index.ts', /SERVER_VERSION = '([^']+)'/],
+  ['docs/api/typescript-api.md', /as of v(\d+\.\d+\.\d+)/],
+  ['docs/tutorials/01-installation.md', /Argos v(\d+\.\d+\.\d+)/],
+]) {
+  check(pattern.exec(read(file))?.[1] === version, file + ' should report ' + version);
+}
+check(
+  JSON.parse(read('plugin/.claude-plugin/plugin.json')).version === version,
+  'Plugin version drift'
+);
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const PROJECT_ROOT = path.dirname(__dirname);
-
-// Color codes for console output
-const colors = {
-  green: '\x1b[32m',
-  red: '\x1b[31m',
-  yellow: '\x1b[33m',
-  blue: '\x1b[34m',
-  reset: '\x1b[0m'
-};
-
-/**
- * Main validation function
- */
-async function validateDocumentation() {
-  console.log(`${colors.blue}[SEARCH] Documentation Validation Starting...${colors.reset}\n`);
-
-  const results = {
-    passed: 0,
-    failed: 0,
-    warnings: 0
-  };
-
-  // Test 1: Version Consistency
-  console.log('[LIST] Checking version consistency...');
-  await checkVersionConsistency(results);
-
-  // Test 2: Setup Script Features
-  console.log('\n[LIST] Validating setup script features...');
-  await validateSetupFeatures(results);
-
-  // Test 3: MCP Tools Documentation
-  console.log('\n[LIST] Validating MCP tools documentation...');
-  await validateMCPTools(results);
-
-  // Test 4: Configuration Examples
-  console.log('\n[LIST] Validating configuration examples...');
-  await validateConfigurationExamples(results);
-
-  // Summary
-  console.log('\n' + '='.repeat(50));
-  console.log(`${colors.blue}[STATS] Validation Summary:${colors.reset}`);
-  console.log(`  [OK] Passed: ${colors.green}${results.passed}${colors.reset}`);
-  console.log(`  [FAIL] Failed: ${colors.red}${results.failed}${colors.reset}`);
-  console.log(`  [WARN]  Warnings: ${colors.yellow}${results.warnings}${colors.reset}`);
-  
-  if (results.failed === 0) {
-    console.log(`\n${colors.green} All validation checks passed!${colors.reset}`);
-    process.exit(0);
-  } else {
-    console.log(`\n${colors.red}[FAIL] ${results.failed} validation check(s) failed.${colors.reset}`);
-    process.exit(1);
+for (const name of ['argos', 'argos-setup', 'argos-mcp']) {
+  check(
+    bin[name] && existsSync(join(root, bin[name])),
+    'Missing binary ' + name + ' (run npm run build)'
+  );
+}
+for (const component of [
+  'setup',
+  'setup/cli',
+  'ui/menu',
+  'ui/connections',
+  'management/controller',
+  'management/file-pages',
+  'terminal/run',
+  'terminal/management',
+  'tools/tool-definitions',
+]) {
+  for (const file of ['src/' + component + '.ts', 'dist/' + component + '.js']) {
+    check(existsSync(join(root, file)), 'Missing ' + file + ' (run npm run build)');
   }
 }
 
-/**
- * Check version consistency across files
- */
-async function checkVersionConsistency(results) {
-  try {
-    // Read package.json version
-    const packageJson = JSON.parse(fs.readFileSync(path.join(PROJECT_ROOT, 'package.json'), 'utf8'));
-    const expectedVersion = packageJson.version;
-    
-    console.log(`  [PKG] Package version: ${expectedVersion}`);
+const reference = read('docs/api/mcp-tools-reference.md');
+if (existsSync(join(root, 'dist/tools/tool-definitions.js'))) {
+  const { managedTools } = await import('../dist/tools/tool-definitions.js');
+  const expected = managedTools()
+    .map((tool) => tool.name)
+    .sort();
+  const actual = [...reference.matchAll(/^\| `(sql_\w+)` \|/gm)].map((match) => match[1]).sort();
+  check(
+    JSON.stringify(expected) === JSON.stringify(actual),
+    'The MCP reference table must document exactly ' + expected.join(', ')
+  );
+}
+for (const name of [
+  'sql_add_database',
+  'sql_update_database',
+  'sql_remove_database',
+  'sql_get_config',
+  'sql_set_mcp_configurable',
+]) {
+  check(reference.includes('`' + name + '`'), 'Missing MCP retirement notice for ' + name);
+}
+for (const claim of [
+  'Advanced index suggestions',
+  'detailed complexity scoring',
+  'comprehensive optimization analysis',
+]) {
+  check(!reference.includes(claim), 'Unimplemented performance claim in MCP reference: ' + claim);
+}
 
-    // Check files that should contain version references.
-    // The README deliberately is not one of them: its title carries no version, matching the
-    // sibling MCP repos, and the live Release badge reports the released version instead of a
-    // hand-maintained string that can drift.
-    const filesToCheck = [
-      { file: 'src/types/index.ts', pattern: /SERVER_VERSION = '([^']+)'/g, name: 'SERVER_VERSION' },
-      { file: 'docs/api/typescript-api.md', pattern: /as of v([0-9]+\.[0-9]+\.[0-9]+)\.?\s/g, name: 'TypeScript API docs' },
-      { file: 'docs/tutorials/01-installation.md', pattern: /Argos v([0-9.]+)/g, name: 'Installation tutorial' }
-    ];
+for (const file of ['README.md', 'docs/install.md']) {
+  const content = read(file);
+  const init = content.indexOf('setup --encrypt');
+  check(
+    init >= 0 && content.indexOf('claude mcp add') > init,
+    file + ' must explain encryption before registering the service'
+  );
+}
+const commands = read('docs/commands.md');
+for (const option of [
+  'setup --config',
+  '--managed-home',
+  'install-plugin',
+  'serve',
+  'doctor',
+  'connections',
+  'schema',
+]) {
+  check(commands.includes(option), 'Missing CLI documentation for ' + option);
+}
 
-    for (const { file, pattern, name } of filesToCheck) {
-      const filePath = path.join(PROJECT_ROOT, file);
-      
-      if (!fs.existsSync(filePath)) {
-        console.log(`  [WARN]  File not found: ${file}`);
-        results.warnings++;
-        continue;
-      }
-
-      const content = fs.readFileSync(filePath, 'utf8');
-      const matches = [...content.matchAll(pattern)];
-      
-      if (matches.length === 0) {
-        console.log(`  [FAIL] No version found in ${name}`);
-        results.failed++;
-      } else {
-        const foundVersion = matches[0][1];
-        if (foundVersion === expectedVersion) {
-          console.log(`  [OK] ${name}: ${foundVersion}`);
-          results.passed++;
-        } else {
-          console.log(`  [FAIL] ${name}: Expected ${expectedVersion}, found ${foundVersion}`);
-          results.failed++;
-        }
-      }
-    }
-  } catch (error) {
-    console.log(`  [FAIL] Error checking version consistency: ${error.message}`);
-    results.failed++;
+const pages = readdirSync(join(root, 'docs'), { recursive: true })
+  .filter((file) => file.endsWith('.md') && !/^(superpowers|audits)[/\\]/.test(file))
+  .map((file) => join('docs', file));
+for (const file of ['README.md', 'CONTRIBUTING.md', ...pages]) {
+  const content = read(file);
+  for (const link of content.matchAll(/\]\(([^)#?\s]+)(?:[#?][^)]*)?\)/g)) {
+    if (/^(?:[a-z]+:|\/)/i.test(link[1])) continue;
+    const target = resolve(root, dirname(file), decodeURIComponent(link[1]));
+    check(existsSync(target), file + ' links to missing ' + relative(root, target));
+  }
+  if (content.split(/\r?\n/).slice(0, 4).includes('> **Legacy Argos 6 guide.**')) continue;
+  for (const block of content.matchAll(/^```(?:bash|sh|shell|ini|json)?\s*\n([\s\S]*?)^```/gm)) {
+    const sample = block[1].replace(/\\\r?\n/g, ' ');
+    const retired =
+      /--config-template|sql-mcp-encrypt|updateSecurityConfig|--profile=|\[database\.|(?:argos|\$argos"|cli\.js)\s+(?:query|history|result|pins?|unpin)\b|(?:serve|install-plugin)\b.*--config\b/;
+    check(!retired.test(sample), file + ' contains a retired setup or CLI example');
   }
 }
 
-/**
- * Validate setup script features
- */
-async function validateSetupFeatures(results) {
-  try {
-    // Check if setup script exists and is buildable
-    const setupPath = path.join(PROJECT_ROOT, 'src/setup.ts');
-    const distSetupPath = path.join(PROJECT_ROOT, 'dist/setup.js');
-    
-    if (!fs.existsSync(setupPath)) {
-      console.log('  [FAIL] Setup script source not found');
-      results.failed++;
-      return;
-    }
-    
-    if (!fs.existsSync(distSetupPath)) {
-      console.log('  [FAIL] Setup script not built (run npm run build)');
-      results.failed++;
-      return;
-    }
-    
-    console.log('  [OK] Setup script exists and is built');
-    results.passed++;
-    
-    // Check if setup UI has been cleaned up (should not have excessive debug output)
-    const setupUIPath = path.join(PROJECT_ROOT, 'src/utils/setup-ui.ts');
-    if (fs.existsSync(setupUIPath)) {
-      const content = fs.readFileSync(setupUIPath, 'utf8');
-      
-      // Check that debug output is conditional
-      if (content.includes('process.env.DEBUG_SETUP')) {
-        console.log('  [OK] Setup UI has conditional debug output');
-        results.passed++;
-      } else {
-        console.log('  [WARN]  Setup UI might have unconditional debug output');
-        results.warnings++;
-      }
-    }
-  } catch (error) {
-    console.log(`  [FAIL] Error validating setup features: ${error.message}`);
-    results.failed++;
-  }
-}
-
-/**
- * Validate MCP tools documentation
- */
-async function validateMCPTools(results) {
-  try {
-    const toolsDocPath = path.join(PROJECT_ROOT, 'docs/api/mcp-tools-reference.md');
-    
-    if (!fs.existsSync(toolsDocPath)) {
-      console.log('  [FAIL] MCP tools reference documentation not found');
-      results.failed++;
-      return;
-    }
-    
-    const content = fs.readFileSync(toolsDocPath, 'utf8');
-    
-    // Check for implementation status labels
-    if (content.includes('[WIP] **Basic Implementation**')) {
-      console.log('  [OK] Contains implementation status indicators');
-      results.passed++;
-    } else {
-      console.log('  [WARN]  Missing implementation status indicators');
-      results.warnings++;
-    }
-    
-    // Check for proper caveats about planned features
-    if (content.includes('planned for future releases')) {
-      console.log('  [OK] Contains appropriate future feature caveats');
-      results.passed++;
-    } else {
-      console.log('  [WARN]  Missing future feature caveats');
-      results.warnings++;
-    }
-    
-    // Ensure it doesn't claim non-existent advanced features
-    const problematicClaims = [
-      'Advanced index suggestions',
-      'detailed complexity scoring',
-      'comprehensive optimization analysis'
-    ];
-    
-    let hasProblematicClaims = false;
-    for (const claim of problematicClaims) {
-      if (content.includes(claim)) {
-        console.log(`  [FAIL] Contains unimplemented feature claim: "${claim}"`);
-        results.failed++;
-        hasProblematicClaims = true;
-      }
-    }
-    
-    if (!hasProblematicClaims) {
-      console.log('  [OK] No unimplemented feature claims found');
-      results.passed++;
-    }
-    
-  } catch (error) {
-    console.log(`  [FAIL] Error validating MCP tools documentation: ${error.message}`);
-    results.failed++;
-  }
-}
-
-/**
- * Validate configuration examples
- */
-async function validateConfigurationExamples(results) {
-  try {
-    const configDocPath = path.join(PROJECT_ROOT, 'docs/guides/configuration-guide.md');
-    
-    if (!fs.existsSync(configDocPath)) {
-      console.log('  [FAIL] Configuration guide not found');
-      results.failed++;
-      return;
-    }
-    
-    const content = fs.readFileSync(configDocPath, 'utf8');
-    
-    // Check that unimplemented features are properly marked
-    if (content.includes('Advanced Configuration (Planned Features)')) {
-      console.log('  [OK] Unimplemented features properly marked as planned');
-      results.passed++;
-    } else {
-      console.log('  [WARN]  Advanced features not properly marked as planned');
-      results.warnings++;
-    }
-    
-    // Ensure problematic command examples are removed
-    const problematicCommands = [
-      '--config-template',
-      'sql-mcp-encrypt',
-      'updateSecurityConfig',
-      '--profile='
-    ];
-    
-    let hasProblematicCommands = false;
-    for (const command of problematicCommands) {
-      if (content.includes(command) && !content.includes('planned for future')) {
-        console.log(`  [FAIL] Contains unimplemented command: "${command}"`);
-        results.failed++;
-        hasProblematicCommands = true;
-      }
-    }
-    
-    if (!hasProblematicCommands) {
-      console.log('  [OK] No unimplemented command examples found');
-      results.passed++;
-    }
-    
-  } catch (error) {
-    console.log(`  [FAIL] Error validating configuration examples: ${error.message}`);
-    results.failed++;
-  }
-}
-
-// Run validation if this script is executed directly
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  validateDocumentation().catch(error => {
-    console.error(`${colors.red}[FAIL] Validation script failed: ${error.message}${colors.reset}`);
-    process.exit(1);
-  });
-}
+for (const failure of failures) console.error('[FAIL] ' + failure);
+console.log(
+  'Documentation checks for ' + version + ': ' + passed + ' passed, ' + failures.length + ' failed'
+);
+if (failures.length) process.exitCode = 1;

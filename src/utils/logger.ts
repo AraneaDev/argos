@@ -5,6 +5,7 @@ import { createWriteStream, existsSync, unlinkSync, renameSync, chmodSync } from
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import type { WriteStream } from 'fs';
+import { redactAssignments } from './error-handler.js';
 
 /**
  * Scrub only secret-shaped substrings from a log MESSAGE string (defense in depth,
@@ -14,13 +15,11 @@ import type { WriteStream } from 'fs';
  * written even if accidentally interpolated into a message.
  */
 function scrubSecretsFromMessage(message: string): string {
-  return message
-    .replace(/-----BEGIN [^-]+-----[\s\S]*?-----END [^-]+-----/g, '[REDACTED KEY]')
-    .replace(/\bBearer\s+[A-Za-z0-9._~+/-]+=*/gi, 'Bearer [REDACTED]')
-    .replace(
-      /(password|passwd|pwd|passphrase|token|secret|api[_-]?key|authorization|credentials?)\s*[=:]\s*[^\s,;]+/gi,
-      '$1=[REDACTED]'
-    );
+  return redactAssignments(
+    message
+      .replace(/-----BEGIN [^-]+-----[\s\S]*?-----END [^-]+-----/g, '[REDACTED KEY]')
+      .replace(/\bBearer\s+[A-Za-z0-9._~+/-]+=*/gi, 'Bearer [REDACTED]')
+  );
 }
 
 const _currentFile = fileURLToPath(import.meta.url);
@@ -49,12 +48,21 @@ const SECRET_KEY_PATTERNS = [
  * Deep-redact secret-looking fields in an arbitrary log context value.
  */
 function redactSecretsDeep(value: unknown, depth = 0): unknown {
-  if (depth > 6 || value === null || typeof value !== 'object') return value;
+  if (depth > 6 || value instanceof Error) return '[REDACTED]';
+  if (typeof value === 'string') return scrubSecretsFromMessage(value);
+  if (value === null || typeof value !== 'object') return value;
   if (Array.isArray(value)) return value.map((v) => redactSecretsDeep(v, depth + 1));
   const out: Record<string, unknown> = {};
   for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
     const lowered = key.toLowerCase();
-    if (val !== undefined && val !== null && SECRET_KEY_PATTERNS.some((p) => lowered.includes(p))) {
+    if (
+      val !== undefined &&
+      val !== null &&
+      (SECRET_KEY_PATTERNS.some((p) => lowered.includes(p)) ||
+        /^(sql|query|queries|statement|statements|parameters|params|binds|rows|result|results|error|stack|errormessage)$/i.test(
+          key
+        ))
+    ) {
       out[key] = '[REDACTED]';
     } else {
       out[key] = redactSecretsDeep(val, depth + 1);
@@ -177,7 +185,7 @@ export class Logger {
 
     if (contextOrError) {
       if (contextOrError instanceof Error) {
-        actualContext.error = this.serializeError(contextOrError);
+        actualContext.error = '[REDACTED]';
       } else {
         actualContext = contextOrError;
       }
@@ -397,16 +405,6 @@ export class Logger {
       }
       this.config.enableFile = false;
     }
-  }
-
-  private serializeError(error: Error): Record<string, unknown> {
-    return {
-      errorName: error.name,
-      errorMessage: error.message,
-      stack: error.stack,
-      // Include other enumerable properties from the error
-      ...(error.constructor !== Error ? { constructor: error.constructor.name } : {}),
-    };
   }
 
   private sanitizeConfig(): Partial<LoggerConfig> {

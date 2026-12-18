@@ -1,5 +1,8 @@
 # Installation Guide
 
+> **Legacy Argos 6 guide.**
+> These instructions apply to the older INI workflow. For managed Argos, see [installation](../install.md), [migration](../commands.md), [connections](../connections.md) and [MCP tools](../api/mcp-tools-reference.md).
+
 This comprehensive guide walks you through installing the Argos on various platforms and environments.
 
 ## System Requirements

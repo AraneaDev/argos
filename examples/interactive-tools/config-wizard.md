@@ -1,5 +1,7 @@
 # Interactive Configuration Wizard
 
+> **Legacy Argos 6 examples.** These examples describe the old INI workflow. Use [managed setup](../../docs/install.md) and the [SQLite walkthrough](../../docs/guides/quick-start.md) for the current CLI.
+
 This interactive tool helps you generate configuration files for the Argos based on your specific requirements.
 
 ## Usage

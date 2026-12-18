@@ -1,0 +1,14 @@
+{
+  "screens": ["connections", "schema", "queries", "activity", "audit"],
+  "records": [
+    {
+      "id": "one",
+      "name": "Demo"
+    },
+    {
+      "id": "two",
+      "name": "Extra"
+    }
+  ],
+  "keys": ["j", "d", "b", "k", "h", "l", "2", "j", "d", "b", "1", "j", "d", "j", "b", "4", "j", "5", "k", "6", "3", "a", "b", "4"]
+}

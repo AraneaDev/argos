@@ -3,8 +3,8 @@
  * Handles loading and validating database configuration from config.ini
  */
 
-import { readFileSync, existsSync, writeFileSync, statSync, mkdirSync, renameSync } from 'fs';
-import { join, dirname, isAbsolute } from 'path';
+import { readFileSync, existsSync, statSync } from 'fs';
+import { join, isAbsolute } from 'path';
 import { homedir } from 'os';
 import { parse as parseIni } from 'ini';
 
@@ -144,8 +144,11 @@ export function validateDatabaseConfig(config: DatabaseConfig): ValidationResult
 /**
  * Load configuration from config.ini file
  */
-export function loadConfiguration(configPath?: string): FullyParsedConfig {
-  const path = configPath || join(process.cwd(), 'config.ini');
+export function loadConfiguration(
+  path: string,
+  inspectSnapshot?: (bytes: Buffer) => void
+): FullyParsedConfig {
+  if (!path) throw Error('Explicit legacy path required');
 
   if (!existsSync(path)) {
     throw new Error(
@@ -169,8 +172,10 @@ export function loadConfiguration(configPath?: string): FullyParsedConfig {
       // statSync failure is non-fatal — proceed with load
     }
 
-    const configContent = readFileSync(path, 'utf-8');
-    const rawConfig = parseIni(configContent);
+    // Migration needs a digest of precisely the bytes parsed, without a second read.
+    const bytes = readFileSync(path);
+    inspectSnapshot?.(bytes);
+    const rawConfig = parseIni(bytes.toString('utf-8'));
 
     return parseConfiguration(rawConfig);
   } catch (error) {
@@ -300,6 +305,26 @@ export function parseDatabaseConfig(name: string, config: Record<string, string>
   // Parse redaction configuration if present
   if (parseBool(config.redaction_enabled, 'redaction_enabled', name)) {
     dbConfig.redaction = parseRedactionConfig(name, config);
+  }
+
+  // Argos 6 allowed per-database row and query-time limits. Unset, they inherit [extension].
+  if (config.max_rows !== undefined) {
+    const rows = parseInt(config.max_rows);
+    if (!(rows >= 1 && rows <= 50000))
+      throw new ConfigValidationError(
+        `Database '${name}' has invalid max_rows. It must be between 1 and 50000`,
+        'max_rows'
+      );
+    dbConfig.max_rows = rows;
+  }
+  if (config.query_timeout !== undefined) {
+    const ms = parseInt(config.query_timeout);
+    if (!(ms >= 1))
+      throw new ConfigValidationError(
+        `Database '${name}' has invalid query_timeout. It must be a positive number of milliseconds`,
+        'query_timeout'
+      );
+    dbConfig.query_timeout = ms;
   }
 
   return dbConfig;
@@ -817,146 +842,6 @@ function validateDatabaseConfiguration(name: string, config: DatabaseConfig): vo
       throw new ConfigValidationError(`SQLite database '${name}' missing file path`, 'file', name);
     }
   }
-}
-
-/**
- * Get configuration file path
- */
-export function getConfigurationPath(configPath?: string): string {
-  return configPath || join(process.cwd(), 'config.ini');
-}
-
-/**
- * Load config using the simpler interface expected by setup modules
- */
-export const loadConfig = loadConfiguration;
-
-/**
- * Validate config using the interface expected by setup modules
- */
-export const validateConfig = validateConfiguration;
-
-/**
- * Save configuration file
- */
-export function saveConfigFile(config: ParsedServerConfig, configPath?: string): void {
-  const path = getConfigurationPath(configPath);
-
-  // Convert back to INI format manually to avoid dot escaping
-  let iniString = '';
-
-  // Convert databases
-  if (config.databases) {
-    for (const [name, dbConfig] of Object.entries(config.databases)) {
-      iniString += `[database.${name}]\n`;
-      for (const [key, value] of Object.entries(dbConfig)) {
-        if (
-          value !== undefined &&
-          value !== null &&
-          key !== 'redaction' &&
-          key !== 'mcp_configurable'
-        ) {
-          if (key === 'ssh_private_key' && String(value).includes('-----BEGIN')) {
-            try {
-              const configDir = dirname(path);
-              const keysDir = join(configDir, 'keys');
-              if (!existsSync(keysDir)) {
-                mkdirSync(keysDir, { recursive: true });
-              }
-              const keyPath = join(keysDir, `${name}_ssh_key`);
-              writeFileSync(keyPath, String(value), { mode: 0o600 });
-              iniString += `${key}=${keyPath}\n`;
-            } catch (keyError) {
-              // Never inline a private key into the (potentially group-readable) INI.
-              // Fail loudly so the operator can fix permissions rather than leak the key.
-              throw new Error(
-                `Failed to write SSH private key for '${name}' to a protected key file: ` +
-                  `${getErrorMessage(keyError)}. Refusing to embed the private key in config.ini.`,
-                { cause: keyError }
-              );
-            }
-          } else {
-            iniString += `${key}=${value}\n`;
-          }
-        }
-      }
-
-      // Write mcp_configurable flag explicitly
-      if (dbConfig.mcp_configurable !== undefined) {
-        iniString += `mcp_configurable=${dbConfig.mcp_configurable}\n`;
-      }
-
-      // Handle redaction configuration separately
-      if (dbConfig.redaction?.enabled) {
-        iniString += 'redaction_enabled=true\n';
-
-        if (dbConfig.redaction.rules.length > 0) {
-          const rulesString = dbConfig.redaction.rules
-            .map((rule: FieldRedactionRule) => {
-              let ruleStr = `${rule.field_pattern}:${rule.redaction_type}`;
-              if (
-                rule.replacement_text &&
-                (rule.redaction_type === 'replace' || rule.redaction_type === 'custom')
-              ) {
-                ruleStr += `:${rule.replacement_text}`;
-              }
-              return ruleStr;
-            })
-            .join(',');
-          iniString += `redaction_rules=${rulesString}\n`;
-        }
-
-        if (dbConfig.redaction.default_redaction?.replacement_text) {
-          iniString += `redaction_replacement_text=${dbConfig.redaction.default_redaction.replacement_text}\n`;
-        }
-
-        if (dbConfig.redaction.log_redacted_access) {
-          iniString += 'redaction_log_access=true\n';
-        }
-
-        if (dbConfig.redaction.audit_redacted_queries) {
-          iniString += 'redaction_audit_queries=true\n';
-        }
-
-        if (dbConfig.redaction.case_sensitive_matching) {
-          iniString += 'redaction_case_sensitive=true\n';
-        }
-      }
-
-      iniString += '\n';
-    }
-  }
-
-  // Convert security config
-  if (config.security) {
-    iniString += '[security]\n';
-    for (const [key, value] of Object.entries(config.security)) {
-      if (value !== undefined && value !== null) {
-        iniString += `${key}=${value}\n`;
-      }
-    }
-    iniString += '\n';
-  }
-
-  // Convert extension config
-  if (config.extension) {
-    iniString += '[extension]\n';
-    for (const [key, value] of Object.entries(config.extension)) {
-      if (value !== undefined && value !== null) {
-        iniString += `${key}=${value}\n`;
-      }
-    }
-    iniString += '\n';
-  }
-
-  // Write atomically (temp file + rename) so a concurrent or interrupted save cannot
-  // leave a truncated/corrupt config.ini. 0o600: the file holds plaintext DB/SSH
-  // credentials — restrict to the owner only.
-  // Unique temp filename so overlapping/concurrent saves (or a second process) cannot
-  // collide on a shared `${path}.tmp` and corrupt each other (FIND-117).
-  const tempPath = `${path}.${process.pid}.${Date.now()}.tmp`;
-  writeFileSync(tempPath, iniString, { encoding: 'utf-8', mode: 0o600 });
-  renameSync(tempPath, path);
 }
 
 /**

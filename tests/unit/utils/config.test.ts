@@ -8,24 +8,18 @@ import {
   parseConfiguration,
   parseDatabaseConfig,
   validateConfiguration,
-  getConfigurationPath,
-  saveConfigFile,
 } from '../../../src/utils/config.js';
-import type { ParsedServerConfig, DatabaseConfig } from '../../../src/types/index.js';
+import { homedir } from 'node:os';
 
 // Mock fs operations
 jest.mock('fs', () => ({
   readFileSync: jest.fn(),
-  writeFileSync: jest.fn(),
   existsSync: jest.fn(),
   statSync: jest.fn(),
-  mkdirSync: jest.fn(),
-  renameSync: jest.fn(),
 }));
 
 jest.mock('path', () => ({
   join: jest.fn((...args: string[]) => args.join('/')),
-  dirname: jest.fn((p) => p.substring(0, p.lastIndexOf('/')) || '/'),
   isAbsolute: jest.fn((p: string) => p.startsWith('/')),
 }));
 
@@ -37,21 +31,15 @@ jest.mock('../../../src/utils/error-handler.js', () => ({
   getErrorMessage: (err: unknown) => (err instanceof Error ? err.message : 'Unknown error'),
 }));
 
-import { readFileSync, existsSync, writeFileSync, statSync, mkdirSync, renameSync } from 'fs';
-import { join, dirname } from 'path';
+import { readFileSync, existsSync, statSync } from 'fs';
 import { parse as parseIni } from 'ini';
 
 const mockFs = {
   readFileSync: readFileSync as jest.MockedFunction<typeof readFileSync>,
   existsSync: existsSync as jest.MockedFunction<typeof existsSync>,
-  writeFileSync: writeFileSync as jest.MockedFunction<typeof writeFileSync>,
   statSync: statSync as jest.MockedFunction<typeof statSync>,
-  mkdirSync: mkdirSync as jest.MockedFunction<typeof mkdirSync>,
-  renameSync: renameSync as jest.MockedFunction<typeof renameSync>,
 };
 const mockParseIni = parseIni as jest.MockedFunction<typeof parseIni>;
-const mockJoin = join as jest.MockedFunction<typeof join>;
-const mockDirname = dirname as jest.MockedFunction<typeof dirname>;
 
 describe('config', () => {
   beforeEach(() => {
@@ -93,11 +81,11 @@ describe('config', () => {
       expect(() => loadConfiguration('/some/path')).toThrow('Configuration file not found');
     });
 
-    it('should use default path when none provided', () => {
+    it('requires an explicit path before touching the filesystem', () => {
       mockFs.existsSync.mockReturnValue(false);
 
-      expect(() => loadConfiguration()).toThrow();
-      expect(mockJoin).toHaveBeenCalled();
+      expect(() => loadConfiguration('')).toThrow('Explicit legacy path required');
+      expect(mockFs.existsSync).not.toHaveBeenCalled();
     });
 
     it('should load and parse configuration successfully', () => {
@@ -362,7 +350,7 @@ describe('config', () => {
           authentication: 'azure-cli',
           azure_config_dir: '~/.azure-claude-ro',
         });
-        expect(config.azure_config_dir).toBe(`${require('os').homedir()}/.azure-claude-ro`);
+        expect(config.azure_config_dir).toBe(`${homedir()}/.azure-claude-ro`);
       });
 
       it('should reject azure_config_dir without azure-cli, or as a relative path', () => {
@@ -1206,24 +1194,6 @@ describe('config', () => {
   });
 
   // ============================================================================
-  // Utility functions
-  // ============================================================================
-
-  describe('getConfigurationPath', () => {
-    it('should return provided path', () => {
-      expect(getConfigurationPath('/custom/path')).toBe('/custom/path');
-    });
-
-    it('should use default path when none provided', () => {
-      getConfigurationPath();
-      expect(mockJoin).toHaveBeenCalled();
-    });
-  });
-
-  // ============================================================================
-  // saveConfigFile
-  // ============================================================================
-
   describe('loadConfiguration - permission warning', () => {
     it('logs a warning when config file is group- or world-readable (mode 0o644)', () => {
       mockFs.existsSync.mockReturnValue(true);
@@ -1251,255 +1221,6 @@ describe('config', () => {
       );
       warnSpy.mockRestore();
       expect(warned).toBe(false);
-    });
-  });
-
-  describe('saveConfigFile', () => {
-    it('should write config to file', () => {
-      const config: ParsedServerConfig = {
-        databases: {
-          mydb: {
-            type: 'mysql',
-            host: 'localhost',
-            port: 3306,
-            username: 'root',
-            password: 'pass',
-            select_only: false,
-          } as DatabaseConfig,
-        },
-        security: {
-          max_joins: 10,
-          max_subqueries: 5,
-          max_unions: 3,
-          max_group_bys: 5,
-          max_complexity_score: 100,
-          max_query_length: 10000,
-        },
-        extension: { max_rows: 1000, max_batch_size: 10, query_timeout: 30000 },
-      };
-
-      saveConfigFile(config, '/test/config.ini');
-
-      // Atomic write: content goes to a unique temp file (0600) then is renamed into place.
-      // The temp name includes pid + timestamp to avoid collisions (FIND-117).
-      const tempPathRe = /^\/test\/config\.ini\.\d+\.\d+\.tmp$/;
-      expect(mockFs.writeFileSync).toHaveBeenCalledWith(
-        expect.stringMatching(tempPathRe),
-        expect.stringContaining('[database.mydb]'),
-        { encoding: 'utf-8', mode: 0o600 }
-      );
-      expect(mockFs.renameSync).toHaveBeenCalledWith(
-        expect.stringMatching(tempPathRe),
-        '/test/config.ini'
-      );
-    });
-
-    it('should write security section', () => {
-      const config: ParsedServerConfig = {
-        databases: {
-          mydb: {
-            type: 'mysql',
-            host: 'localhost',
-            username: 'root',
-            select_only: false,
-          } as DatabaseConfig,
-        },
-        security: {
-          max_joins: 10,
-          max_subqueries: 5,
-          max_unions: 3,
-          max_group_bys: 5,
-          max_complexity_score: 100,
-          max_query_length: 10000,
-        },
-        extension: { max_rows: 1000, max_batch_size: 10, query_timeout: 30000 },
-      };
-
-      saveConfigFile(config, '/test/config.ini');
-
-      const written = (mockFs.writeFileSync as jest.Mock).mock.calls[0][1] as string;
-      expect(written).toContain('[security]');
-      expect(written).toContain('max_joins=10');
-    });
-
-    it('should write extension section', () => {
-      const config: ParsedServerConfig = {
-        databases: {
-          mydb: {
-            type: 'mysql',
-            host: 'localhost',
-            username: 'root',
-            select_only: false,
-          } as DatabaseConfig,
-        },
-        security: {
-          max_joins: 10,
-          max_subqueries: 5,
-          max_unions: 3,
-          max_group_bys: 5,
-          max_complexity_score: 100,
-          max_query_length: 10000,
-        },
-        extension: { max_rows: 1000, max_batch_size: 10, query_timeout: 30000 },
-      };
-
-      saveConfigFile(config, '/test/config.ini');
-
-      const written = (mockFs.writeFileSync as jest.Mock).mock.calls[0][1] as string;
-      expect(written).toContain('[extension]');
-      expect(written).toContain('max_rows=1000');
-    });
-
-    it('should write redaction configuration', () => {
-      const config: ParsedServerConfig = {
-        databases: {
-          mydb: {
-            type: 'mysql',
-            host: 'localhost',
-            username: 'root',
-            select_only: false,
-            redaction: {
-              enabled: true,
-              rules: [
-                {
-                  field_pattern: 'email',
-                  pattern_type: 'exact',
-                  redaction_type: 'replace',
-                  replacement_text: '[HIDDEN]',
-                  preserve_format: false,
-                },
-              ],
-              log_redacted_access: true,
-              audit_redacted_queries: true,
-              case_sensitive_matching: true,
-              default_redaction: { redaction_type: 'replace', replacement_text: '[DEFAULT]' },
-            },
-          } as DatabaseConfig,
-        },
-        security: {
-          max_joins: 10,
-          max_subqueries: 5,
-          max_unions: 3,
-          max_group_bys: 5,
-          max_complexity_score: 100,
-          max_query_length: 10000,
-        },
-        extension: { max_rows: 1000, max_batch_size: 10, query_timeout: 30000 },
-      };
-
-      saveConfigFile(config, '/test/config.ini');
-
-      const written = (mockFs.writeFileSync as jest.Mock).mock.calls[0][1] as string;
-      expect(written).toContain('redaction_enabled=true');
-      expect(written).toContain('redaction_rules=email:replace:[HIDDEN]');
-      expect(written).toContain('redaction_replacement_text=[DEFAULT]');
-      expect(written).toContain('redaction_log_access=true');
-      expect(written).toContain('redaction_audit_queries=true');
-      expect(written).toContain('redaction_case_sensitive=true');
-    });
-
-    it('should write mcp_configurable flag', () => {
-      const config: ParsedServerConfig = {
-        databases: {
-          mydb: {
-            type: 'mysql',
-            host: 'localhost',
-            username: 'root',
-            select_only: false,
-            mcp_configurable: true,
-          } as DatabaseConfig,
-        },
-        security: {
-          max_joins: 10,
-          max_subqueries: 5,
-          max_unions: 3,
-          max_group_bys: 5,
-          max_complexity_score: 100,
-          max_query_length: 10000,
-        },
-        extension: { max_rows: 1000, max_batch_size: 10, query_timeout: 30000 },
-      };
-
-      saveConfigFile(config, '/test/config.ini');
-
-      const written = (mockFs.writeFileSync as jest.Mock).mock.calls[0][1] as string;
-      expect(written).toContain('mcp_configurable=true');
-    });
-
-    it('should skip null and undefined values', () => {
-      const config: ParsedServerConfig = {
-        databases: {
-          mydb: {
-            type: 'mysql',
-            host: 'localhost',
-            username: 'root',
-            password: undefined,
-            select_only: false,
-          } as any,
-        },
-        security: {
-          max_joins: 10,
-          max_subqueries: 5,
-          max_unions: 3,
-          max_group_bys: 5,
-          max_complexity_score: 100,
-          max_query_length: 10000,
-        },
-        extension: { max_rows: 1000, max_batch_size: 10, query_timeout: 30000 },
-      };
-
-      saveConfigFile(config, '/test/config.ini');
-
-      const written = (mockFs.writeFileSync as jest.Mock).mock.calls[0][1] as string;
-      expect(written).not.toContain('password=');
-    });
-
-    it('should extract multiline ssh_private_key to a separate secure file and store path', () => {
-      const privateKeyContent =
-        '-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA...\n-----END RSA PRIVATE KEY-----';
-      const config: ParsedServerConfig = {
-        databases: {
-          mydb: {
-            type: 'postgresql',
-            host: 'localhost',
-            username: 'root',
-            select_only: true,
-            ssh_host: 'bastion.com',
-            ssh_username: 'sshuser',
-            ssh_private_key: privateKeyContent,
-          } as DatabaseConfig,
-        },
-        security: {
-          max_joins: 10,
-          max_subqueries: 5,
-          max_unions: 3,
-          max_group_bys: 5,
-          max_complexity_score: 100,
-          max_query_length: 10000,
-        },
-        extension: { max_rows: 1000, max_batch_size: 10, query_timeout: 30000 },
-      };
-
-      saveConfigFile(config, '/test/config.ini');
-
-      // writeFileSync should have been called twice:
-      // 1. to write the key to '/test/keys/mydb_ssh_key'
-      // 2. to write the INI file to '/test/config.ini'
-      expect(mockFs.writeFileSync).toHaveBeenCalledTimes(2);
-
-      // Verify key extraction file call
-      expect(mockFs.writeFileSync).toHaveBeenCalledWith(
-        '/test/keys/mydb_ssh_key',
-        privateKeyContent,
-        { mode: 0o600 }
-      );
-
-      // Verify INI content uses the key file path (config is written atomically to a unique .tmp)
-      const written = (mockFs.writeFileSync as jest.Mock).mock.calls.find((call) =>
-        /^\/test\/config\.ini\.\d+\.\d+\.tmp$/.test(call[0] as string)
-      )[1] as string;
-      expect(written).toContain('ssh_private_key=/test/keys/mydb_ssh_key');
-      expect(written).not.toContain(privateKeyContent);
     });
   });
 });

@@ -1,112 +1,38 @@
-# Backup and Recovery
+# Backup and recovery
 
-## What is worth backing up
+Open `argos setup` in a private terminal. Sign in and choose a destination outside the active managed home, installation directory and `~/.argos7-plugin`. Keep backups private. Neither procedure backs up the databases you connect to.
 
-Argos holds almost no state. It is a stdio process that reads a configuration,
-connects to databases you already own, and exits with the session. Recovery is
-correspondingly small: restore two things and rebuild, and it is back.
+## Export settings
 
-| Item | Where | Recreatable? |
-|------|-------|--------------|
-| `config.ini` | Wherever `--config` points, `~/.config/argos/config.ini` by convention | No — credentials and security settings |
-| SSH private keys it references | The paths in `ssh_private_key` | No |
-| Audit log | `~/.argos/audit/` | No, if you keep it for review |
-| Schema cache | `schemas/` in the install | Yes — rebuilt on demand |
-| `dist/` | The install | Yes — `npm run build` |
-| `argos.log` | The working directory | Yes, and rotated on every start anyway |
+Choose **Export · new absolute path**. Check the proposed contents and confirm **Write export**. Treat the JSON as sensitive. It contains group and connection settings, including names and endpoints. Dependencies such as credentials, SSH profiles and custom permission and redaction profiles appear as **opaque reference IDs**. The file contains no credential values, private keys or login tokens.
 
-The databases themselves are not Argos's to back up. Use their own tooling:
-`pg_dump`, `mysqldump`, `sqlcmd`/native backups, or a file copy for SQLite while
-nothing is writing.
+![Files section of setup with Import INI, Export, Restore and Encrypted backup](../images/terminal/manage-files.png)
 
-## Backing up
+Choose **Restore · absolute path** and review **Restore disabled**. The destination must already have the same referenced IDs. A matching display name is insufficient. A missing dependency, invalid entry or conflict blocks the whole import. Resolve it before retrying. Successful restores start disabled. Test each connection and confirm shared access before enabling it.
 
-```bash
-#!/bin/bash
-set -euo pipefail
+## Make an encrypted backup
 
-CONFIG="${1:-$HOME/.config/argos/config.ini}"
-DEST="${2:-$HOME/argos-backup}"
+Choose **Encrypted backup · new absolute directory** and supply a new path in an existing private parent directory. Review **Create encrypted copy** and enter a separate storage passphrase. Argos verifies the new copy. The original home stays active and retains its previous encryption state.
 
-mkdir -p "$DEST"
-chmod 700 "$DEST"
+The copy preserves configuration, access settings and the encrypted vault, including the need for its original **vault password**. Recorded queries and results are excluded. External dependencies such as native credentials, SSH keys, environment variables, SSH agent and Azure CLI sessions remain external.
 
-# The configuration, and every key it names
-cp "$CONFIG" "$DEST/config.ini"
-grep -E '^ssh_private_key=' "$CONFIG" | cut -d= -f2- | while read -r key; do
-  [ -f "$key" ] && cp "$key" "$DEST/$(basename "$key")"
-done
+**Native credentials are shared.** Homes copied from a backup refer to the same entries in the operating-system credential store. Explicitly removing an entry in one home also removes it for the others. Create and assign separate credentials first if the homes need independent lifecycles.
 
-chmod 600 "$DEST"/*
-tar -czf "$DEST.tar.gz" -C "$(dirname "$DEST")" "$(basename "$DEST")"
+Argos refuses to copy a home while a credential write or cleanup is pending. Finish the operation, restore access to the credential provider if needed and retry after recovery. Avoid manually copying a live home. A copy made during a credential change can contain cleanup instructions that affect the original.
+
+To recover or move from plaintext storage, close clients and open the copy separately.
+
+```sh
+argos tui --managed-home /absolute/private/recovered
 ```
 
-The archive contains credentials and private keys in the clear. Encrypt it
-before it goes anywhere else:
+Unlock storage with the **copy's** passphrase. Use the existing management password where applicable. Open **Security and vault** → **Unlock vault** if needed. Review enabled connections, check providers, test a known read and verify policy before reconnecting clients. Update every server and plugin registration to select that directory. A backup can preserve enabled access. Keep the original protected until you have verified recovery and decided its retention.
 
-```bash
-gpg --symmetric --cipher-algo AES256 "$DEST.tar.gz"
-shred -u "$DEST.tar.gz"
-```
+## Lost keys and damaged storage
 
-Add the audit log to the archive if you retain it:
+- **Storage passphrase** protects the configuration, activity and cache records. File sizes, SQLite structure, counts, lengths and some metadata remain visible. Record encryption cannot detect deletion or replay. Lost keys prevent recovery from that copy. Restore another complete verified copy whose passphrase you have.
+- **Management password** protects interactive access in Protected and Strict modes. There is no password bypass. Recover a backup with known credentials or start a separate clean home and reconfigure access.
+- **Vault password** protects stored credentials independently. A storage backup alone cannot unlock them. If lost, recover a usable vault backup or rotate and provision replacement credentials in a fresh home. If native credentials are missing, recover them through their provider or replace them.
+- **Storage locked · recovery required** can indicate inconsistent files, missing metadata or unavailable encryption. Preserve the entire home, including `storage.kdf`, `argos.db`, `activity.db` and `cache.db`. Check ownership, private permissions and runtime support for AES-256-GCM and scrypt. Never delete key metadata or mix files from different copies. Open a separate verified backup. To start over, run `argos setup --encrypt --managed-home /absolute/new/private/home` and rebuild settings there.
 
-```bash
-cp -r ~/.argos/audit "$DEST/audit"
-```
-
-## Restoring
-
-```bash
-# 1. Reinstall and build
-git clone https://github.com/AraneaDev/argos.git /opt/argos
-cd /opt/argos && npm ci && npm run build
-
-# 2. Put the configuration and keys back, owner-only
-install -m 600 backup/config.ini ~/.config/argos/config.ini
-install -m 600 backup/tunnel_key ~/.ssh/tunnel_key
-
-# 3. Register with the client
-claude mcp add argos --scope user -- \
-  node /opt/argos/dist/cli.js serve --config "$HOME/.config/argos/config.ini"
-```
-
-Then confirm it works, which is the whole of the verification:
-
-```bash
-claude mcp list
-```
-
-and ask the model to run `sql_list_databases`, then `sql_test_connection` for
-each one. A failure names the database and the reason.
-
-The schema cache rebuilds itself the first time each database is queried. There
-is nothing to migrate and no state to reconcile: the configuration is read fresh
-on every start.
-
-## If the configuration is lost
-
-There is no way to recover credentials from an installation — nothing is stored
-outside `config.ini`, and the log and audit files deliberately contain neither
-statements nor values. Recreate it with `npm run setup` and the credentials from
-your password manager.
-
-This is the case worth rehearsing, because it is the only one where a backup
-actually saves you.
-
-## Rotating credentials
-
-Rotation is an edit and a restart, not a migration:
-
-1. Change the password or key on the database or bastion.
-2. Edit `config.ini`, keeping it `0600`.
-3. Restart the MCP client so the next session starts a process that reads it.
-
-Sessions already running keep the connections they opened. There is no reload
-signal; the process is short-lived by design.
-
-## Related
-
-- [Deployment Guide](./deployment-guide.md) — installing and registering
-- [Security Hardening](./security-hardening.md) — file modes and what the audit
-  log contains
+Keep passphrases outside the protected home. If you suspect compromise, revoke database credentials at the provider and review enabled access and audit events. For an INI installation, follow [legacy rollback](../commands.md#roll-back-to-argos-6).

@@ -32,6 +32,7 @@ const ANSI = {
 };
 
 export const THEMES = {
+  knossos: { ...ANSI, foreground: '#edf3f6', background: '#08090b', cursor: '#3bff9e' },
   dark: {
     ...ANSI,
     foreground: '#d4d4d4',

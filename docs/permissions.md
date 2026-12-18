@@ -1,84 +1,116 @@
-# Permissions and redaction
+# Permissions and privacy
 
-## Safety model
+One OS user owns each local service. **Every MCP client using a managed home shares its enabled connections and policies.** Names of projects, clients and sessions help identify activity. They grant no separate permissions. Only interactive management can change settings, unlock or approve.
 
-1. **Query validation**: SQL injection prevention and syntax analysis
-2. **Complexity limits**: resource-intensive queries are refused
-3. **SELECT-only mode**: Argos refuses anything but a read. The filter is a second net: the
-   database role is the boundary, so for a `select_only` database Argos asks the database
-   once per connection whether its role can write, and warns in `sql_test_connection`,
-   `sql_list_databases` and the pane when it can. Set `require_readonly_role=true` to refuse
-   such a connection instead
-4. **Read-only pane**: what you run from the pane opens read-only at the database (SQLite
-   read-only mode, a read-only PostgreSQL or MySQL session) behind the SELECT-only check; SQL
-   Server has no session-level equivalent and relies on the check. The
-   [pane guide](./claude-code/pane.md#pane-queries-are-always-read-only) says exactly what
-   each engine guarantees
-5. **Connection encryption**: SSL/TLS and SSH tunnel support
-6. **Audit logging**: comprehensive security event tracking
-7. **[Field redaction](./features/field-redaction.md)**: automatic masking of sensitive data in query results
+A process with unrestricted shell access as the same user may invoke helpers, modify files, inspect the terminal or use your other credentials. Use separate OS identities or isolated environments for untrusted agents. Keep private prompts out of screen recordings, terminal logs and shared sessions.
 
-### Field Redaction
+## Management security
 
-Automatically mask, replace, or partially obscure sensitive fields (emails, phone numbers, SSNs, etc.) in query results before they reach Claude, the pane, or other clients. Redaction is configured per-database in `config.ini`:
+Select the mode at setup. Later use **Manage connections** → **Security and vault** → **Change mode or idle time**. Changing an existing password-protected mode requires current authentication and ends management sessions.
 
-```ini
-[database.production]
-type=postgresql
-host=prod-db.company.com
-database=app_db
-username=readonly_user
-password=secure_pass
-select_only=true
+![First setup page with Standard, Protected and Strict and the idle time](./images/terminal/security-mode.png)
 
-# Field Redaction
-redaction_enabled=true
-redaction_rules=*email*:partial_mask,*phone*:full_mask,ssn:replace:[PROTECTED]
-redaction_case_sensitive=false
-redaction_log_access=true
-```
+| Mode | Sign-in and confirmation |
+| --- | --- |
+| Standard (preselected) | Local confirmation without a management password or idle lock. Another process under the same account could confirm. |
+| Protected | Sign in with the management password. Confirm sensitive actions during the unlocked session. |
+| Strict | Sign in and authenticate again for each sensitive action, including approvals. |
 
-**Redaction types:**
-| Type | Example Input | Example Output |
-|------|--------------|----------------|
-| `partial_mask` | `john.doe@example.com` | `j******.e@*****.com` |
-| `full_mask` | `555-123-4567` | `**********` (capped at 10) |
-| `replace` | `123-45-6789` | `[PROTECTED]` |
-| `custom` | Regex-based | Custom pattern |
+Protected and Strict start with a five-minute idle lock. Set **Idle minutes** from 1 to 1,440. Press `x` in management to lock all management sessions. Vault locking is separate. Management lock ends private access while ordinary MCP work can continue under policy if required keys remain available. Disable a connection to revoke access. [Recovery](./operations/backup-recovery.md) explains the separate passwords.
 
-**Field patterns:** exact match (`email`), wildcard (`*email*`), or regex (`/^user_.+$/`).
+![Security and vault page with entries to change the mode, create the vault, lock all sessions and sign out](./images/terminal/vault.png)
 
-**[Full Redaction Guide](./features/field-redaction.md)**
+## Database access
 
-### What this gives you towards compliance
+New connections are disabled and use **Read-only** with **select only** enabled. Under **Permission profiles**, duplicate a template, choose **Allow**, **Deny** or **Require approval** for each operation, save and assign it in **Edit**. Review all affected connections before changing a shared profile.
 
-Argos is not certified against any standard, and no library can be. Compliance
-is a property of your deployment. What it provides is the controls and the
-evidence that such a regime asks for:
+![Permission profiles page with the Read-only, Developer and Unrestricted templates](./images/terminal/profiles.png)
 
-- Read-only enforcement that cannot be relaxed from a session
-- Field redaction, so protected columns never reach the model
-- An audit record per query: timestamp, database, statement hash, duration,
-  outcome, with no values and no SQL
-- Secrets scrubbed from logs and error messages
-- Owner-only file modes on the log, the audit records, the configuration and the pane's history
+| Template | Allowed | Requires approval | Denied |
+| --- | --- | --- | --- |
+| Read-only | Reads and discovery | — | All writes |
+| Developer | Reads, discovery, insert and update | Delete, create and alter | Drop and truncate |
+| Unrestricted | All supported operations | — | Unknown or unsupported operations |
 
-The pane's history (`.argos/` beside your `config.ini`) holds query text and redacted results
-for up to 30 days, so it is git-ignored and owner-only.
+For example, duplicate **Developer** as **Team**. Select **read** and press Enter to change how the profile handles reads. Check the other operations before saving.
 
-## Runtime database management
+![Team permission profile with reads allowed, deletes requiring approval and drops denied](./images/terminal/permissions.png)
 
-Argos supports runtime database management through dedicated MCP tools. This allows you to add, update, and remove database connections without restarting the server.
+The most restrictive applicable control wins. Enabling writes also requires changing **select only** and using a database identity with suitable grants. Keep it on for read-only access. **require readonly role** adds a connection check for a read-only role. Review the privilege stage of **Test**. Role checks and SQL classification can miss indirect effects. Enforce least privilege in the database. Adapter, TLS and complexity controls still apply.
 
-| Tool | Description | Requirements |
-|------|-------------|--------------|
-| `sql_add_database` | Add new database connections at runtime via MCP | None |
-| `sql_update_database` | Update existing database settings via MCP | `mcp_configurable=true` on the target database |
-| `sql_remove_database` | Remove database connections via MCP | `mcp_configurable=true` on the target database |
-| `sql_get_config` | View database configuration (passwords are automatically redacted) | None |
-| `sql_set_mcp_configurable` | Lock a database from MCP changes | One-way operation: can only lock (`false`), unlocking requires manual config edit |
+### Object restrictions
 
-- Set `mcp_configurable=true` in your database config to allow MCP-driven updates and removal.
-- The `sql_set_mcp_configurable` tool is a one-way lock: once set to `false`, the database can no longer be modified or removed via MCP. Unlocking requires a manual edit to the configuration file.
-- The `sql_get_config` tool always redacts passwords and other sensitive fields before returning configuration data.
-- Databases added at runtime via `sql_add_database` have `mcp_configurable=true` by default, and are **always** `select_only=true`. Granting write access requires editing `config.ini` by hand, so the model cannot grant it to itself.
+Use comma-separated schema, table and column patterns. For example, allow tables `public.orders` and exclude columns `public.orders.*token*`. `*` matches any sequence and `?` one character. Use exact database spelling. An empty allowlist permits all names at that level. Exclusion wins.
+
+Any restriction limits access to filtered discovery and simple reads from verified base tables. Use explicit columns and qualify names where needed. A wildcard can include excluded fields. Writes, views, nested queries, routines, dynamic SQL, performance analysis and unresolved dependencies can be refused. Restricted reads need fresh catalog checks. Database grants, collations, synonyms, functions and concurrent schema changes can produce effects beyond what a SQL parser can establish.
+
+## Review a request
+
+When Argos is open, **Approval required** appears over the current tab. The popup shows a short request ID and the deadline. SQL and parameters stay in the private review. If you’re typing in a field, finish or cancel the edit first.
+
+![Terminal approval popup with a request ID, expiry time and shortcuts for Review, Deny, Later and Queue](./images/terminal/approval.png)
+
+- Press `v` to review the request before approving it.
+- Press `n` to select **Deny request**. Confirm the denial in the private review.
+- Press Esc for **Later**. The request stays pending without repeating the popup in this session. The deadline still applies.
+
+To return to a deferred request, press `a` in the main view, select the pending request and press `v`. Inside management use `a` and choose the request. Claude Code opens the review in a private local terminal. Keep a standalone `argos tui` available if the host cannot hand off while a tool is waiting.
+
+1. Choose **Inspect exact input**. Confirm inspection. Read the target, client, session, policy, transaction options, each SQL statement and every typed parameter in order. The review uses JSON escapes for unusual characters. Press `j` for the next page. A request whose input touches a masked column never reaches the queue: Argos refuses it, because its input cannot be shown for review. Incomplete review prevents approval.
+2. Press `y` on the final input page to finish reading. Confirm **Approve once** separately. To refuse, choose **Deny request** and confirm. Cancelling a review or closing one window can leave the request pending in another. Restart the review after a resize.
+3. Check execution separately in **Security audit**. Approval covers exactly one submitted request. A denial anywhere rejects the batch before dispatch. If any statement needs approval, review the entire batch. No transaction waits for the decision.
+
+The first valid decision wins. The default deadline is 120 seconds (service environment `ARGOS_APPROVAL_TIMEOUT_MS` in milliseconds). Expiry, caller disconnect, cancellation, service restart or relevant policy, target or credential changes invalidate pending work. Cached reads still require permission. If execution was already underway, check the database before retrying. No automatic replay occurs.
+
+![Pending request with Inspect exact input, Deny request and Back](./images/terminal/approval-request.png)
+
+![Exact input of a pending delete: target, client, policy, SQL and parameter](./images/terminal/approval-review.png)
+
+## Redaction
+
+In `argos setup`, press `p` to open **Redaction profiles**. The built-in profiles are **None**, **Secrets** (default), **Personal data** and **Strict**.
+
+![Redaction section of setup](./images/terminal/manage-redaction.png)
+
+![Redaction profiles page listing the four built-in profiles](./images/terminal/redaction-profiles.png)
+
+1. Choose **Create profile from template** → **Secrets** and name the copy `Support`.
+2. Choose **Add rule** and enter `*phone*`. Select **Last characters** and enter `4` to keep the last four characters visible. To change the rule later, select it in the profile.
+3. Choose **Preview sample** and try `customer_phone` with synthetic data. Check the result before choosing **Save profile**.
+4. Open each connection that needs the rule and choose **Edit** → **Redaction profile** → **Support**. Save the connection.
+
+![Redaction actions for the *phone* column pattern with Last characters selected](./images/terminal/redaction.png)
+
+Rules match column labels case-insensitively. The first match wins. **Strict** checks its exact column allowlist first. It starts empty, so add allowed names before using it. Pseudonyms change when the service restarts. Imported legacy rules can still apply.
+
+Both agents and humans receive the same projected results by default. Label rules cannot reliably identify transformed values, aliases, derived data or information inferred from counts and filters. A preview only checks the profile. Restrict access to sensitive data in the database itself. Avoid secrets in SQL, parameters and identifiers. SQL may be omitted when sanitization is ambiguous.
+
+Nothing in Argos reveals the original values of a redacted result: not the pane, the terminal, history, copy or export. Argos never reruns a query to recover them.
+
+## Recording and retention
+
+Open **Manage connections** → **Recording**. Choose **Global default** or one connection. **Use default** removes an override. Check the effective level before running a query.
+
+![Activity section of setup with Recording, Activity and Security audit](./images/terminal/manage-activity.png)
+
+![Recording page with the global default and the level of each connection](./images/terminal/recording.png)
+
+| Level | Available to inspection |
+| --- | --- |
+| Off | No query history. |
+| Metadata only | Target, client, session, timing, outcome and counts. |
+| SQL only (default) | Metadata plus sanitized SQL. No stored result rows. The Claude Code pane shows the rows of Claude's newest query from memory. |
+| Full | Metadata, sanitized SQL and bounded redacted results. Eligible reads can use the in-memory result cache. |
+| Ephemeral | Nothing is kept: no history, results or query cache. |
+
+Recording limits apply to Argos-managed copies. They do not prevent delivery to the requesting client, private approval review, separate schema snapshots or minimal security events. External clients, transcripts and database servers control their own logging. Bound values are omitted from history. Even Full can omit stored results when they might echo input. For example, double-quoted SQLite or SQL Server expressions can cause the entire stored result to be omitted. Changing effective levels discards affected history, results and caches and can interrupt pending work. Edits to connections, credentials and profiles may also purge these records.
+
+Use **Activity** → **Retention** → **Global defaults** or a connection, then **Save limits**. History defaults to 30 days, results to 7 days and audit events to 90 days. Each saved result is limited to 1,000 rows or 5 MiB, whichever comes first. The [response budget](./api/mcp-tools-reference.md#responses-and-limits) can truncate sooner.
+
+![Activity page in management with its filters, totals and three recorded queries](./images/terminal/activity.png)
+
+The default 500 MiB activity budget counts encoded records. Connection budgets fit within it. SQLite overhead, free space, audit events, schema cache and live memory are separate. Cleanup runs on use, startup and periodically while running. Expired data and oldest results go first. If metadata alone exceeds the budget, further recording can stop. Check Activity for warnings. Missing history does not prove a query failed.
+
+**Security audit** retains decisions and outcomes even with recording Off, without SQL, parameters or results. If a required event cannot be written, sensitive actions can be refused. An audit failure after dispatch leaves the outcome uncertain.
+
+![Security audit page with its filters and recent events](./images/terminal/audit.png)

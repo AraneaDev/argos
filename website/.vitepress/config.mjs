@@ -58,6 +58,8 @@ export default defineConfig({
   base,
   srcDir: '../docs',
   vite: {
+    // Bundle Vue's walker from the site lockfile even when the CLI installs a different major.
+    ssr: { noExternal: ['estree-walker'] },
     // Pages under docs/ import Vue and VitePress from the separate site package.
     plugins: [{
       name: 'argos-docs-imports', enforce: 'pre',

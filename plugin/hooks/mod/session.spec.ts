@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 
 import { endTurn, registerCommand, retryRegister, runCommand } from './session'
 import { mod, reset } from './state'
+import { screenFrame } from '../shared/model'
 import { fakePort } from './__tests__/fake-port'
 
 beforeEach(() => reset({}))
@@ -47,7 +48,10 @@ describe('the /argos command', () => {
     // The pane lays no ground of its own: the terminal's shows through.
     expect(port.openedWith[0]).toMatchObject({ id: 'argos', backgroundColor: 'transparent' })
     await port.advance()
-    expect(port.runs.map(r => r.argv[2]).sort()).toEqual(['connections', 'history', 'pins'])
+    expect(port.runs.map(r => r.argv[2]).sort()).toEqual(['pane-helper'])
+    // The same tabs as the terminal: only what the agent did, nothing to edit or run.
+    const tabs = screenFrame(await port.io.state.managed.read(), 'pane').nav.map(t => t.id)
+    expect(tabs).toEqual(['queries', 'schema', 'connections', 'activity', 'audit', 'approvals'].map(s => 'tab:' + s))
     expect(await runCommand(port.io, '  ')).toBe('Argos pane closed.')
     expect(port.closed).toEqual(['argos'])
   })

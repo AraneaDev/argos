@@ -154,6 +154,22 @@ describe('MySQLAdapter', () => {
       expect(connection).toBe(mockConnection);
     });
 
+    it('keeps the original name for verified TLS when the socket goes through SSH', async () => {
+      await new MySQLAdapter({
+        ...config,
+        host: '127.0.0.1',
+        tls_servername: 'private.example.test',
+        ssl: true,
+      }).connect();
+      expect(mysql.createPool).toHaveBeenCalledWith(
+        expect.objectContaining({
+          host: 'private.example.test',
+          stream: expect.any(Function),
+          ssl: { rejectUnauthorized: true, verifyIdentity: true },
+        })
+      );
+    });
+
     it('should handle SSL configuration enabled', async () => {
       const sslConfig = { ...config, ssl: true };
       const sslAdapter = new MySQLAdapter(sslConfig);
@@ -162,7 +178,7 @@ describe('MySQLAdapter', () => {
 
       expect(mysql.createPool).toHaveBeenCalledWith(
         expect.objectContaining({
-          ssl: { rejectUnauthorized: true },
+          ssl: { rejectUnauthorized: true, verifyIdentity: true },
         })
       );
     });
@@ -176,7 +192,7 @@ describe('MySQLAdapter', () => {
 
       expect(mysql.createPool).toHaveBeenCalledWith(
         expect.objectContaining({
-          ssl: { rejectUnauthorized: true },
+          ssl: { rejectUnauthorized: true, verifyIdentity: true },
         })
       );
     });
@@ -203,7 +219,7 @@ describe('MySQLAdapter', () => {
       await sslAdapter.connect();
 
       expect(mysql.createPool).toHaveBeenCalledWith(
-        expect.objectContaining({ ssl: { rejectUnauthorized: true } })
+        expect.objectContaining({ ssl: { rejectUnauthorized: true, verifyIdentity: true } })
       );
     });
 
@@ -261,7 +277,7 @@ describe('MySQLAdapter', () => {
 
       expect(mysql.createPool).toHaveBeenCalledWith(
         expect.objectContaining({
-          ssl: { rejectUnauthorized: true },
+          ssl: { rejectUnauthorized: true, verifyIdentity: true },
           user: 'testuser@myserver',
         })
       );
@@ -279,7 +295,7 @@ describe('MySQLAdapter', () => {
 
       expect(mysql.createPool).toHaveBeenCalledWith(
         expect.objectContaining({
-          ssl: { rejectUnauthorized: true },
+          ssl: { rejectUnauthorized: true, verifyIdentity: true },
           user: 'testuser@myserver',
         })
       );
@@ -1303,3 +1319,39 @@ describe('MySQLAdapter - connection pooling', () => {
     });
   });
 });
+test('SSH preserves Azure MySQL TLS requirements', () => {
+  expect(
+    new MySQLAdapter({
+      type: 'mysql',
+      host: '127.0.0.1',
+      tls_servername: 'example.mysql.database.azure.com',
+      ssl: false,
+    }).requiresTls()
+  ).toBe(true);
+});
+test('a different TLS server name cannot disable Azure MySQL encryption', () => {
+  expect(
+    new MySQLAdapter({
+      type: 'mysql',
+      host: 'example.mysql.database.azure.com',
+      tls_servername: 'alias',
+      ssl: false,
+    }).requiresTls()
+  ).toBe(true);
+});
+test.each(['203.0.113.1', '2001:db8::1'])(
+  'verified MySQL cannot silently check localhost for IP %s',
+  async (ip) => {
+    for (const target of [{ host: ip }, { host: '127.0.0.1', tls_servername: ip }]) {
+      const adapter = new MySQLAdapter({
+        type: 'mysql',
+        ...target,
+        ssl: true,
+        username: 'user',
+        password: 'fake',
+        database: 'db',
+      });
+      await expect(adapter.connect()).rejects.toThrow(/DNS/);
+    }
+  }
+);

@@ -9,7 +9,7 @@ import type { ConnectionPool as MSSQLConnectionPool, IResult, config as MSSQLCon
 // is `undefined` at runtime and connect crashes. Resolve the concrete module object (works
 // for the real package via `.default` and for the jest mock, which has no `.default`).
 const sql = ((sqlNs as unknown as { default?: typeof sqlNs }).default ?? sqlNs) as typeof sqlNs;
-import { DatabaseAdapter } from './base.js';
+import { DatabaseAdapter, type ManagedQuery } from './base.js';
 import { azureCliCredential } from '../azure-credential.js';
 import { MSSQL_PRIVILEGE_QUERY, mssqlPrivileges, type PrivilegeReport } from '../privileges.js';
 import type {
@@ -44,6 +44,7 @@ function isCredentialFailure(error: unknown): boolean {
  *
  */
 export class MSSQLAdapter extends DatabaseAdapter {
+  private readonly failed = new WeakSet<MSSQLConnectionPool>();
   // ============================================================================
   // Connection Management
   // ============================================================================
@@ -51,6 +52,14 @@ export class MSSQLAdapter extends DatabaseAdapter {
   /**
    *
    */
+  override requiresTls(): boolean {
+    return (
+      this.config.authentication === 'azure-cli' ||
+      this.parseConfigValue(this.config.encrypt, 'boolean', true)
+    );
+  }
+
+  /** Open the pool with the effective encryption settings. */
   async connect(): Promise<DatabaseConnection> {
     const azureCli = this.config.authentication === 'azure-cli';
 
@@ -68,7 +77,7 @@ export class MSSQLAdapter extends DatabaseAdapter {
         // A bearer token on an unencrypted wire is worse than a password: it is
         // replayable against every database the signed-in identity can reach.
         // Azure SQL requires TLS anyway, so encrypt=false is refused, not honoured.
-        encrypt: azureCli ? true : this.parseConfigValue(this.config.encrypt, 'boolean', true),
+        encrypt: this.requiresTls(),
         // encrypt=true alone is not protection. An attacker who presents a
         // forged certificate still terminates the TLS and captures the bearer
         // token, so ssl_verify=false cannot reach the token-auth path either.
@@ -96,6 +105,7 @@ export class MSSQLAdapter extends DatabaseAdapter {
 
     try {
       const pool = new sql.ConnectionPool(connectionConfig);
+      pool.on('error', () => this.failed.add(pool));
       await pool.connect();
       return pool as DatabaseConnection;
     } catch (error) {
@@ -127,7 +137,7 @@ export class MSSQLAdapter extends DatabaseAdapter {
   isConnected(connection: DatabaseConnection): boolean {
     try {
       const mssqlPool = connection as MSSQLConnectionPool;
-      return !!(mssqlPool && mssqlPool.connected);
+      return !!(mssqlPool && mssqlPool.connected && !this.failed.has(mssqlPool));
     } catch {
       return false;
     }
@@ -143,7 +153,8 @@ export class MSSQLAdapter extends DatabaseAdapter {
   async executeQuery(
     connection: DatabaseConnection,
     query: string,
-    params: unknown[] = []
+    params: unknown[] = [],
+    managed?: ManagedQuery
   ): Promise<QueryResult> {
     const startTime = Date.now();
 
@@ -160,6 +171,36 @@ export class MSSQLAdapter extends DatabaseAdapter {
       // '?' that appears inside a string literal so parameter order stays aligned.
       const processedQuery = this.replacePlaceholders(query);
 
+      if (managed) {
+        return await new Promise<QueryResult>((resolve, reject) => {
+          const kept: Record<string, unknown>[] = [];
+          let count = 0;
+          request.stream = true;
+          const cancel = () => {
+            try {
+              request.cancel();
+            } catch {
+              /* Already closing. */
+            }
+          };
+          managed.signal.addEventListener('abort', cancel, { once: true });
+          request.on('row', (row) => {
+            if (count++ < managed.limit) kept.push(row);
+          });
+          // Streaming diagnostics can precede release of the active request.
+          // Only the completion callback makes rollback safe on this transaction.
+          let failure: Error | undefined;
+          request.on('error', (error: Error) => {
+            failure ??= error;
+          });
+          request.query(processedQuery, (error) => {
+            managed.signal.removeEventListener('abort', cancel);
+            if (failure || error) reject(failure ?? error);
+            else
+              resolve(this.buildStreamedResult(kept, count, count > kept.length, startTime, query));
+          });
+        });
+      }
       const result = await request.query(processedQuery);
       return this.normalizeQueryResult(result, startTime, undefined, query);
     } catch (error) {
@@ -191,7 +232,7 @@ export class MSSQLAdapter extends DatabaseAdapter {
       // Inside a -- line comment: it ends at the newline, which is kept.
       if (inLineComment) {
         out += ch;
-        if (ch === '\n') {
+        if (ch === '\n' || ch === '\r') {
           inLineComment = false;
         }
         continue;
@@ -301,6 +342,20 @@ export class MSSQLAdapter extends DatabaseAdapter {
   /**
    *
    */
+  override async transaction(connection: DatabaseConnection) {
+    const tx = (connection as MSSQLConnectionPool).transaction();
+    await tx.begin();
+    return {
+      connection: tx as unknown as DatabaseConnection,
+      commit: async () => {
+        await tx.commit();
+      },
+      rollback: async () => {
+        await tx.rollback();
+      },
+    };
+  }
+  /** Start a legacy batch. */
   async beginTransaction(connection: DatabaseConnection): Promise<void> {
     try {
       const mssqlPool = connection as MSSQLConnectionPool;

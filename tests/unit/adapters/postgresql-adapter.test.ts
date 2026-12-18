@@ -29,6 +29,7 @@ const mockPoolEnd = jest.fn().mockResolvedValue(undefined);
 
 jest.mock('pg', () => ({
   Pool: jest.fn(() => ({
+    on: jest.fn(),
     connect: mockPoolConnect,
     end: mockPoolEnd,
   })),

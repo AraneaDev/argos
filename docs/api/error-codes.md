@@ -1,5 +1,8 @@
 # Error Codes Reference
 
+> **Legacy Argos 6 guide.**
+> These instructions apply to the older INI workflow. For managed Argos, see [installation](../install.md), [migration](../commands.md), [connections](../connections.md) and [MCP tools](../api/mcp-tools-reference.md).
+
 This document provides a comprehensive reference for all error codes and error handling patterns used in the Argos.
 
 ## Error Code Categories

@@ -1,5 +1,8 @@
 # Argos Monitoring Guide
 
+> **Legacy Argos 6 guide.**
+> These instructions apply to the older INI workflow. For managed Argos, see [installation](../install.md), [migration](../commands.md), [connections](../connections.md) and [MCP tools](../api/mcp-tools-reference.md).
+
 ## What there is to monitor
 
 Argos is not a service. It speaks the Model Context Protocol over stdio, so the

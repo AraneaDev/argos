@@ -1,5 +1,8 @@
 # Database Layer Architecture
 
+> **Legacy Argos 6 guide.**
+> These instructions apply to the older INI workflow. For managed Argos, see [installation](../install.md), [migration](../commands.md), [connections](../connections.md) and [MCP tools](../api/mcp-tools-reference.md).
+
 The Database Layer implements a flexible, extensible adapter pattern that provides unified access to multiple database systems while maintaining database-specific optimizations. This document details the architecture, design patterns, and implementation strategies.
 
 ## Design Goals

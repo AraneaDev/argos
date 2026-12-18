@@ -116,7 +116,7 @@ export class AdapterFactory {
       if (!config.ssh_username) {
         errors.push('SSH username is required when SSH host is specified');
       }
-      if (!config.ssh_password && !config.ssh_private_key) {
+      if (!config.ssh_password && !config.ssh_private_key && !config.ssh_agent) {
         errors.push('Either SSH password or private key is required');
       }
     }

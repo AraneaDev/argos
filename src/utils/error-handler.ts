@@ -118,6 +118,48 @@ export function sanitizeError(error: unknown): string {
   return 'Unknown error occurred';
 }
 
+/** Skip the entire value. If we cannot identify its end, suppress the rest of the message. */
+function valueEnd(message: string, start: number) {
+  const quote = message[start];
+  if (quote !== "'" && quote !== '"') {
+    for (let i = start; i < message.length; i++) {
+      if (/[\\'"]/.test(message[i])) return message.length;
+      if (/[\s,;]/.test(message[i])) return i;
+    }
+    return message.length;
+  }
+  for (let i = start + 1; i < message.length; i++) {
+    if (message[i] === quote) {
+      // A backslash can be literal in SQL or escape the quote in other formats.
+      // Continuing under either assumption could expose the next credential.
+      if (message[i - 1] === '\\') return message.length;
+      if (message[i + 1] === quote) {
+        i++;
+        continue;
+      }
+      const tail = message.slice(i + 1);
+      if (/^[^\s,;]|^\s+['"]/.test(tail)) return message.length;
+      return i + 1;
+    }
+  }
+  return message.length;
+}
+
+/** Shared credential scrubbing for logs and errors, including SQL and backslash quoting. */
+export function redactAssignments(message: string) {
+  const assignment =
+    /(password|passwd|pwd|passphrase|token|secret|key|api[_-]?key|authorization|credentials?)\s*[=:]\s*/gi;
+  let start = 0,
+    output = '';
+  let match;
+  while ((match = assignment.exec(message))) {
+    output += message.slice(start, match.index) + match[1] + '=[REDACTED]';
+    start = valueEnd(message, assignment.lastIndex);
+    assignment.lastIndex = start;
+  }
+  return output + message.slice(start);
+}
+
 /**
  * Sanitize a raw error message string by removing sensitive information.
  * Used by sanitizeError and by SQLMCPServer when it logs tool arguments.
@@ -129,17 +171,7 @@ export function sanitizeMessage(message: string): string {
   // Bearer / authorization tokens (no key=value shape).
   message = message.replace(/\bBearer\s+[A-Za-z0-9._~+/-]+=*/gi, 'Bearer [REDACTED]');
 
-  // Remove potential sensitive data leaks. Allow whitespace around the separator so
-  // "password = secret" is caught as well as "password=secret".
-  //
-  // A quoted value is consumed whole. Matching only up to the first space left
-  // the tail of anything containing one in the message: password='my secret pass'
-  // became password=[REDACTED] secret pass'. An unquoted value still stops at
-  // whitespace, so an explanation following the value survives.
-  message = message.replace(
-    /(password|passwd|pwd|passphrase|token|secret|key|api[_-]?key|authorization|credentials?)\s*[=:]\s*("[^"]*"|'[^']*'|[^\s,;]+)/gi,
-    '$1=[REDACTED]'
-  );
+  message = redactAssignments(message);
 
   // Remove potential connection strings
   message = message.replace(/[a-zA-Z0-9]+:\/\/[^\s]+/g, '<connection_string>');
@@ -179,3 +211,20 @@ export function sanitizeMessage(message: string): string {
  * Export all error types for easy importing
  * (Classes are already exported inline above)
  */
+
+/** Driver messages, details and stacks may contain complete rows. Only classify known codes. */
+export function publicDriverError(error: unknown): string {
+  const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
+  switch (code) {
+    case 'ETIMEDOUT':
+    case 'ETIMEOUT':
+    case '57014':
+      return 'Database operation interrupted or timed out';
+    case 'SQLITE_CONSTRAINT':
+    case '23505':
+    case 'ER_DUP_ENTRY':
+      return 'Database constraint violation';
+    default:
+      return 'Database operation failed';
+  }
+}

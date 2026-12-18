@@ -1,5 +1,7 @@
 # Monitoring and Observability Setup
 
+> **Legacy Argos 6 examples.** These examples describe the old INI workflow. Use [managed setup](../../docs/install.md) and the [SQLite walkthrough](../../docs/guides/quick-start.md) for the current CLI.
+
 This directory contains comprehensive examples for monitoring, logging, and observability of Argos deployments. Learn how to set up production-grade monitoring, alerting, and performance tracking.
 
 ## Directory Structure

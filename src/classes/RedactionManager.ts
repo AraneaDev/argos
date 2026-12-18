@@ -174,9 +174,10 @@ export class RedactionManager {
   private logAccess: boolean;
   private auditQueries: boolean;
   private caseSensitive: boolean;
-  private readonly logger = getLogger();
+  private readonly logger?: ReturnType<typeof getLogger>;
 
-  constructor(config: DatabaseRedactionConfig) {
+  constructor(config: DatabaseRedactionConfig, quiet = false) {
+    if (!quiet) this.logger = getLogger();
     this.rules = new Map();
     this.logAccess = config.log_redacted_access ?? false;
     this.auditQueries = config.audit_redacted_queries ?? false;
@@ -188,7 +189,7 @@ export class RedactionManager {
       this.addRule(rule);
     }
 
-    this.logger.info('RedactionManager initialized', {
+    this.logger?.info('RedactionManager initialized', {
       ruleCount: this.rules.size,
       logAccess: this.logAccess,
       auditQueries: this.auditQueries,
@@ -229,7 +230,7 @@ export class RedactionManager {
 
     // Log redacted access if configured
     if (this.logAccess && redactionResult.redaction_count > 0) {
-      this.logger.info('Redacted field access', {
+      this.logger?.info('Redacted field access', {
         fields_redacted: redactionResult.fields_redacted,
         redaction_count: redactionResult.redaction_count,
         rules_applied: redactionResult.rules_applied,
@@ -348,7 +349,7 @@ export class RedactionManager {
             const errorMsg = `Failed to redact field '${fieldName}': ${getErrorMessage(error)}`;
             redactionResult.warnings = redactionResult.warnings || [];
             redactionResult.warnings.push(errorMsg);
-            this.logger.warning('Redaction error', { field: fieldName, error: errorMsg });
+            this.logger?.warning('Redaction error', { field: fieldName, error: errorMsg });
           }
         }
       }
@@ -394,7 +395,7 @@ export class RedactionManager {
             return rule;
           }
         } catch (error) {
-          this.logger.warning('Invalid regex pattern in redaction rule', { pattern, error });
+          this.logger?.warning('Invalid regex pattern in redaction rule', { pattern, error });
         }
       }
     }
@@ -405,7 +406,7 @@ export class RedactionManager {
   /**
    * Apply specific redaction pattern to a value
    */
-  private applyRedaction(value: unknown, rule: FieldRedactionRule): unknown {
+  applyRedaction(value: unknown, rule: FieldRedactionRule): unknown {
     // Handle null/undefined values - should not happen due to earlier check
     if (value === null || value === undefined) return value;
 
@@ -435,12 +436,12 @@ export class RedactionManager {
             rule.replacement_text || '[REDACTED]'
           );
         } else {
-          this.logger.warning('Custom redaction rule missing custom_pattern', { rule });
+          this.logger?.warning('Custom redaction rule missing custom_pattern', { rule });
           return RedactionPatterns.fullMask(stringValue, maskChar);
         }
 
       default:
-        this.logger.warning('Unknown redaction type', { redaction_type: rule.redaction_type });
+        this.logger?.warning('Unknown redaction type', { redaction_type: rule.redaction_type });
         return RedactionPatterns.fullMask(stringValue, maskChar);
     }
   }
@@ -471,7 +472,7 @@ export class RedactionManager {
   private addRule(rule: FieldRedactionRule): void {
     // Validate rule
     if (!rule.field_pattern) {
-      this.logger.warning('Redaction rule missing field_pattern', { rule });
+      this.logger?.warning('Redaction rule missing field_pattern', { rule });
       return;
     }
 

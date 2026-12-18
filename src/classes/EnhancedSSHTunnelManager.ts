@@ -8,6 +8,7 @@ import * as net from 'net';
 import * as fs from 'fs';
 import { stat } from 'node:fs/promises';
 import { EventEmitter } from 'events';
+import { closeBy, closeDeadline } from '../utils/close-deadline.js';
 import type {
   SSHTunnelInfo,
   SSHTunnelCreateOptions,
@@ -65,6 +66,7 @@ export interface TunnelCreationResult {
  *
  */
 export class EnhancedSSHTunnelManager extends EventEmitter implements ISSHTunnelManager {
+  private readonly forwards = new WeakMap<net.Server, Set<net.Socket>>();
   private tunnels = new Map<string, EnhancedTunnelInfo>();
   private tunnelStatus = new Map<string, SSHTunnelStatusInfo>();
   private portManager: PortManager;
@@ -228,7 +230,19 @@ export class EnhancedSSHTunnelManager extends EventEmitter implements ISSHTunnel
   /**
    * Close a specific SSH tunnel with proper port cleanup
    */
-  async closeTunnel(dbName: string): Promise<void> {
+  async closeTunnel(dbName: string, deadline = closeDeadline()): Promise<void> {
+    const existing = this.closing.get(dbName);
+    if (existing) return existing;
+    const pending = this.shutdownTunnel(dbName, deadline).finally(() => {
+      this.closing.delete(dbName);
+    });
+    this.closing.set(dbName, pending);
+    return pending;
+  }
+
+  private readonly closing = new Map<string, Promise<void>>();
+
+  private async shutdownTunnel(dbName: string, deadline: number): Promise<void> {
     const tunnel = this.tunnels.get(dbName);
 
     if (!tunnel) {
@@ -238,24 +252,17 @@ export class EnhancedSSHTunnelManager extends EventEmitter implements ISSHTunnel
     this.logger.info(`Closing enhanced SSH tunnel for '${dbName}'`);
 
     try {
-      // Release the port back to the pool
-      if (tunnel.localPort) {
-        this.portManager.releasePort(tunnel.localPort);
-      }
-
       // Close the local server
       if (tunnel.server) {
-        await new Promise<void>((resolve, reject) => {
-          tunnel.server.close((error) => {
-            if (error) reject(error);
-            else resolve();
-          });
-        });
-      }
-
-      // Close the SSH connection
-      if (tunnel.connection) {
-        tunnel.connection.end();
+        await closeBy(
+          deadline,
+          new Promise<void>((resolve, reject) => {
+            tunnel.server.close((error) => {
+              if (error) reject(error);
+              else resolve();
+            });
+          })
+        );
       }
 
       // Update tunnel status
@@ -271,9 +278,15 @@ export class EnhancedSSHTunnelManager extends EventEmitter implements ISSHTunnel
     } catch (error) {
       this.logger.error(`Error closing enhanced SSH tunnel for '${dbName}'`, error as Error);
     } finally {
+      // server.close stops accepting immediately, but a stalled forward can
+      // keep its callback pending forever. Destroy only this listener's sockets.
+      for (const socket of this.forwards.get(tunnel.server) ?? []) socket.destroy();
+      this.forwards.delete(tunnel.server);
+      if (tunnel.localPort) this.portManager.releasePort(tunnel.localPort);
       // Always remove from maps
       this.tunnels.delete(dbName);
       this.tunnelStatus.delete(dbName);
+      tunnel.connection?.end();
     }
   }
 
@@ -289,21 +302,7 @@ export class EnhancedSSHTunnelManager extends EventEmitter implements ISSHTunnel
 
     this.logger.info(`Closing ${dbNames.length} enhanced SSH tunnels`);
 
-    const PER_TUNNEL_TIMEOUT = 5000;
-    const results = await Promise.allSettled(
-      dbNames.map((dbName) =>
-        Promise.race([
-          this.closeTunnel(dbName),
-          new Promise<void>((_, reject) => {
-            const timer = setTimeout(
-              () => reject(new Error(`Timeout closing tunnel '${dbName}'`)),
-              PER_TUNNEL_TIMEOUT
-            );
-            timer.unref();
-          }),
-        ])
-      )
-    );
+    const results = await Promise.allSettled(dbNames.map((dbName) => this.closeTunnel(dbName)));
 
     for (let i = 0; i < results.length; i++) {
       if (results[i].status === 'rejected') {
@@ -561,7 +560,14 @@ export class EnhancedSSHTunnelManager extends EventEmitter implements ISSHTunnel
         this.logger.debug(`SSH connection established for '${dbName}'`);
 
         // Create server to listen for local connections
+        const forwards = new Set<net.Socket>();
         server = net.createServer((clientSocket) => {
+          forwards.add(clientSocket);
+          clientSocket.once('close', () => forwards.delete(clientSocket));
+          clientSocket.on('error', (clientError) => {
+            this.logger.error(`Client socket error for '${dbName}'`, clientError);
+            clientSocket.destroy();
+          });
           this.logger.debug(`Local connection received for tunnel '${dbName}', creating forward`);
 
           sshClient.forwardOut(
@@ -576,6 +582,10 @@ export class EnhancedSSHTunnelManager extends EventEmitter implements ISSHTunnel
                 return;
               }
 
+              if (clientSocket.destroyed) {
+                sshStream.close();
+                return;
+              }
               // Pipe data between client and SSH stream
               clientSocket.pipe(sshStream);
               sshStream.pipe(clientSocket);
@@ -593,15 +603,11 @@ export class EnhancedSSHTunnelManager extends EventEmitter implements ISSHTunnel
               clientSocket.on('close', () => {
                 sshStream.close();
               });
-
-              clientSocket.on('error', (clientError) => {
-                this.logger.error(`Client socket error for '${dbName}'`, clientError);
-                sshStream.close();
-              });
             }
           );
         });
 
+        this.forwards.set(server, forwards);
         // Listen on the assigned port
         const localPort = options.localPort || 0;
         const bindAddress = options.localHost ?? '127.0.0.1';
@@ -644,6 +650,7 @@ export class EnhancedSSHTunnelManager extends EventEmitter implements ISSHTunnel
         server.on('error', (serverError) => {
           this.logger.error(`Enhanced SSH tunnel server error for '${dbName}'`, serverError);
 
+          if (settled) return;
           // Release the reserved port on server error
           if (portAssignment.assignedPort) {
             this.portManager.releasePort(portAssignment.assignedPort);
@@ -656,22 +663,13 @@ export class EnhancedSSHTunnelManager extends EventEmitter implements ISSHTunnel
       sshClient.on('error', (sshError) => {
         this.logger.error(`SSH client error for '${dbName}'`, sshError);
 
+        if (settled) return;
         // Release the reserved port on connection error
         if (portAssignment.assignedPort) {
           this.portManager.releasePort(portAssignment.assignedPort);
         }
 
         safeReject(new Error(`SSH connection failed: ${sshError.message}`));
-      });
-
-      sshClient.on('end', () => {
-        this.logger.warning(`SSH connection ended for '${dbName}'`);
-        this.markTunnelInactive(dbName);
-      });
-
-      (sshClient as unknown as NodeJS.EventEmitter).on('close', (_hadError: boolean) => {
-        this.logger.info(`SSH connection closed for '${dbName}'`, { hadError: _hadError });
-        this.markTunnelInactive(dbName);
       });
 
       // Connect to SSH server
@@ -770,7 +768,9 @@ export class EnhancedSSHTunnelManager extends EventEmitter implements ISSHTunnel
       };
     }
 
-    if (config.password) {
+    if (config.agent) {
+      connectOptions.agent = config.agent;
+    } else if (config.password) {
       connectOptions.password = config.password;
     } else if (config.privateKey) {
       try {
@@ -802,8 +802,11 @@ export class EnhancedSSHTunnelManager extends EventEmitter implements ISSHTunnel
   }
 
   private setupTunnelMonitoring(dbName: string, tunnel: EnhancedTunnelInfo): void {
+    // A previous SSH client may finish closing after the same name reopens.
+    const current = () => this.tunnels.get(dbName) === tunnel;
     // Set up connection monitoring
     tunnel.connection.on('error', (error) => {
+      if (!current()) return;
       this.handleTunnelEvent(dbName, {
         event: 'error',
         tunnel,
@@ -813,6 +816,7 @@ export class EnhancedSSHTunnelManager extends EventEmitter implements ISSHTunnel
     });
 
     tunnel.connection.on('end', () => {
+      if (!current()) return;
       this.handleTunnelEvent(dbName, {
         event: 'end',
         tunnel,
@@ -821,6 +825,7 @@ export class EnhancedSSHTunnelManager extends EventEmitter implements ISSHTunnel
     });
 
     (tunnel.connection as unknown as NodeJS.EventEmitter).on('close', (_hadError: boolean) => {
+      if (!current()) return;
       this.handleTunnelEvent(dbName, {
         event: 'close',
         tunnel,
@@ -830,6 +835,7 @@ export class EnhancedSSHTunnelManager extends EventEmitter implements ISSHTunnel
 
     // Monitor server events
     tunnel.server.on('error', (error) => {
+      if (!current()) return;
       this.logger.error(`Enhanced SSH tunnel server error for '${dbName}'`, error);
       this.updateTunnelStatus(dbName, {
         status: 'error',
@@ -839,6 +845,7 @@ export class EnhancedSSHTunnelManager extends EventEmitter implements ISSHTunnel
     });
 
     tunnel.server.on('close', () => {
+      if (!current()) return;
       this.logger.info(`Enhanced SSH tunnel server closed for '${dbName}'`);
       this.markTunnelInactive(dbName);
     });

@@ -1,5 +1,7 @@
 # Working Examples - Try It Now!
 
+> **Legacy Argos 6 examples.** These examples describe the old INI workflow. Use [managed setup](../../docs/install.md) and the [SQLite walkthrough](../../docs/guides/quick-start.md) for the current CLI.
+
 This directory contains fully tested, working examples that you can run immediately. Each example includes complete setup instructions, test data, and verification steps.
 
 ## Quick Start Examples (5 minutes each)

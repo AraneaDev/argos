@@ -1,71 +1,81 @@
-/**
- * The `argos` command's subcommands
- * Pure parsing, so the entry point (src/cli.ts) stays a thin dispatcher.
- */
+import { homedir } from 'node:os';
+import { isAbsolute, join, resolve } from 'node:path';
 
-export const PANE_COMMANDS = [
+const commands = [
   'connections',
   'schema',
-  'query',
-  'history',
-  'result',
-  'pin',
-  'unpin',
-  'pins',
+  'doctor',
+  'serve',
+  'setup',
+  'tui',
+  'pane-helper',
   'install-plugin',
 ] as const;
+type Command = { kind: (typeof commands)[number] | 'version' | 'help' | 'unknown'; args: string[] };
 
-export type PaneCommandKind = (typeof PANE_COMMANDS)[number];
-
-export type Command =
-  | { kind: 'serve' | 'setup' | 'help' | 'version' | PaneCommandKind; args: string[] }
-  | { kind: 'unknown'; args: string[]; name: string };
-
-const ALIASES: Record<string, 'help' | 'version'> = {
-  help: 'help',
-  '--help': 'help',
-  '-h': 'help',
-  version: 'version',
-  '--version': 'version',
-  '-v': 'version',
-};
-
-/**
- * Resolve the subcommand from the arguments after `argos`
- */
+/** A bare command opens the interactive client. Piped input never starts stdio implicitly. */
 export function resolveCommand(args: readonly string[]): Command {
   const [first, ...rest] = args;
-  if (first === undefined) return { kind: 'help', args: [] };
-  if (first === 'serve' || first === 'setup') return { kind: first, args: rest };
-  if ((PANE_COMMANDS as readonly string[]).includes(first)) {
-    return { kind: first as PaneCommandKind, args: rest };
-  }
-  const alias = ALIASES[first];
-  if (alias) return { kind: alias, args: [] };
-  return { kind: 'unknown', args: [], name: first };
+  if (
+    first === undefined ||
+    ['--managed-home', '--encrypt', '--config'].includes(first) ||
+    first.startsWith('--config=')
+  )
+    return { kind: 'tui', args: [...args] };
+  if (['help', '--help', '-h'].includes(first)) return { kind: 'help', args: [] };
+  if (['version', '--version', '-v'].includes(first)) return { kind: 'version', args: [] };
+  return { kind: commands.find((name) => name === first) ?? 'unknown', args: rest };
 }
 
-/**
- * Usage text for `argos` with no subcommand, `argos help`, or a mistyped one
- */
+/** Keep managed state separate from legacy .argos history and from the installation. */
+export function defaultHome() {
+  return join(homedir(), '.argos7');
+}
+
+/** Reject duplicates, missing values and unrelated flags. Never echo values in errors. */
+export function options(args: string[], command: 'serve' | 'doctor' | 'tui') {
+  let home: string | undefined, config: string | undefined;
+  let encrypt = false;
+  for (let i = 0; i < args.length; i++) {
+    const flag = args[i];
+    if (flag === '--managed-home' && home === undefined) {
+      home = args[++i];
+      if (!home || !isAbsolute(home)) throw Error('Expected absolute managed home');
+      home = resolve(home);
+    } else if (
+      command !== 'doctor' &&
+      config === undefined &&
+      (flag === '--config' || flag.startsWith('--config='))
+    ) {
+      const path = flag === '--config' ? args[++i] : flag.slice(9);
+      if (!path || path.startsWith('-')) throw Error('Expected legacy path');
+      config = resolve(path);
+    } else if (command === 'tui' && flag === '--encrypt' && !encrypt) encrypt = true;
+    else throw Error('Unsupported option');
+  }
+  return { home: home ?? defaultHome(), config, encrypt };
+}
+
+/** Usage for interactive commands only. */
 export function usage(): string {
-  return `Argos - the hundred-eyed SQL server for AI assistants
+  return `Argos — local SQL management and MCP server
 
 USAGE:
-  argos serve [--config <path>]   Start the MCP server (what your MCP client runs)
-  argos setup [options]           Interactive configuration wizard (argos setup --help)
-  argos connections               List configured connections as JSON (read-only)
-  argos schema <db> [--refresh]   Print a database's schema as JSON
-  argos query <db> --sql <sql>    Run a read-only query and journal it
-  argos history                   Print the query journal
-  argos result <id>               Page a spooled result
-  argos pin <db> --sql <sql>      Pin a query
-  argos unpin <id>                Remove a pin
-  argos pins                      List pins
-  argos install-plugin            Install the Claude Code pane
+  argos                          Open the interactive terminal
+  argos tui [--encrypt]           Manage connections, security and activity
+  argos setup [--encrypt]         Start setup or open management
+  argos setup --config <path>     Review and confirm an INI import
+  argos serve [--config <path>]   Start MCP over stdio (confirmed mappings only)
+  argos connections               List permitted connections as JSON
+  argos schema <db> [--refresh]   Inspect permitted schema as JSON
+  argos doctor                    Check installation and running service
+  argos install-plugin [--scope user|project|local] [--execute]
+                                  Preview or install the Claude Code pane
   argos help                      Show this help
   argos version                   Show the version
 
-For more information, visit: https://github.com/AraneaDev/argos
+Use --managed-home <absolute path> to select a private directory instead of ~/.argos7.
+Use --encrypt only for an empty directory, before starting the service.
+Register in Claude Code with claude mcp add argos -- argos serve
 `;
 }

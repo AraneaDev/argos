@@ -1,5 +1,8 @@
 # Claude Code Integration Tutorial
 
+> **Legacy Argos 6 guide.**
+> These instructions apply to the older INI workflow. For managed Argos, see [installation](../install.md), [migration](../commands.md), [connections](../connections.md) and [MCP tools](../api/mcp-tools-reference.md).
+
 This tutorial shows you how to register Argos with Claude Code, enabling Claude to query your databases directly.
 
 ## Overview

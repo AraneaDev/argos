@@ -1,5 +1,8 @@
 # Advanced Tutorial 2: SSH Tunnel Configuration
 
+> **Legacy Argos 6 guide.**
+> These instructions apply to the older INI workflow. For managed Argos, see [installation](../install.md), [migration](../commands.md), [connections](../connections.md) and [MCP tools](../api/mcp-tools-reference.md).
+
 ## Overview
 
 This advanced tutorial covers secure database connections through SSH tunnels, enabling safe access to remote databases across untrusted networks. You'll learn to configure various SSH tunnel patterns, authentication methods, and troubleshooting techniques for production environments.

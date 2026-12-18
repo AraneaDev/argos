@@ -1,25 +1,45 @@
 #!/usr/bin/env node
 
-/**
- * Argos - the `argos` command
- * Dispatches to the MCP server (`argos serve`) or the setup wizard (`argos setup`).
- */
-
-import { resolveCommand, usage } from './cli/commands.js';
+import { options, resolveCommand, usage } from './cli/commands.js';
 import { SERVER_VERSION } from './types/index.js';
 
 const command = resolveCommand(process.argv.slice(2));
-
 switch (command.kind) {
-  case 'serve': {
-    // stdout belongs to the MCP JSON-RPC stream from here on
-    const { startServer } = await import('./server.js');
-    startServer();
+  case 'connections':
+  case 'schema': {
+    try {
+      const { inspect } = await import('./cli/inspect.js');
+      await inspect(command.kind, command.args);
+    } catch {
+      process.stderr.write(
+        'Inspection unavailable. Check arguments, access and storage in argos. For legacy paths run argos setup --config <path>.\n'
+      );
+      process.exitCode = 1;
+    }
     break;
   }
+  case 'doctor': {
+    try {
+      const { home } = options(command.args, 'doctor');
+      const { doctor } = await import('./cli/doctor.js');
+      const report = await doctor(home);
+      process.stdout.write(JSON.stringify(report) + '\n');
+      if (Object.values(report).includes('failed')) process.exitCode = 1;
+    } catch {
+      process.stderr.write('Usage: argos doctor [--managed-home <absolute path>]\n');
+      process.exitCode = 1;
+    }
+    break;
+  }
+  case 'tui':
   case 'setup': {
     const { startSetup } = await import('./setup/cli.js');
-    startSetup(command.args);
+    await startSetup(command.args, command.kind === 'setup');
+    break;
+  }
+  case 'serve': {
+    const { startServer } = await import('./server.js');
+    await startServer(command.args);
     break;
   }
   case 'version':
@@ -28,18 +48,17 @@ switch (command.kind) {
   case 'help':
     process.stdout.write(usage());
     break;
-  case 'connections':
-  case 'schema':
-  case 'query':
-  case 'history':
-  case 'result':
-  case 'pin':
-  case 'unpin':
-  case 'pins': {
-    const { runPaneCommand } = await import('./cli/pane-commands.js');
-    const { json, code } = await runPaneCommand(command.kind, command.args);
-    process.stdout.write(JSON.stringify(json) + '\n');
-    process.exitCode = code;
+  case 'pane-helper': {
+    try {
+      const { paneHelper } = await import('./cli/helper.js');
+      const reply = await paneHelper(command.args);
+      if (reply) process.stdout.write(JSON.stringify(reply) + '\n');
+    } catch (error) {
+      const { PaneLocked, LOCKED_EXIT } = await import('./cli/helper.js');
+      const locked = error instanceof PaneLocked;
+      process.stderr.write(locked ? 'Argos storage locked.\n' : 'Argos pane unavailable.\n');
+      process.exitCode = locked ? LOCKED_EXIT : 1;
+    }
     break;
   }
   case 'install-plugin': {
@@ -48,7 +67,9 @@ switch (command.kind) {
     break;
   }
   case 'unknown':
-    process.stderr.write(`argos: unknown command '${command.name}'\n\n${usage()}`);
+    process.stderr.write(
+      'Unknown or retired command. Use argos for interactive management and inspection.\n' + usage()
+    );
     process.exitCode = 1;
     break;
 }

@@ -12,7 +12,7 @@ import type { Database as SQLiteDatabase } from 'sqlite3';
 const sqlite3 = ((sqlite3Ns as unknown as { default?: typeof sqlite3Ns }).default ??
   sqlite3Ns) as typeof sqlite3Ns;
 const { Database } = sqlite3;
-import { DatabaseAdapter } from './base.js';
+import { DatabaseAdapter, type ManagedQuery } from './base.js';
 import { sqlitePrivileges, type PrivilegeReport } from '../privileges.js';
 import type {
   DatabaseConnection,
@@ -63,7 +63,7 @@ export class SQLiteAdapter extends DatabaseAdapter {
   /**
    *
    */
-  async connect(): Promise<DatabaseConnection> {
+  async connect(options?: { existingOnly: boolean }): Promise<DatabaseConnection> {
     this.validateConfig(['file']);
 
     const file = this.config.file as string;
@@ -74,12 +74,18 @@ export class SQLiteAdapter extends DatabaseAdapter {
     // SELECT-only databases keep the default read/write/create mode.
     const mode = this.config.select_only
       ? sqlite3.OPEN_READONLY
-      : sqlite3.OPEN_READWRITE | sqlite3.OPEN_CREATE;
+      : sqlite3.OPEN_READWRITE | (options?.existingOnly ? 0 : sqlite3.OPEN_CREATE);
 
     return onNextTurn<DatabaseConnection>((resolve, reject) => {
       const db = new Database(file, mode, (err) => {
         if (err) {
           reject(this.createError('Failed to connect to SQLite database', err));
+        } else if (options?.existingOnly) {
+          // An open handle alone does not validate the database header.
+          db.get('SELECT 1 FROM sqlite_schema LIMIT 1', (error) => {
+            if (error) db.close(() => reject(error));
+            else resolve(db as DatabaseConnection);
+          });
         } else {
           resolve(db as DatabaseConnection);
         }
@@ -128,10 +134,11 @@ export class SQLiteAdapter extends DatabaseAdapter {
   async executeQuery(
     connection: DatabaseConnection,
     query: string,
-    params: unknown[] = []
+    params: unknown[] = [],
+    managed?: ManagedQuery
   ): Promise<QueryResult> {
     const startTime = Date.now();
-    const cap = this.getMaxRows();
+    const cap = managed?.limit ?? this.getMaxRows();
     const timeoutMs = this.getStatementTimeoutMs();
 
     return onNextTurn<QueryResult>((resolve, reject) => {
@@ -142,9 +149,18 @@ export class SQLiteAdapter extends DatabaseAdapter {
       let settled = false;
       let timer: ReturnType<typeof setTimeout> | undefined;
 
+      const interrupt = () => {
+        try {
+          sqliteDb.interrupt();
+        } catch {
+          /* Already closing. */
+        }
+      };
+      managed?.signal.addEventListener('abort', interrupt, { once: true });
       const finish = (err?: Error | null): void => {
         if (settled) return;
         settled = true;
+        managed?.signal.removeEventListener('abort', interrupt);
         if (timer) clearTimeout(timer);
         if (err) {
           reject(this.createError('Failed to execute SQLite query', err));

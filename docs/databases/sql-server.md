@@ -1,5 +1,8 @@
 # SQL Server Database Configuration Guide
 
+> **Legacy Argos 6 guide.**
+> These instructions apply to the older INI workflow. For managed Argos, see [installation](../install.md), [migration](../commands.md), [connections](../connections.md) and [MCP tools](../api/mcp-tools-reference.md).
+
 This guide covers Microsoft SQL Server setup, configuration, and optimization for the Argos.
 
 ## Overview
