@@ -12,13 +12,41 @@ import { cliEnv } from './mod/cli'
 import { startPolling, stopPolling } from './mod/loaders'
 import { ARGOS_CALL, drawPopup, sayHidden, watchCall } from './mod/popup'
 import type { Port } from './mod/port'
+import { readLook, type LookPort } from './shared/kit/look'
 import { drawManaged, failurePane } from './mod/render'
 import { announceUpdate, endTurn, registerCommand, retryRegister, runCommand, openPane } from './mod/session'
 import { INITIAL, mod, PANE, reset } from './mod/state'
 
 // Each atom starts as ./mod/state says: the engine takes `read` and `update` only on atoms declared in this file.
 const managed = atom({ plugin: 'argos', key: 'managed' } as const, INITIAL.managed)
+const look = atom({ plugin: 'argos', key: 'look' } as const, INITIAL.look)
 const popup = atom({ plugin: 'argos', key: 'popup' } as const, INITIAL.popup)
+/** What the look is read from. Each name is spelled out: Claude Code refuses one it cannot read here. */
+function lookPort($: EngineInterface): LookPort {
+  return {
+    config: { list: () => $.config.list() },
+    env: {
+      get: async (name: string) => {
+        switch (name) {
+          case 'COLORTERM':
+            return $.env.get('COLORTERM')
+          case 'TERM':
+            return $.env.get('TERM')
+          case 'WT_SESSION':
+            return $.env.get('WT_SESSION')
+          case 'TMUX':
+            return $.env.get('TMUX')
+          case 'CLAUDE_CODE_TMUX_TRUECOLOR':
+            return $.env.get('CLAUDE_CODE_TMUX_TRUECOLOR')
+          default:
+            return undefined
+        }
+      },
+    },
+    session: { version: () => $.session.version() },
+  }
+}
+
 /**
  * The engine as the mod's modules reach it, from this dispatch's `$`. The
  * engine follows `$` only into functions of this file and takes `read` and
@@ -40,7 +68,9 @@ function portOf($: EngineInterface): Port {
     fs: { read: path => $.fs.read(path) },
     command: { register: args => $.command.register(args) },
     plugin: { root: $.plugin.root },
+    look: () => readLook(lookPort($)),
     state: {
+      look: { read: () => read($, look), update: change => update($, look, change) },
       managed: { read: () => read($, managed), update: change => update($, managed, change) },
       popup: { read: () => read($, popup), update: change => update($, popup, change) },
     },
@@ -55,6 +85,9 @@ export const register: Register = (on, options) => {
 
   on('session.start', async ($, e, next) => {
     const io = portOf($)
+    // The popup can show before the pane was ever opened.
+    const seen = await io.look()
+    await io.state.look.update(() => seen).catch(() => undefined)
     const env = await cliEnv(io)
     // A refused registration (no session bound yet, after a hot reload) is retried; start-up goes on regardless.
     const gen = ++mod.generations.register
@@ -111,6 +144,14 @@ export const register: Register = (on, options) => {
     return drawManaged(io, $.ui.resolve(e), e.surface, e.props)
   }).catch(($, e) => failurePane(managedHandlers(portOf($), INITIAL.managed), $.ui.resolve(e), e.props?.bodyColumns ?? 40, e.surface === 'terminal', 'the draw failed'))
 
+  // A theme picked while the pane or the popup shows.
+  on('config.set', { key: 'theme' }, async ($, e, next) => {
+    const done = await next(e)
+    const theme = done.value
+    if (done.deny === undefined && typeof theme === 'string') await portOf($).state.look.update(was => ({ ...was, theme }))
+    return done
+  })
+
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const io = portOf($)
     const request = await io.state.popup.read()
@@ -119,6 +160,6 @@ export const register: Register = (on, options) => {
       sayHidden(io, request.id)
       return next(e)
     }
-    return drawPopup(io, $.ui.resolve(e), request, e.props.bodyColumns)
+    return drawPopup(io, $.ui.resolve(e), e.surface, request, e.props.bodyColumns)
   }).catch(($, e, next) => next(e))
 }

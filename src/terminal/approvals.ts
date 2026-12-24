@@ -1,7 +1,7 @@
 import type { LocalClient } from '../service/protocol.js';
 import { request } from '../service/router.js';
 import type { ReviewPage } from '../ui/approvals.js';
-import { frameRoom, layoutFrame, type Frame, type Role } from '../ui/frame.js';
+import { frameRoom, frameText, layoutFrame, type Frame, type Role } from '../ui/frame.js';
 import { expiresIn } from '../ui/model.js';
 import { terminalLayout } from './layout.js';
 import { paintBody } from './paint.js';
@@ -15,7 +15,7 @@ function reviewFrame(page?: ReviewPage): Frame {
     title:
       'Review request' + (page && page.count > 1 ? ' ' + (page.index + 1) + '/' + page.count : ''),
     status: page && expiresIn(page.expires),
-    statusRole: 'warning',
+    statusState: 'look',
     nav: [],
     list: [],
     scroll: 0,
@@ -39,8 +39,10 @@ function split(line: string, first: boolean): { text: string; role: Role }[] {
   ];
 }
 
-/** `y` counts after this long without any key, so a sentence or a held key cannot approve.
- * Longer than the usual wait before a keyboard starts to repeat. */
+/**
+ * `y` counts after this long without any key, so a sentence or a held key cannot approve.
+ * Longer than the usual wait before a keyboard starts to repeat.
+ */
 const SETTLE_MS = 1000;
 
 /** One protected page at a time, outside ordinary screen and form state. */
@@ -151,21 +153,22 @@ export function approvalViewer(
       }
       return true;
     },
-    /** Takes the whole window. The text width and the rows between the rules size a page. */
+    /** Takes the whole window. The panel's text width and rows size a page. */
     render(columns: number, rows: number) {
       const { width: available } = terminalLayout(columns);
-      const room = frameRoom(reviewFrame(), available, rows, 'terminal');
-      if (viewing && (width !== available || height !== room)) cancel();
-      width = available;
+      const room = frameRoom(reviewFrame(), available, rows);
+      const text = frameText(available, rows);
+      if (viewing && (width !== text || height !== room)) cancel();
+      width = text;
       height = room;
       if (!page) return;
       const { index, lines } = page;
-      const drawn = layoutFrame(reviewFrame(page), available, rows, 'terminal').map((row) => {
-        if (!row.key.startsWith('body:')) return row;
-        const at = Number(row.key.slice(5));
-        return { ...row, segments: split(lines[at] ?? '', index === 0 && at === 0) };
-      });
-      return paintBody(drawn, columns);
+      const frame = reviewFrame(page);
+      frame.details = lines.map((value, at) => ({
+        value,
+        parts: split(value, index === 0 && at === 0),
+      }));
+      return paintBody(layoutFrame(frame, available, rows), columns);
     },
   };
 }

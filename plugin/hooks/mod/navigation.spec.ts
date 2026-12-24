@@ -5,7 +5,7 @@ import { drawManaged } from './render'
 import { initialView, type Screen, type ScreenItem } from '../shared/model'
 import * as shared from '../shared/reduce'
 import { terminalKey } from '../../../src/terminal/run'
-import { ACCENT, STATUS_COLOURS } from '../lib/palette'
+import { COLOURS } from '../shared/kit/colours'
 
 afterEach(() => { vi.restoreAllMocks() })
 
@@ -86,11 +86,12 @@ it('offers private review, denial and later from an automatic prompt without lea
 })
 
 it('colours what can be pressed, so the open tab, the marked row and the keys stand out', async () => {
-  const port = fakePort()
+  const port = fakePort({ cells: { look: { theme: 'dark', depth: 'full', canScroll: true } } })
   const view = shared.reduce(initialView(100, 24), { type: 'refresh', screen: 'connections', items: [{ id: 'one', name: 'shop' }] })
   await port.io.state.managed.update(() => view)
   const ui = { Box: 'Box', Button: 'Button', Text: 'Text' } as never
   const tree = await drawManaged(port.io, ui, 'terminal', { bodyColumns: 100, scroll: { bodyRows: 24 } })
+  const { accent, good, quiet, selected, text } = COLOURS.dark
   type Node = { type?: string, props?: { label?: string, children?: unknown, color?: string, bold?: boolean } }
   const buttons: Node[] = []
   const walk = (node: unknown): void => {
@@ -106,8 +107,10 @@ it('colours what can be pressed, so the open tab, the marked row and the keys st
     const child = buttons.filter(b => b.props!.label!.includes(label)).map(b => [b.props!.children].flat()[0] as Node | undefined).find(c => c?.props)
     return child?.props
   }
-  expect(drawn('3 Connections')).toMatchObject({ color: ACCENT, bold: true })
-  expect(drawn('› shop')).toMatchObject({ color: ACCENT, bold: true })
-  expect(drawn('Details')).toMatchObject({ color: ACCENT })
-  expect(drawn('Approvals (0)')).toMatchObject({ color: STATUS_COLOURS.ok, bold: true })
+  expect(drawn('3 Connections')).toMatchObject({ color: accent, bold: true, backgroundColor: selected })
+  expect(drawn('shop')).toMatchObject({ color: text, bold: true, backgroundColor: selected })
+  // A key and what it does are one button in two colours.
+  const key = [drawn('enter: details')!.children].flat() as Node[]
+  expect(key.map(piece => piece.props)).toMatchObject([{ color: accent, children: 'enter: ' }, { color: quiet, children: 'details' }])
+  expect(drawn('no approvals waiting')).toMatchObject({ color: good })
 })

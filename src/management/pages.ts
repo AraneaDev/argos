@@ -10,6 +10,8 @@ export interface Page {
   guard?: AbortSignal;
   title: string;
   hint?: string;
+  tiles?: Menu['tiles'];
+  about?: Menu['about'];
   items: Control[];
 }
 export interface Control extends Omit<Choice, 'key' | 'confirm'> {
@@ -24,6 +26,25 @@ export function recordingWarning(affected: boolean) {
         'This change permanently deletes query history, results, pins, drafts and caches for the affected connections.',
       ]
     : [];
+}
+
+/** The same entries under a title of their own. */
+export const grouped = (group: string, items: Control[]): Control[] =>
+  items.map((item) => ({ ...item, group }));
+/** An event's time, as every list shows it. */
+export const timeOf = (at: string | number) =>
+  new Date(at).toISOString().slice(0, 19).replace('T', ' ');
+
+/** One event: its facts beside `items`, with a way to scroll them in a window that is too small. */
+export function factPage(page: Page & { about: NonNullable<Menu['about']> }): Page {
+  const information = page.about.map((fact) => fact.label + ' · ' + fact.value);
+  const full = () => ({
+    guard: page.guard,
+    title: page.title,
+    information,
+    items: [back(() => page)],
+  });
+  return { ...page, items: [link('Read in full', full), ...page.items] };
 }
 
 /** Ordinary navigation and field changes never publish to a store. */

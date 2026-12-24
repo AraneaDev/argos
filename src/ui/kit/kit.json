@@ -1,0 +1,17 @@
+{
+  "version": "0.1.0",
+  "outputs": [
+    "pane",
+    "ansi"
+  ],
+  "imports": "js",
+  "files": {
+    "tokens.ts": "8f6d85dd4733de2f5a5fb50b5ec0de9fa388fd2520148ac9c593cbb513256ca1",
+    "colours.ts": "a1d1f6180951a35d1aec105371f20e8dfb1fcf24e80ee81ede1876e78d58204f",
+    "cells.ts": "1cb667817a5d5f8aafa92f75ed3d267bf0733efc8e9e61c990d8101e520d4e44",
+    "parts.ts": "d642d0d4f1b4a76d7638da6ad2c4fe652cd6af67a3400117795af8c64cb5dc2b",
+    "paint.ts": "1e86f278f4cdcebd8e3a60e2e2eb9540eb81c579463472762ca5f19816cd419d",
+    "look.ts": "d3a49c9af1f0ed3fbe4564a07a0dea0eec9a9053b922e024adbd84ca4af0db22",
+    "ansi.ts": "34eb13c42627e6b4a1f053bebfdbe853b49789dd0a4fe5cfaa16fcb8c1c91a51"
+  }
+}

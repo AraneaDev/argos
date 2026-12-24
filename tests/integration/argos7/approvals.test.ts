@@ -273,8 +273,8 @@ test('standalone notification, protected paging, pasted keys, resize, approval a
     await ui.wait('Demo');
     const wait = post();
     await ui.wait('Approval required');
-    expect(ui.last()).toContain('v Review');
-    expect(ui.last()).toContain('n Deny');
+    expect(ui.last()).toContain('v: review');
+    expect(ui.last()).toContain('n: deny');
     expect(ui.last()).not.toContain(canary);
     ui.send('y\r\x1b[200~vnay\x1b[201~');
     expect(ui.last()).toContain('Approval required');
@@ -287,7 +287,7 @@ test('standalone notification, protected paging, pasted keys, resize, approval a
     await ui.wait('Review request 1/');
     ui.send('y\x1b[200~jjjjyyyy\x1b[201~');
     expect(ui.last()).toContain('Review request 1/');
-    expect(ui.last()).not.toContain('Approve once');
+    expect(ui.last()).not.toContain('approve once');
     ui.send('j');
     await ui.wait('Review request 2/');
     ui.output.rows = 40;
@@ -296,22 +296,22 @@ test('standalone notification, protected paging, pasted keys, resize, approval a
     expect(ui.last()).not.toContain(canary);
     ui.send('d');
     await ui.wait(canary);
-    expect(ui.last()).toContain('y Approve once');
+    expect(ui.last()).toContain('y: approve once');
     expect(ui.last()).not.toContain('\u202e');
     // A key typed for something else as the review appears does not approve it.
     ui.send('y');
     await delay(50);
-    expect(ui.last()).toContain('y Approve once');
+    expect(ui.last()).toContain('y: approve once');
     // Neither does a sentence, nor a key that is held, also when its repeat starts late.
     await delay(600);
     ui.send('y');
     await delay(50);
-    expect(ui.last()).toContain('y Approve once');
+    expect(ui.last()).toContain('y: approve once');
     for (const key of 'erify that every yyyyyyyyyyyyyyyyyyyyyyyy') {
       ui.send(key);
       await delay(40);
     }
-    expect(ui.last()).toContain('y Approve once');
+    expect(ui.last()).toContain('y: approve once');
     await delay(1050);
     ui.send('y');
     await expect(wait).resolves.toBe(true);
@@ -332,14 +332,14 @@ test('local handoff can deny without disclosure, and a pending review does not d
     await ui.wait('Approval required');
     ui.send('b');
     await ui.wait('Save offline');
-    await ui.wait('Approvals (1)');
+    await ui.wait('approvals (1)');
     ui.send('a');
-    await ui.wait('DELETE (2 statements) on Demo · ');
+    await ui.wait('DELETE (2 statements) on Demo  ');
     ui.send('d');
     await ui.wait('Review request');
     ui.send('q');
     await ui.wait('Save offline');
-    await pane.wait('Confirm');
+    await pane.wait('y: confirm');
     expect(pane.last()).not.toContain(canary);
     pane.send('y');
     await expect(wait).resolves.toBe(false);
@@ -382,7 +382,7 @@ test.each(['standard', 'protected'])(
         await ui.wait('Sign in');
         expect(ui.last()).not.toContain(canary);
         ui.send('d');
-        await ui.wait('Confirm');
+        await ui.wait('y: confirm');
         ui.send('y');
         await ui.wait('Management password');
         ui.send(password + '\r');
@@ -566,7 +566,7 @@ test.each(['approve', 'deny'])(
     try {
       await ui.wait('Approval required');
       ui.send('a');
-      await ui.wait('v Review');
+      await ui.wait('v: review');
       if (decision === 'approve') {
         ui.send('v');
         await ui.wait(canary);
@@ -577,7 +577,7 @@ test.each(['approve', 'deny'])(
         ui.send('n');
         await ui.wait('Deny request');
         ui.send('jd');
-        await ui.wait('Confirm');
+        await ui.wait('y: confirm');
       }
       ui.send('y');
       await expect(wait).resolves.toBe(decision === 'approve');
@@ -588,9 +588,9 @@ test.each(['approve', 'deny'])(
       await expect(
         request(b, 'changes', { serviceId: 'owner', sequence: 1 })
       ).resolves.toMatchObject({ kind: 'unchanged', approvals: [] });
-      await ui.wait('Approvals (0)');
+      await ui.wait('no approvals waiting');
       expect(ui.last()).toContain('No entries');
-      expect(ui.last()).not.toContain('v Review');
+      expect(ui.last()).not.toContain('v: review');
     } finally {
       await ui.stop();
     }
@@ -610,10 +610,10 @@ test.each(['expiry', 'withdrawal', 'another reviewer'])(
         await interactive(b, 'approval-deny', { id }, async () => ({}));
       } else if (reason === 'expiry') jest.spyOn(Date, 'now').mockReturnValue(deadline + 1);
       else origin.abort();
-      await ui.wait('› Back');
+      await ui.wait('▎  Back');
       await expect(wait).resolves.toBe(false);
       expect(ui.last()).toContain('Approvals');
-      expect(ui.last()).not.toMatch(/Review request|Deny request|Approve once/);
+      expect(ui.last()).not.toMatch(/Review request|Deny request|approve once/);
       expect(ui.last()).not.toContain(canary);
     } finally {
       jest.restoreAllMocks();
@@ -628,7 +628,7 @@ test('withdrawal during a password prompt discards the rest of the input before 
   const [{ id }] = await pending();
   const ui = terminal(a, 'approval-deny:' + id);
   try {
-    await ui.wait('Confirm');
+    await ui.wait('y: confirm');
     ui.send('y');
     await ui.wait('Management password');
     ui.send('unfinished');
@@ -692,16 +692,16 @@ test('a popup waits for input to finish, denial needs confirmation, and the draf
   try {
     await ui.wait('Save offline');
     ui.send('\r');
-    await ui.wait('Enter OK');
+    await ui.wait('enter: OK');
     const decision = post();
     await delay(1200);
-    expect(ui.last()).toContain('Enter OK');
+    expect(ui.last()).toContain('enter: OK');
     expect(ui.last()).not.toContain('Approval required');
     ui.send('New name\r');
     await ui.wait('Approval required');
     expect(ui.last()).not.toContain(canary);
     ui.send('n');
-    await ui.wait('y Confirm');
+    await ui.wait('y: confirm');
     expect(await pending()).toHaveLength(1);
     ui.send('y');
     await expect(decision).resolves.toBe(false);
@@ -717,13 +717,13 @@ test('a popup disappears after another client decides without switching tabs', a
   try {
     await ui.wait('Demo');
     ui.send('1');
-    await ui.wait('[1 Queries]');
+    await ui.wait('1 Queries');
     const decision = post();
     await ui.wait('Approval required');
     const [{ id }] = await pending();
     await interactive(b, 'approval-deny', { id }, async () => ({}));
     await expect(decision).resolves.toBe(false);
-    await ui.wait('[1 Queries]');
+    await ui.wait('1 Queries');
     expect(ui.last()).not.toContain('Approval required');
   } finally {
     await ui.stop();

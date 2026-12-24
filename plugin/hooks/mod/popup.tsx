@@ -6,11 +6,15 @@
  */
 import type { Elements, RenderElement, RenderSurface } from 'claude-code'
 
-import { ACCENT, STATUS_COLOURS, TITLE } from '../lib/palette'
+import { paneRows } from '../lib/roles'
+import { popupRows } from '../shared/frame'
+import { NO_LOOK } from '../shared/kit/look'
 import { expiresIn } from '../shared/model'
+import type { Handlers } from './actions'
 import { readChanges } from './cli'
 import { local } from './management'
 import type { Port } from './port'
+import { drawRow, inkFor } from './render'
 import { openPane } from './session'
 import { mod, PANE, type Popup } from './state'
 
@@ -97,28 +101,18 @@ export function sayHidden(io: Port, id: string) {
   void io.ui.toast('Argos needs your approval. Type /argos to review it.')
 }
 
-export function drawPopup(io: Port, ui: Elements[RenderSurface], popup: Popup, columns: number): RenderElement {
-  const { Box, Button, Text } = ui
+export async function drawPopup(io: Port, ui: Elements[RenderSurface], surface: RenderSurface, popup: Popup, columns: number): Promise<RenderElement> {
+  const { Box } = ui
+  const width = Math.min(columns, 100)
+  const { name, summary, more, deadline, now } = popup
+  const look = await io.state.look.read().catch(() => NO_LOOK)
+  const request = { name, summary, more, ...(deadline === undefined ? {} : { expires: expiresIn(deadline, now) }) }
   // The press waits for its work: only a pane opened during it is placed in a narrow window.
-  const button = (key: Parameters<typeof popupPress>[2], hotkey: string, label: string) => (
-    <Button key={'popup:' + key} plain hotkey={hotkey} label={label} onPress={() => popupPress(io, popup.id, key).catch(() => undefined)} />
-  )
-  const waiting = popup.more > 0 ? ' · ' + popup.more + ' more waiting' : ''
+  const press = (id: string) => popupPress(io, popup.id, id.slice('popup:'.length) as Parameters<typeof popupPress>[2]).catch(() => undefined)
+  const act = { press, type: () => undefined, submit: () => undefined } as unknown as Handlers
   return (
-    <Box key="popup" flexDirection="column" width={Math.min(columns, 100)} borderStyle="round" borderColor={STATUS_COLOURS.warn} paddingX={1}>
-      <Box flexDirection="row" justifyContent="space-between">
-        <Text wrap="truncate-end"><Text color={TITLE} bold>argos</Text>  Approval required</Text>
-        {popup.deadline === undefined ? null : <Text color={STATUS_COLOURS.warn}>{expiresIn(popup.deadline, popup.now)}</Text>}
-      </Box>
-      <Text wrap="truncate-end"><Text bold>{popup.name}</Text>{(popup.summary ? ' · ' + popup.summary : '') + waiting}</Text>
-      <Text wrap="wrap">Approve in the Argos pane, or run argos in a terminal.</Text>
-      <Box flexDirection="row" flexWrap="wrap" columnGap={3}>
-        <Text color={ACCENT}>Ctrl+X Tab, then</Text>
-        {button('pane', 'p', 'Open pane')}
-        {button('review', 'v', 'Review')}
-        {button('deny', 'n', 'Deny')}
-        {button('later', 'l', 'Later')}
-      </Box>
+    <Box key="popup" flexDirection="column" width={width}>
+      {paneRows(popupRows(request, width), ...inkFor(look, surface)).map(row => drawRow(act, ui, row, width, surface === 'terminal'))}
     </Box>
   )
 }

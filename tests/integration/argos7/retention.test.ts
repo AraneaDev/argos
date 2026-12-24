@@ -254,7 +254,7 @@ test('private management pages expose metrics, filter failures, review sanitized
     await expect(read('menu', 'audit')).rejects.toThrow();
     await interactive(client, 'setup', { mode: 'standard', idleMs: 60000 }, async () => ({}));
     const activity = await choose(await read('menu', 'home'), 'Activity');
-    expect(JSON.stringify(activity)).toMatch(/2 queries/);
+    expect(JSON.stringify(activity)).toContain('{"value":"2","label":"queries"}');
     const filtered = await choose(activity, 'Session', 'viewer');
     const failure = await choose(filtered, 'Failed');
     expect(JSON.stringify(failure)).toMatch(/MCP/);

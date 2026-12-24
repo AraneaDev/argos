@@ -22,6 +22,12 @@ const page: Menu = {
   ],
 };
 
+const noColor = process.env.NO_COLOR;
+afterEach(() => {
+  if (noColor === undefined) delete process.env.NO_COLOR;
+  else process.env.NO_COLOR = noColor;
+});
+
 test.each([
   [16, 5],
   [24, 6],
@@ -32,14 +38,16 @@ test.each([
   [160, 42],
 ])('setup keeps selection and keyboard hints on screen at %ix%i', (width, height) => {
   for (const at of [0, 2, 5, 14, 25]) {
+    // Without colours the selected row alone keeps the thick edge.
+    process.env.NO_COLOR = '1';
     const raw = renderSetup(page, at, width, height, 'Saved offline', 2, 'Protected');
     expect(raw).not.toContain('\x1b[2J');
     const frame = stripVTControlCharacters(raw);
     const lines = frame.split('\r\n');
     expect(lines.length).toBeLessThanOrEqual(height);
-    expect(lines.filter((l) => l.includes('› '))).toHaveLength(1);
+    expect(lines.filter((l) => l.includes('▎ '))).toHaveLength(1);
     for (const line of lines) expect(cells(line)).toBeLessThanOrEqual(width);
-    expect(frame).toContain(at >= 6 ? '› DB' + (at - 6) : '› Open');
+    expect(frame.replace('▎  ', '▎ ')).toContain(at >= 6 ? '▎ DB' + (at - 6) : '▎ Open');
     // The sections share one tab row: all of them from 120 columns, the current one always.
     if (width >= 120) for (const section of setupSections) expect(frame).toContain(section);
   }
@@ -63,7 +71,7 @@ test('read-only connection information scrolls through all lines and escapes ter
   const last = renderInformation('Permissions', lines, Infinity, 40, 5);
   expect(last.start).toBe(2);
   expect(stripVTControlCharacters(last.text)).toContain('Last\\u001b[2J');
-  expect(stripVTControlCharacters(last.text)).toContain('Esc Back');
+  expect(stripVTControlCharacters(last.text)).toContain('esc: back');
 });
 
 test('a wide setup screen lists the sections in its tab row and the position in its header', () => {
@@ -79,7 +87,7 @@ test('a narrow setup screen puts the sections in one row', () => {
   const lines = stripVTControlCharacters(renderSetup(page, 8, 50, 24, '', 0, 'Standard')).split(
     '\r\n'
   );
-  expect(lines.some((l) => l.includes('[1 Connections]'))).toBe(true);
+  expect(lines.some((l) => l.includes(' 1 Connections '))).toBe(true);
   expect(lines.some((l) => l.includes('│'))).toBe(false);
 });
 

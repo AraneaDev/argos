@@ -22,13 +22,9 @@ const presses = (v: ViewState, key: string) =>
     .filter((r) => r.key === key || (key === 'body' && r.key.startsWith('body:')))
     .flatMap((r) => r.segments.flatMap((s) => (s.press ? [s.press.id] : [])));
 
-test('the nav lists all six screens in order, grouped into work and manage', () => {
+test('the nav lists all six screens in order', () => {
   const frame = screenFrame(connections(initialView(120, 30)), 'pane');
   expect(frame.nav.map((n) => n.id)).toEqual(screens.map((s) => 'tab:' + s));
-  expect(frame.nav.map((n) => n.group)).toEqual([
-    ...Array(3).fill('WORK'),
-    ...Array(3).fill('MANAGE'),
-  ]);
   expect(frame.nav.filter((n) => n.current).map((n) => n.id)).toEqual(['tab:connections']);
 });
 

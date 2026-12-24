@@ -8,6 +8,7 @@ import {
   apply,
   back,
   field,
+  grouped,
   link,
   recordingWarning,
   type Control,
@@ -101,51 +102,56 @@ export function policyPages(
     items.push(field('Duplicate', '', (name) => duplicate(profile, name)));
     for (const op of operations) {
       items.push(
-        link(op + ' · ' + labels[rules[op]], () =>
-          fixed
-            ? editor(profile)
-            : {
-                title: op,
-                items: [
-                  ...(['allow', 'deny', 'approve'] as const).map((value) =>
-                    link(labels[value], () =>
-                      editor({ ...profile, rules: { ...rules, [op]: value } })
-                    )
-                  ),
-                  back(() => editor(profile)),
-                ],
-              }
-        )
+        ...grouped('Operations', [
+          link(op + ' · ' + labels[rules[op]], () =>
+            fixed
+              ? editor(profile)
+              : {
+                  title: op,
+                  items: [
+                    ...(['allow', 'deny', 'approve'] as const).map((value) =>
+                      link(labels[value], () =>
+                        editor({ ...profile, rules: { ...rules, [op]: value } })
+                      )
+                    ),
+                    back(() => editor(profile)),
+                  ],
+                }
+          ),
+        ])
       );
     }
     if (!fixed) {
       for (const level of levels)
         for (const key of ['allow', 'exclude'] as const) {
           items.push(
-            field(actions[key] + ' ' + level, objects[level][key].join(', '), (value) => {
-              const patterns = value.trim() ? value.split(',').map((p) => p.trim()) : [];
-              const updated = {
-                ...profile,
-                objects: { ...objects, [level]: { ...objects[level], [key]: patterns } },
-              };
-              if (!validProfile(updated)) throw Error('Check name and patterns');
-              return editor(updated);
-            })
+            ...grouped('Objects', [
+              field(actions[key] + ' ' + level, objects[level][key].join(', '), (value) => {
+                const patterns = value.trim() ? value.split(',').map((p) => p.trim()) : [];
+                const updated = {
+                  ...profile,
+                  objects: { ...objects, [level]: { ...objects[level], [key]: patterns } },
+                };
+                if (!validProfile(updated)) throw Error('Check name and patterns');
+                return editor(updated);
+              }),
+            ])
           );
         }
       items.push(
-        link('Pattern help', () => ({
-          title: 'Object patterns',
-          items: [
-            'Separate patterns with commas. Use * for any text and ? for one character.',
-            'Optional qualifiers · schema.table.column, table.column or column',
-            'Use catalog spelling. SQLite ignores ASCII case.',
-            'Empty allowlists allow all. Exclusions always win.',
-            'Object rules block writes, routines, views and complex reads.',
-          ]
-            .map((label) => link(label, () => editor(profile)))
-            .concat(back(() => editor(profile))),
-        }))
+        ...grouped('Objects', [
+          link('Pattern help', () => ({
+            title: 'Object patterns',
+            information: [
+              'Separate patterns with commas. Use * for any text and ? for one character.',
+              'Optional qualifiers · schema.table.column, table.column or column',
+              'Use catalog spelling. SQLite ignores ASCII case.',
+              'Empty allowlists allow all. Exclusions always win.',
+              'Object rules block writes, routines, views and complex reads.',
+            ],
+            items: [back(() => editor(profile))],
+          })),
+        ])
       );
     }
     items.push(back(index));

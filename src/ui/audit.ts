@@ -1,8 +1,7 @@
 import type { Store } from '../storage/stores.js';
-import { back, field, link, type Page } from '../management/pages.js';
+import { back, factPage, field, grouped, link, timeOf, type Page } from '../management/pages.js';
 import type { createRetention } from '../activity/retention.js';
 import { eventId, type SecurityEvent } from '../utils/audit-logger.js';
-import { reviewLines } from './menu.js';
 
 export const actions = new Set<SecurityEvent['action']>([
   'storage-setup',
@@ -81,27 +80,28 @@ export function auditPages(config: Store, retention: Retention, home: () => Page
     function detail(key: string): Page {
       const value = config.get<SecurityEvent>(key);
       if (!value || !visible(value)) return refresh();
-      const lines = [
-        new Date(value.at).toISOString(),
-        value.action,
-        value.decision,
-        'Session',
-        eventId(value.session),
-        'Request',
-        eventId(value.request),
-        ...(value.connection ? ['Connection', eventId(value.connection)] : []),
-        ...(Number.isSafeInteger(value.revision) ? ['Revision ' + value.revision] : []),
-        ...(Number.isSafeInteger(value.policyRevision) ? ['Policy ' + value.policyRevision] : []),
-      ];
-      return {
+      return factPage({
         guard: retention.guard(),
         title: 'Security event',
+        about: [
+          { label: 'Action', value: value.action },
+          { label: 'Decision', value: value.decision },
+          { label: 'Time', value: timeOf(value.at) + ' UTC' },
+          { label: 'Session', value: eventId(value.session) },
+          { label: 'Request', value: eventId(value.request) },
+          ...(value.connection ? [{ label: 'Connection', value: eventId(value.connection) }] : []),
+          ...(Number.isSafeInteger(value.revision)
+            ? [{ label: 'Revision', value: String(value.revision) }]
+            : []),
+          ...(Number.isSafeInteger(value.policyRevision)
+            ? [{ label: 'Policy', value: 'revision ' + value.policyRevision }]
+            : []),
+        ],
         items: [
-          ...reviewLines(lines, 20).map((line) => link(line, refresh)),
           link('Same session', () => page({ ...filter, session: value.session })),
           back(refresh),
         ],
-      };
+      });
     }
     const input = (key: keyof Filter, label: string) =>
       field(label, filter[key] ?? '', (value) => {
@@ -115,20 +115,20 @@ export function auditPages(config: Store, retention: Retention, home: () => Page
         ? 'Audit write failed · check storage'
         : 'Independent of recording · UTC',
       items: [
-        input('action', 'Action'),
-        input('session', 'Session'),
-        input('connection', 'Connection ID'),
-        link('Refresh', () => page(filter)),
-        link('Clear filters', () => page()),
-        ...events
-          .slice(0, 50)
-          .map(({ key, event }) =>
-            link(
-              event.action + ' · ' + event.decision + ' · ' + new Date(event.at).toISOString(),
-              () => detail(key)
-            )
-          ),
-        ...(events.length > 50 ? [link('Older events', () => page(filter, events[49].key))] : []),
+        ...grouped('Filters', [
+          input('action', 'Action'),
+          input('session', 'Session'),
+          input('connection', 'Connection ID'),
+          link('Clear filters', () => page()),
+          link('Refresh', () => page(filter)),
+        ]),
+        ...grouped('Events', [
+          ...events.slice(0, 50).map(({ key, event }) => ({
+            ...link(event.action + ' · ' + event.decision, () => detail(key)),
+            tag: timeOf(event.at),
+          })),
+          ...(events.length > 50 ? [link('Older events', () => page(filter, events[49].key))] : []),
+        ]),
         back(home),
       ],
     };

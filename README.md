@@ -50,6 +50,8 @@ argos install-plugin --execute
 
 Restart Claude Code and open `/argos`. Ask for a count on the test database. Open [Queries](docs/claude-code/pane.md) to see the statement, the timing and the result. The default **SQL only** recording stores the statement without its literal values and no result rows. The newest result is held in memory only. To store less or more, review the [recording settings](docs/permissions.md#recording-and-retention).
 
+`argos tui` shows the same tabs in a terminal, and there you also manage connections. It is made for a dark terminal.
+
 [Installation and recovery](docs/install.md) · [Permissions](docs/permissions.md) · [MCP tools](docs/api/mcp-tools-reference.md) · [All guides](docs/README.md)
 
 [License](LICENSE) · [Changelog](CHANGELOG.md)

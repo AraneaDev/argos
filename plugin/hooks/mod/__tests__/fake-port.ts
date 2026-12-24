@@ -4,6 +4,7 @@
  * spec says, files by path, and a process runner the spec answers. Every
  * process run and pane opened is recorded.
  */
+import { NO_LOOK } from '../../shared/kit/look'
 import type { Port } from '../port'
 import { INITIAL } from '../state'
 
@@ -68,6 +69,7 @@ export function fakePort(options: { files?: Record<string, string>; run?: Runner
         panes.delete(args.id)
       },
     },
+    look: async () => options.cells?.look ?? NO_LOOK,
     session: { root: async () => '/work', id: async () => 'session-1' },
     process: {
       run: async (argv: readonly string[], init?: { timeoutMs?: number }) => {

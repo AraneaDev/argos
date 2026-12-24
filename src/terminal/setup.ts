@@ -51,5 +51,5 @@ export function renderSetup(
 ) {
   const { width: w } = terminalLayout(width);
   const frame = menuFrame(menu, at, { notice, authenticated: true, pending, queue: false, mode });
-  return paintBody(layoutFrame(frame, w, height, 'terminal'), width);
+  return paintBody(layoutFrame(frame, w, height), width);
 }

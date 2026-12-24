@@ -1,3 +1,4 @@
+import type { Tone } from './kit/colours.js';
 import {
   layoutFrame,
   type Binding,
@@ -24,7 +25,6 @@ export const screens = Object.keys(tabs) as Screen[];
 /** The tabs that show the agent's work, from the service's overview. */
 export const insightTabs: readonly Screen[] = ['queries', 'schema', 'activity', 'audit'];
 export const insightTab = (screen: string) => (insightTabs as readonly string[]).includes(screen);
-const manageTabs = new Set<Screen>(['activity', 'audit', 'approvals']);
 export interface ScreenItem {
   id: string;
   name: string;
@@ -117,9 +117,10 @@ export type Action =
 export interface ScreenSegment {
   text: string;
   bold?: boolean;
-  color?: string;
-  dim?: boolean;
-  bg?: string;
+  /** The colour of the text, over the one its role has. */
+  tone?: Tone;
+  /** The ground under it. */
+  fill?: Tone;
   press?: { id: string; label: string; hotkey?: string };
   hidden?: true;
   /** What the text is, for each surface to colour: see `Role` in frame.ts. */
@@ -132,10 +133,7 @@ export interface ScreenSegment {
     | 'warning'
     | 'selected'
     | 'plain'
-    | 'chip'
-    | 'badge'
     | 'tab'
-    | 'number'
     | 'good'
     | 'bad';
 }
@@ -253,18 +251,16 @@ function bindings(v: ViewState, surface: Surface): Binding[] {
   return out;
 }
 
-const listTitles: Partial<Record<Screen, [string, string]>> = {
-  connections: ['Enabled connections', '◆'],
-  approvals: ['Waiting', '⚠'],
-  queries: ['History', '≡'],
-  activity: ['Connections', '◆'],
-  schema: ['Tables', '■'],
-  audit: ['Events', '⚑'],
+const listTitles: Partial<Record<Screen, string>> = {
+  connections: 'Enabled connections',
+  approvals: 'Waiting',
+  queries: 'History',
+  activity: 'Connections',
+  schema: 'Tables',
+  audit: 'Events',
 };
 /** The details column's title per tab: a query shows its statement first. */
-const detailTitles: Partial<Record<Screen, [string, string]>> = {
-  queries: ['Query', '›_'],
-};
+const detailTitles: Partial<Record<Screen, string>> = { queries: 'Query' };
 
 /** What an insight tab says when its overview has no rows. */
 const nothing: Partial<Record<Screen, string>> = {
@@ -296,25 +292,27 @@ export function screenFrame(v: ViewState, surface: Surface): Frame {
               : [tabs[v.screen], 'Loading…'];
   const at = records.findIndex((i) => i.id === v.selectedId);
   const rich = v.detail && v.detail.id === v.selectedId && !empty ? v.detail.lines : null;
-  const [detailTitle, detailIcon] = detailTitles[v.screen] ?? ['Details', '›'];
+  const detailTitle = detailTitles[v.screen] ?? 'Details';
   const tiles = v.tiles?.[v.screen];
-  const chips = (v.items.connections ?? []).map((c) => ({ label: c.name }));
+  const connections = v.items.connections?.length ?? 0;
   return {
     title: tabs[v.screen],
-    ...(chips.length ? { chips } : {}),
+    ...(connections && v.screen !== 'connections'
+      ? { about: connections + (connections === 1 ? ' connection' : ' connections') }
+      : {}),
     ...(tiles?.length && !v.locked ? { tiles } : {}),
     ...(records.length ? { count: records.length } : {}),
-    status: 'Approvals (' + v.pendingCount + ')',
+    status: v.pendingCount
+      ? v.pendingCount + (v.pendingCount === 1 ? ' approval' : ' approvals') + ' waiting'
+      : 'no approvals waiting',
+    statusState: v.pendingCount ? 'look' : 'fine',
     statusPress: 'tab:approvals',
     nav: screens.map((screen, i) => ({
       id: 'tab:' + screen,
       label: i + 1 + ' ' + tabs[screen],
       current: screen === v.screen,
-      group: manageTabs.has(screen) ? 'MANAGE' : 'WORK',
     })),
-    ...(listTitles[v.screen]
-      ? { listTitle: listTitles[v.screen]![0], listIcon: listTitles[v.screen]![1] }
-      : {}),
+    ...(listTitles[v.screen] ? { listTitle: listTitles[v.screen] } : {}),
     ...(at >= 0 ? { position: at + 1 + ' of ' + records.length } : {}),
     list: empty
       ? []
@@ -325,9 +323,7 @@ export function screenFrame(v: ViewState, surface: Surface): Frame {
         })),
     scroll: v.scroll,
     // A table's details carry their own section titles.
-    ...(records.length && !(rich && v.screen === 'schema')
-      ? { detailsTitle: detailTitle, detailsIcon: v.focus === 'detail' ? '▸' : detailIcon }
-      : {}),
+    ...(records.length && !(rich && v.screen === 'schema') ? { detailsTitle: detailTitle } : {}),
     details: rich ?? lines.map((value) => ({ value })),
     // Too narrow for a details column: the selected query or table shows under the list.
     ...(rich ? { detailsBelow: true } : {}),
@@ -340,7 +336,7 @@ export function screenFrame(v: ViewState, surface: Surface): Frame {
 /** Shared rows for the terminal and Claude pane. */
 export function screenRows(v: ViewState, surface: Surface = 'pane'): ScreenRow[] {
   if (!v.height || !v.width) return [];
-  return layoutFrame(screenFrame(v, surface), v.width, v.height, surface);
+  return layoutFrame(screenFrame(v, surface), v.width, v.height);
 }
 
 /** Public notification data only. Review and denial always go to a private terminal. */
@@ -369,7 +365,7 @@ export function alertFrame(view: ViewState, item: ScreenItem): Frame {
   return {
     title,
     status: item.deadline === undefined ? undefined : expiresIn(item.deadline, view.now),
-    statusRole: 'warning',
+    statusState: 'look',
     nav: [],
     list: [],
     scroll: 0,

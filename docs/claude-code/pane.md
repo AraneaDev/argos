@@ -27,9 +27,11 @@ Open `/argos` and focus the pane, or run `argos tui` in a terminal. Both show th
 
 ![Connections tab in the terminal, with the m and q keys the pane does not have](../images/terminal/connections.png)
 
-The title, the connections and the pending approvals count sit on top, the tabs below them, then a row of figures for the current tab. The list fills the middle, with details beside it from 72 columns and under it on a narrower screen. The bottom row names the keys. The terminal adds `m` for management and `q` to quit.
+The top line names the open tab and, at its right end, how many approvals wait: `●` for none, `▲` when one does. The tabs come below it, then a row of figures for the current tab. The list fills the middle, with details beside it from 72 columns and under it on a narrower screen. The marked entry has a green edge. The bottom row names the keys. The terminal adds `m` for management and `q` to quit.
 
-The terminal uses the colours the pane takes from Claude Code's default dark theme, so both look alike. Terminals advertising `COLORTERM=truecolor` or `COLORTERM=24bit` show the exact colours, other terminals the nearest of 256. Your terminal controls the background. Run `NO_COLOR=1 argos tui` to turn off colours.
+With the `dark` or `light` theme, in a terminal with full colour, the pane has its own colours for that theme. With any other theme or terminal it uses Claude Code's theme colours. The pane keeps the background of your terminal.
+
+`argos tui` is made for a dark terminal and keeps your terminal's background too. Terminals advertising `COLORTERM=truecolor` or `COLORTERM=24bit` show the exact colours, other terminals the nearest of 256. Run `NO_COLOR=1 argos tui` to turn off colours.
 
 A request that needs your approval brings up **Approval required** over any tab. Use Ctrl+X Tab to focus the pane if needed. Press `v` to review, `n` to start a denial, or Esc to return to your work and leave the request pending. The review opens in a private local terminal, where `y` on the last page approves. [Review a request](../permissions.md#review-a-request)
 
@@ -112,7 +114,7 @@ Shows recent security events with their decision. An event never contains SQL, p
 
 Lists requests waiting for a decision, each with its short ID and deadline. Press `v` to open the exact review in a private terminal.
 
-![Approvals tab with one pending request, its deadline and its ID](../images/claude-code/approvals.png)
+![Approvals tab with one pending request, who asked for it and its ID](../images/claude-code/approvals.png)
 
 ### When a tab stays empty
 

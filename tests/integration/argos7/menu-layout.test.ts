@@ -32,7 +32,7 @@ test.each([
     const lines = stripVTControlCharacters(frame).split('\r\n');
     expect(lines.length).toBeLessThanOrEqual(height);
     for (const line of lines) expect(cells(line)).toBeLessThanOrEqual(width);
-    const focus = lines.filter((line) => line.trimStart().startsWith('› '));
+    const focus = lines.filter((line) => line.trimStart().startsWith('▎ '));
     expect(focus).toHaveLength(1);
     expect(focus[0]).toContain(page.items[at].label.slice(0, 8));
   }
@@ -40,7 +40,7 @@ test.each([
 test('action hints follow the current control and refresh is absent in a draft', () => {
   for (const [at, verb] of ['Preview', 'Edit', 'Edit', 'Switch', 'Back'].entries()) {
     const frame = renderMenu(page, at, 67, 13, '', true, 0, false);
-    expect(stripVTControlCharacters(frame)).toContain('Enter ' + verb);
+    expect(stripVTControlCharacters(frame)).toContain('enter: ' + verb.toLowerCase());
     expect(frame).not.toContain('Refresh');
   }
 });
@@ -97,14 +97,14 @@ test('the pane colours preserve the same controls and focus in every terminal mo
     delete process.env.NO_COLOR;
     delete process.env.COLORTERM;
     const basic = draw();
-    expect(basic).toContain('\x1b[1;38;5;174margos');
-    expect(basic).toContain('\x1b[38;5;248m');
+    expect(basic).toContain('\x1b[1;38;5;231margos');
+    expect(basic).toContain('\x1b[38;5;145m');
     for (const mode of ['truecolor', '24bit']) {
       process.env.COLORTERM = mode;
       const rich = draw();
-      expect(rich).toContain('\x1b[1;38;2;215;119;87margos');
-      expect(rich).toContain('\x1b[38;2;168;168;168m');
-      expect(rich).toContain('48;2;48;48;48m› ');
+      expect(rich).toContain('\x1b[1;38;2;237;243;246margos');
+      expect(rich).toContain('\x1b[38;2;139;150;166m');
+      expect(rich).toContain('48;2;22;53;45m▎');
       expect(stripVTControlCharacters(rich)).toBe(stripVTControlCharacters(basic));
     }
     process.env.NO_COLOR = '1';
@@ -128,7 +128,7 @@ test('a connection field names its own action and the way back in the footer', (
     ],
   };
   const text = stripVTControlCharacters(renderMenu(connection, 0, 100, 20, '', true, 0, false));
-  expect(text).toContain('Enter Edit');
-  expect(text).toContain('Esc Back');
-  expect(text).toContain('s Save');
+  expect(text).toContain('enter: edit');
+  expect(text).toContain('esc: back');
+  expect(text).toContain('s: save');
 });

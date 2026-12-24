@@ -3,6 +3,7 @@ import {
   frameRoom,
   keyName,
   layoutFrame,
+  popupRows,
   type Frame,
 } from '../../../src/ui/frame.js';
 import { cells, type ScreenRow } from '../../../src/ui/model.js';
@@ -13,7 +14,6 @@ const nav = [...work, ...manage].map((label, i) => ({
   id: 'tab:' + label.toLowerCase(),
   label: (i < 9 ? i + 1 + ' ' : '') + label,
   current: label === 'Connections',
-  group: i < 6 ? 'WORK' : 'MANAGE',
 }));
 
 function frame(overrides: Partial<Frame> = {}): Frame {
@@ -47,9 +47,9 @@ const all = (rows: ScreenRow[]) => rows.flatMap((r) => r.segments);
 
 describe('frameColumns', () => {
   it('gives the list 40 percent, between 28 and 64 cells, and the details the rest', () => {
-    expect(frameColumns(120, true)).toEqual({ list: 48, details: 68 });
-    expect(frameColumns(72, true)).toEqual({ list: 28, details: 40 });
-    expect(frameColumns(240, true)).toEqual({ list: 64, details: 172 });
+    expect(frameColumns(120, true)).toEqual({ list: 48, details: 70 });
+    expect(frameColumns(72, true)).toEqual({ list: 28, details: 42 });
+    expect(frameColumns(240, true)).toEqual({ list: 64, details: 174 });
   });
   it('shows only the list below 72 columns or without details', () => {
     expect(frameColumns(71, true)).toEqual({ list: 71, details: 0 });
@@ -59,23 +59,24 @@ describe('frameColumns', () => {
 
 describe('layoutFrame', () => {
   it('fills every row of a wide frame to the exact width with the footer last', () => {
-    const rows = layoutFrame(frame(), 140, 24, 'terminal');
+    const rows = layoutFrame(frame(), 140, 24);
     expect(rows).toHaveLength(24);
     for (const row of rows) expect(width(row)).toBe(140);
     expect(rows[rows.length - 1].key).toBe('keys');
   });
-  it('marks the selected entry and divides the tab groups', () => {
-    const rows = layoutFrame(frame(), 140, 24, 'terminal');
+  it('marks the selected entry with an edge and the current tab with its role', () => {
+    const rows = layoutFrame(frame(), 140, 24);
     const selected = all(rows).find((s) => s.press?.id === 'row:0');
     expect(selected?.role).toBe('selected');
-    expect(selected?.text.startsWith('› ')).toBe(true);
+    const row = rows.find((r) => r.segments.includes(selected!))!;
+    expect(text(row).startsWith('▎')).toBe(true);
+    expect(selected?.fill).toBe('selected');
     const nav = rows.find((r) => r.key === 'nav')!;
-    expect(text(nav)).toContain('│');
     expect(nav.segments.find((s) => s.press?.id === 'tab:connections')?.role).toBe('tab');
   });
   it('adds the details column exactly at 72 columns without widening a row', () => {
     for (const w of [71, 72, 109, 110]) {
-      const rows = layoutFrame(frame(), w, 24, 'pane');
+      const rows = layoutFrame(frame(), w, 24);
       for (const row of rows) expect(width(row)).toBe(w);
       const details = rows.some((r) => text(r).includes('Revision'));
       expect(details).toBe(w >= 72);
@@ -83,7 +84,7 @@ describe('layoutFrame', () => {
   });
   it('always puts the views in the tab row, never in a sidebar', () => {
     for (const w of [60, 140]) {
-      const rows = layoutFrame(frame(), w, 24, 'pane');
+      const rows = layoutFrame(frame(), w, 24);
       expect(all(rows).some((s) => s.text.trim() === 'WORK')).toBe(false);
       const row = rows.find((r) => r.key === 'nav');
       expect(row?.segments.some((s) => s.press?.id === 'tab:connections')).toBe(true);
@@ -91,8 +92,8 @@ describe('layoutFrame', () => {
   });
   it('keeps every row exact at every size, tiles and grid included', () => {
     const rich = frame({
-      chips: [{ label: 'analytics', current: true }, { label: 'catalog' }],
-      status: '● unlocked',
+      about: '2 connections',
+      status: 'unlocked',
       tiles: [
         { value: '12', label: 'queries' },
         { value: '1', label: 'failed', tone: 'bad' },
@@ -100,7 +101,7 @@ describe('layoutFrame', () => {
       ],
       details: [
         { value: 'SELECT 1' },
-        { value: 'Result', section: { icon: '◇', right: '1–2 of 2' } },
+        { value: 'Result', section: { right: '1–2 of 2' } },
         {
           value: '',
           grid: {
@@ -112,7 +113,7 @@ describe('layoutFrame', () => {
     });
     for (const w of [16, 40, 60, 80, 120, 200])
       for (const h of [5, 10, 20, 50]) {
-        const rows = layoutFrame(rich, w, h, 'pane');
+        const rows = layoutFrame(rich, w, h);
         expect(rows.length).toBeLessThanOrEqual(h);
         for (const row of rows) expect(width(row)).toBe(w);
       }
@@ -125,7 +126,7 @@ describe('layoutFrame', () => {
         focus: 'detail',
         details: [
           { value: 'SELECT n FROM t' },
-          { value: 'Result', section: { icon: '◇', total: '250' } },
+          { value: 'Result', section: { total: '250' } },
           {
             value: '',
             grid: { columns: ['n'], rows: Array.from({ length: 20 }, (_, i) => ['row' + (i + 1)]) },
@@ -139,21 +140,21 @@ describe('layoutFrame', () => {
       [20, 99],
       [60, 0],
     ]) {
-      const drawn = layoutFrame(result(scroll), 60, height, 'pane').map(text);
+      const drawn = layoutFrame(result(scroll), 60, height).map(text);
       const shown = drawn.flatMap((line) => /row(\d+)/.exec(line)?.[1] ?? []);
       const title = drawn.find((line) => line.includes('◇ Result'));
       if (title && shown.length) expect(title).toContain(shown[0] + '–' + shown.at(-1) + ' of 250');
     }
-    const top = layoutFrame(result(), 60, 20, 'pane').map(text).join('\n');
-    expect(top).toMatch(/Result ─+ 1–\d+ of 250/);
+    const top = layoutFrame(result(), 60, 20).map(text).join('\n');
+    expect(top).toMatch(/RESULT {2}1–\d+ of 250/);
     expect(top).not.toContain('row20');
   });
   it('shows the tiles from 18 rows and the status pinned to the right edge', () => {
-    const tiled = frame({ status: '● unlocked', tiles: [{ value: '12', label: 'queries' }] });
-    expect(layoutFrame(tiled, 100, 17, 'pane').some((r) => r.key.startsWith('tiles'))).toBe(false);
-    const rows = layoutFrame(tiled, 100, 18, 'pane');
+    const tiled = frame({ status: 'unlocked', tiles: [{ value: '12', label: 'queries' }] });
+    expect(layoutFrame(tiled, 100, 17).some((r) => r.key.startsWith('tiles'))).toBe(false);
+    const rows = layoutFrame(tiled, 100, 18);
     expect(rows.some((r) => text(r).includes('12'))).toBe(true);
-    expect(text(rows[0]).endsWith(' ● unlocked ')).toBe(true);
+    expect(text(rows[0]).endsWith('  ● unlocked')).toBe(true);
   });
   it('sanitises and clips user text in narrow columns', () => {
     const odd = '名前\u202e\x1b[31m' + 'x'.repeat(200);
@@ -163,8 +164,7 @@ describe('layoutFrame', () => {
         details: [{ value: odd }],
       }),
       110,
-      24,
-      'terminal'
+      24
     );
     for (const row of rows) {
       expect(width(row)).toBe(110);
@@ -173,34 +173,34 @@ describe('layoutFrame', () => {
   });
   it('names keys the same on both surfaces and makes each key pressable', () => {
     const footer = (surface: 'terminal' | 'pane') =>
-      layoutFrame(frame(), 140, 24, surface).find((r) => r.key === 'keys')!;
-    expect(text(footer('terminal'))).toContain('↑ Move');
-    expect(text(footer('terminal'))).toContain('Enter Open');
-    expect(text(footer('pane'))).toContain('↑ Move');
-    expect(text(footer('pane'))).toContain('Enter Open');
+      layoutFrame(frame(), 140, 24).find((r) => r.key === 'keys')!;
+    expect(text(footer('terminal'))).toContain('↑: move');
+    expect(text(footer('terminal'))).toContain('enter: open');
+    expect(text(footer('pane'))).toContain('↑: move');
+    expect(text(footer('pane'))).toContain('enter: open');
     const key = footer('pane').segments.find((s) => s.press?.id === 'key:enter');
     expect(key?.role).toBe('accent');
     const terminalKey = footer('terminal').segments.find((s) => s.press?.id === 'key:enter');
-    expect(terminalKey?.text).toBe('Enter');
-    // Key and label share one colour on both surfaces.
-    const label = footer('terminal').segments.find((s) => s.text.trim() === 'Open');
-    expect(label?.role).toBe('accent');
+    expect(terminalKey?.text).toBe('enter: ');
+    // What the key does is quiet, and pressable too.
+    const label = footer('terminal').segments.find((s) => s.text === 'open');
+    expect(label).toMatchObject({ role: 'muted', press: { id: 'key:enter' } });
   });
   it('drops bindings from the end to fit a narrow footer', () => {
-    const rows = layoutFrame(frame(), 40, 24, 'terminal');
+    const rows = layoutFrame(frame(), 40, 24);
     const footer = rows.find((r) => r.key === 'keys')!;
     expect(width(footer)).toBe(40);
-    expect(text(footer)).toContain('↑ Move');
-    expect(text(footer)).not.toContain('Approvals');
+    expect(text(footer)).toContain('↑: move');
+    expect(text(footer)).not.toContain('approvals');
   });
   it('shows keys without labels below 32 columns so every key stays reachable', () => {
     // The arrow and Enter names need one column more than the old k and d: 19 fits every key.
-    const rows = layoutFrame(frame(), 19, 24, 'pane');
+    const rows = layoutFrame(frame(), 19, 24);
     const footer = rows.find((r) => r.key === 'keys')!;
     expect(width(footer)).toBe(19);
     const keys = footer.segments.flatMap((s) => (s.press ? [s.press.id] : []));
-    expect(keys).toEqual(['key:up', 'key:enter', 'key:m', 'key:a']);
-    expect(text(footer).trim()).toMatch(/^↑ Move +Enter {2}m {2}a$/);
+    expect([...new Set(keys)]).toEqual(['key:up', 'key:enter', 'key:m', 'key:a']);
+    expect(text(footer).trim()).toMatch(/^↑ move +enter {2}m {2}a$/);
   });
   it('joins a binding without a label to the next one', () => {
     const rows = layoutFrame(
@@ -211,23 +211,27 @@ describe('layoutFrame', () => {
         ],
       }),
       80,
-      24,
-      'terminal'
+      24
     );
     const footer = rows.find((r) => r.key === 'keys')!;
-    expect(text(footer).trim()).toBe('←→ Tabs');
+    expect(text(footer).trim()).toBe('←→: tabs');
     expect(footer.segments.filter((s) => s.press).map((s) => s.press!.id)).toEqual([
       'key:left',
       'key:right',
+      'key:right',
     ]);
   });
-  it('brackets the current tab in the terminal nav row', () => {
-    const rows = layoutFrame(frame(), 80, 24, 'terminal');
-    expect(text(rows.find((r) => r.key === 'nav')!)).toContain('[4 Connections]');
+  it('draws the current tab as a chip', () => {
+    const rows = layoutFrame(frame(), 80, 24);
+    const nav = rows.find((r) => r.key === 'nav')!;
+    expect(nav.segments.find((s) => s.role === 'tab')).toMatchObject({
+      text: ' 4 Connections ',
+      fill: 'selected',
+    });
   });
   it('heads the details column with its title', () => {
-    const rows = layoutFrame(frame({ detailsTitle: '› Details' }), 90, 24, 'terminal');
-    const heading = all(rows).find((s) => s.text.trim() === '› Details');
+    const rows = layoutFrame(frame({ detailsTitle: 'Details' }), 90, 24);
+    const heading = all(rows).find((s) => s.text.trim() === 'DETAILS');
     expect(heading?.role).toBe('heading');
   });
   it('keeps the selected entry visible whatever the scroll says', () => {
@@ -236,11 +240,11 @@ describe('layoutFrame', () => {
       label: 'item' + i,
       selected: i === 49,
     }));
-    const rows = layoutFrame(frame({ list, scroll: 0 }), 60, 10, 'pane');
-    expect(rows.some((r) => text(r).includes('› item49'))).toBe(true);
+    const rows = layoutFrame(frame({ list, scroll: 0 }), 60, 10);
+    expect(rows.some((r) => text(r).includes('▎ item49'))).toBe(true);
   });
   it('shows details in place of the list when a narrow frame focuses them', () => {
-    const rows = layoutFrame(frame({ focus: 'detail' }), 60, 24, 'pane');
+    const rows = layoutFrame(frame({ focus: 'detail' }), 60, 24);
     expect(rows.some((r) => text(r).includes('Revision'))).toBe(true);
     expect(rows.some((r) => text(r).includes('catalog'))).toBe(false);
   });
@@ -254,16 +258,15 @@ describe('frame options for management', () => {
           id: 'section:' + name,
           label: i + 1 + ' ' + name,
           current: i === 0,
-          group: 'SETUP',
         })
       ),
       ...overrides,
     });
   it('shows every section in the tab row when it fits, and the current one when it does not', () => {
-    const joined = layoutFrame(setup(), 110, 11, 'terminal').map(text).join('\n');
+    const joined = layoutFrame(setup(), 110, 11).map(text).join('\n');
     for (const name of ['Connections', 'Groups', 'Security', 'Redaction', 'Files', 'Activity'])
       expect(joined).toContain(name);
-    const narrow = layoutFrame(setup(), 40, 11, 'terminal');
+    const narrow = layoutFrame(setup(), 40, 11);
     for (const row of narrow) expect(width(row)).toBe(40);
     expect(text(narrow.find((r) => r.key === 'nav')!)).toContain('Connections');
   });
@@ -272,20 +275,18 @@ describe('frame options for management', () => {
       text: 'For relative paths, use the folder where the old client ran.',
       warning: false,
     };
-    const rows = layoutFrame(frame({ notice }), 40, 22, 'terminal');
-    const lines = rows.filter((r) => r.key.startsWith('notice')).map(text);
+    const rows = layoutFrame(frame({ notice }), 40, 22);
+    const lines = rows
+      .filter((r) => r.key.startsWith('notice'))
+      .map(text)
+      .filter((t) => t.trim());
     expect(lines).toHaveLength(2);
     expect(lines.join(' ').replace(/\s+/g, ' ').trim()).toBe(notice.text);
   });
   it('wraps unlabelled detail lines instead of clipping them', () => {
     const value =
       'Choose a database type and save offline. You can test it before enabling access.';
-    const rows = layoutFrame(
-      frame({ details: [{ value: 'Help' }, { value }] }),
-      110,
-      24,
-      'terminal'
-    );
+    const rows = layoutFrame(frame({ details: [{ value: 'Help' }, { value }] }), 110, 24);
     const joined = rows.map(text).join(' ').replace(/\s+/g, ' ');
     expect(joined).toContain('before enabling access.');
   });
@@ -301,10 +302,9 @@ describe('small frames', () => {
     const rows = layoutFrame(
       frame({ nav: [], list, notice: { text: 'Saved offline', warning: true } }),
       24,
-      6,
-      'terminal'
+      6
     );
-    expect(rows.some((r) => text(r).includes('› item3'))).toBe(true);
+    expect(rows.some((r) => text(r).includes('▎ item3'))).toBe(true);
   });
   it('hides tags below 32 columns so the label keeps its room', () => {
     const rows = layoutFrame(
@@ -313,10 +313,9 @@ describe('small frames', () => {
         list: [{ id: 'row:0', label: 'Preview import', tag: 'Next →', selected: true }],
       }),
       16,
-      5,
-      'terminal'
+      5
     );
-    expect(rows.map(text).join('')).toContain('› Preview im');
+    expect(rows.map(text).join('')).toContain('▎ Preview im');
     expect(rows.map(text).join('')).not.toContain('Next');
   });
 });
@@ -328,7 +327,6 @@ describe('tight frames', () => {
       id: 'section:' + name,
       label: i + 1 + ' ' + name,
       current: i === 0,
-      group: 'SETUP',
     })),
     notice: { text: 'Saved offline', warning: true },
   });
@@ -336,8 +334,7 @@ describe('tight frames', () => {
     const rows = layoutFrame(
       frame({ title: 'Management locked', status: '1 of 2', nav: [] }),
       23,
-      9,
-      'terminal'
+      9
     );
     expect(text(rows[0])).toContain('Management locked');
     expect(text(rows[0])).not.toContain('1 of 2');
@@ -349,9 +346,9 @@ describe('tight frames', () => {
         label,
       })
     );
-    const rows = layoutFrame(frame({ bindings }), 60, 20, 'terminal');
+    const rows = layoutFrame(frame({ bindings }), 60, 20);
     const footer = rows.slice(-2).map(text).join(' ');
-    expect(footer).toContain('g Approvals (1)');
+    expect(footer).toContain('g: approvals (1)');
     expect(rows).toHaveLength(20);
     for (const row of rows) expect(width(row)).toBe(60);
   });
@@ -368,13 +365,11 @@ describe('frameRoom', () => {
       const f = frame({
         nav: [],
         list: [],
-        details: [],
+        details: Array.from({ length: 200 }, (_, i) => ({ value: 'line ' + i })),
         notice: { text: 'Read all pages', warning: false },
       });
-      const rows = layoutFrame(f, w, h, 'terminal');
-      expect(frameRoom(f, w, h, 'terminal')).toBe(
-        rows.filter((r) => r.key.startsWith('body:')).length
-      );
+      const rows = layoutFrame(f, w, h);
+      expect(frameRoom(f, w, h)).toBe(rows.filter((r) => r.key.startsWith('body:')).length);
     }
   });
 });
@@ -384,8 +379,7 @@ describe('detail roles', () => {
     const rows = layoutFrame(
       frame({ nav: [], list: [], details: [{ value: 'decision', role: 'plain' }] }),
       40,
-      9,
-      'terminal'
+      9
     );
     const seg = rows.flatMap((r) => r.segments).find((s) => s.text.startsWith('decision'));
     expect(seg?.role).toBe('plain');
@@ -397,8 +391,7 @@ describe('padding', () => {
     const rows = layoutFrame(
       frame({ nav: [], list: [], details: [{ value: 'end ', role: 'plain' }] }),
       40,
-      9,
-      'terminal'
+      9
     );
     const row = rows.find((r) => r.segments.some((s) => s.text === 'end '))!;
     expect(row.segments[row.segments.length - 1].text).toMatch(/^ +$/);
@@ -410,8 +403,7 @@ describe('empty lists', () => {
     const rows = layoutFrame(
       frame({ nav: [], list: [], details: [], empty: 'No entries' }),
       80,
-      12,
-      'terminal'
+      12
     );
     expect(rows.map(text).join('\n')).toContain('No entries');
   });
@@ -426,28 +418,105 @@ describe('details below the list', () => {
     detailsBelow: true,
   });
   it('draws the details under the list when there is no details column', () => {
-    const rows = layoutFrame(below, 60, 16, 'terminal');
+    const rows = layoutFrame(below, 60, 16);
     expect(rows.map(text).join('\n')).toContain('host db.example.com');
     for (const row of rows) expect(width(row)).toBe(60);
   });
   it('keeps them in the column when there is one', () => {
-    const rows = layoutFrame(below, 100, 16, 'terminal');
+    const rows = layoutFrame(below, 100, 16);
     expect(rows.filter((r) => text(r).includes('host db.example.com'))).toHaveLength(1);
     const line = rows.map(text).find((t) => t.includes('host db'))!;
     expect(line.indexOf('Enabled')).toBeGreaterThan(frameColumns(100, true).list);
   });
   it('gives the list priority when room is short', () => {
-    const rows = layoutFrame(below, 60, 5, 'terminal');
+    const rows = layoutFrame(below, 60, 5);
     expect(rows.map(text).join('\n')).toContain('prod-db');
   });
 });
 
+describe('very narrow windows', () => {
+  it('keeps every row exact down to one column', () => {
+    const list = frame({ notice: { text: 'Saved offline', warning: true } });
+    const bare = frame({ list: [], details: [], empty: 'Nothing here' });
+    const arrows = [
+      { action: 'up', label: '' },
+      { action: 'down', label: 'Move' },
+    ];
+    for (const f of [list, bare, frame({ focus: 'detail', bindings: arrows })])
+      for (let w = 1; w < 30; w++)
+        for (const h of [1, 4, 9, 12, 20, 34])
+          for (const row of layoutFrame(f, w, h)) expect(width(row)).toBe(w);
+  });
+});
+
+describe('groups in a list', () => {
+  const entry = (label: string, group?: string, selected = false) => ({
+    id: label,
+    label,
+    aligned: true,
+    selected,
+    ...(group ? { group } : {}),
+  });
+  const list = [
+    entry('Edit', 'Actions', true),
+    entry('Test', 'Actions'),
+    entry('Recording · SQL only', 'Rules'),
+    entry('TLS · On', 'Rules'),
+    entry('Back'),
+  ];
+  const grouped = frame({ nav: [], listTitle: undefined, list, details: [], bindings: [] });
+  it('puts each group under its title and lines up what follows the names', () => {
+    const drawn = layoutFrame(grouped, 60, 20).map(text);
+    expect(drawn.some((row) => row.trim() === 'ACTIONS')).toBe(true);
+    expect(drawn.some((row) => row.trim() === 'RULES')).toBe(true);
+    const at = (name: string, value: string) =>
+      drawn.find((row) => row.includes(name))!.indexOf(value);
+    expect(at('Recording', 'SQL only')).toBe(at('TLS', 'On'));
+  });
+  it('leaves the names as they are when a value would not fit lined up', () => {
+    const long = [
+      entry('Idle minutes · 5', 'Mode', true),
+      entry('Strict · Verify each change', 'Mode'),
+    ];
+    const drawn = layoutFrame({ ...grouped, list: long }, 34, 20).map(text);
+    expect(drawn.join('\n')).toContain('Strict · Verify each change');
+  });
+  it('keeps the selected entry in view at every height', () => {
+    for (let height = 4; height < 20; height++)
+      for (let at = 0; at < list.length; at++) {
+        const rows = layoutFrame(
+          { ...grouped, list: list.map((item, i) => ({ ...item, selected: i === at })) },
+          60,
+          height
+        );
+        expect(rows).toHaveLength(height);
+        expect(rows.some((r) => text(r).startsWith('▎'))).toBe(true);
+      }
+  });
+});
+
+describe('the popup above the prompt', () => {
+  const request = {
+    name: 'DELETE on shop',
+    summary: 'Asked by Claude',
+    more: 2,
+    expires: 'expires in 1:59',
+  };
+  it('says what waits and keeps every key at every width', () => {
+    for (const w of [24, 40, 60, 100]) {
+      const rows = popupRows(request, w);
+      for (const row of rows) expect(width(row)).toBe(w);
+      const pressed = all(rows).flatMap((s) => (s.press ? [s.press.hotkey] : []));
+      expect(pressed).toEqual(['p', 'v', 'n', 'l']);
+    }
+    expect(popupRows(request, 100).map(text).join('\n')).toContain('2 more waiting');
+  });
+});
+
 describe('keyName', () => {
-  it('names arrows, Enter and Escape alike in the pane and the terminal', () => {
-    expect(keyName('down', 'terminal')).toBe('↓');
-    expect(keyName('escape', 'terminal')).toBe('Esc');
-    expect(keyName('down', 'pane')).toBe('↓');
-    expect(keyName('escape', 'pane')).toBe('Esc');
-    expect(keyName('m', 'pane')).toBe('m');
+  it('names arrows, Enter and Escape', () => {
+    expect(keyName('down')).toBe('↓');
+    expect(keyName('escape')).toBe('esc');
+    expect(keyName('m')).toBe('m');
   });
 });

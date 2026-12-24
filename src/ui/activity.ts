@@ -1,8 +1,16 @@
 import { recordingLevels, type Cursor, type RecordingLevel } from '../activity/recording.js';
 import type { createDiagnostics } from '../management/diagnostics.js';
 import { defaults, validateLimits, type Limits } from '../activity/retention.js';
-import { reviewLines } from './menu.js';
-import { apply, back, field, link, type Page } from '../management/pages.js';
+import {
+  apply,
+  back,
+  field,
+  grouped,
+  link,
+  factPage,
+  timeOf,
+  type Page,
+} from '../management/pages.js';
 
 export const recordingLabels: Record<RecordingLevel, string> = {
   off: 'Off',
@@ -46,8 +54,8 @@ export function recordingControls(service: ReturnType<typeof createDiagnostics>,
         ? connections.list().filter((row) => !recording.saved(row.id))
         : [connections.get(id)];
     const name = id === null ? 'Global default' : connections.get(id).name;
-    const change = (value: RecordingLevel | null) =>
-      apply(
+    const change = (value: RecordingLevel | null) => ({
+      ...apply(
         value === null ? 'Use default · ' + label(null) : recordingLabels[value],
         'policy',
         [
@@ -61,7 +69,9 @@ export function recordingControls(service: ReturnType<typeof createDiagnostics>,
           await recording.applyRecording(id, value);
           return index();
         }
-      );
+      ),
+      description: descriptions[value ?? recording.level(null)],
+    });
     return {
       title: name + ' · ' + label(id),
       items: [...(id === null ? [] : [change(null)]), ...recordingLevels.map(change), back(index)],
@@ -167,32 +177,32 @@ export function activityPages(
     function detail(id: string, revision: number, key: string): Page {
       // Re-read by identity on every navigation. Only show metadata in this workspace.
       const current = service.recording.summary({ id, revision }, key);
-      const lines = [
-        recording.label(id),
-        connections.get(id).name,
-        id,
-        current.status === 'failed' ? 'Execution failed or interrupted' : 'Succeeded',
-        current.path,
-        new Date(current.at).toISOString(),
-        current.rowCount + ' rows',
-        current.elapsedMs + ' ms',
-        current.available + ' saved rows',
-        ...(current.truncated ? ['Truncated'] : []),
-        ...(current.cached ? ['Cache hit'] : []),
-        current.client,
-        'Session',
-        current.session,
-      ];
-      return {
+      const facts: Record<string, string> = {
+        Connection: connections.get(id).name,
+        Result: current.status === 'failed' ? 'Execution failed or interrupted' : 'Succeeded',
+        Rows:
+          current.rowCount +
+          (current.truncated ? ' · truncated' : '') +
+          (current.cached ? ' · from the cache' : ''),
+        Saved: current.available + ' rows',
+        Duration: current.elapsedMs + ' ms',
+        Time: timeOf(current.at) + ' UTC',
+        Path: current.path,
+        Recording: recording.label(id),
+        Client: current.client,
+        Session: current.session,
+        ID: id,
+      };
+      return factPage({
         guard: retention.guard(),
         title: 'Activity · ' + current.client,
+        about: Object.entries(facts).map(([label, value]) => ({ label, value: String(value) })),
         items: [
-          ...reviewLines(lines, 20).map((line) => link(line, refresh)),
           link('Same session', () => page({ ...filter, session: current.session })),
           link('Same connection', () => page({ ...filter, id })),
           back(refresh),
         ],
-      };
+      });
     }
     const input = (key: 'client' | 'session', label: string) =>
       field(label, filter[key] ?? '', (value) => {
@@ -202,51 +212,60 @@ export function activityPages(
     return {
       guard: retention.guard(),
       title: 'Activity · ' + recording.label(filter.id ?? null) + (filter.id ? '' : ' default'),
-      hint: m.total + ' queries · ' + m.errors + ' errors',
+      hint: 'Times are UTC',
+      tiles: [
+        { value: String(m.total), label: 'queries' },
+        { value: String(m.errors), label: 'errors', tone: m.errors ? 'bad' : 'good' },
+        { value: String(m.rows), label: 'rows · ' + m.elapsedMs + ' ms' },
+        { value: String(m.cacheHits), label: 'cache hits · ' + m.truncated + ' truncated' },
+      ],
       items: [
         ...warnings().map((line) => link(line, settings)),
-        link('Retention', settings),
-        link('Recording levels', recording.index),
-        link('Connection · ' + (filter.id ? connections.get(filter.id).name : 'All'), () => ({
-          guard: retention.guard(),
-          title: 'Filter connection',
-          items: [
-            link('All', () => page({ ...filter, id: undefined })),
-            ...connections
-              .list()
-              .filter((row) => row.enabled)
-              .map((row) =>
-                link(row.name + ' · ' + recording.label(row.id), () =>
-                  page({ ...filter, id: row.id })
-                )
-              ),
-            back(refresh),
-          ],
-        })),
-        input('client', 'Client'),
-        input('session', 'Session'),
-        link(filter.status ? 'Show all outcomes' : 'Errors only', () =>
-          page({ ...filter, status: filter.status ? undefined : 'failed' })
-        ),
-        link('Refresh', () => page(filter)),
-        link('Clear filters', () => page()),
-        link(m.rows + ' rows · ' + m.elapsedMs + ' ms', refresh),
-        link(m.cacheHits + ' cache hits · ' + m.truncated + ' truncated', refresh),
-        ...entries.map((row) =>
-          link(
-            (row.status === 'failed' ? 'Failed' : row.truncated ? 'Truncated' : 'OK') +
-              ' · ' +
-              row.name +
-              ' · ' +
-              recordingLabels[row.level] +
-              ' · ' +
-              row.client +
-              ' · ' +
-              new Date(row.at).toISOString(),
-            () => detail(row.id, row.revision, row.key)
-          )
-        ),
-        ...(next ? [link('Older queries', () => page(filter, next))] : []),
+        ...grouped('Settings', [
+          link('Retention', settings),
+          link('Recording levels', recording.index),
+        ]),
+        ...grouped('Filters', [
+          link('Connection · ' + (filter.id ? connections.get(filter.id).name : 'All'), () => ({
+            guard: retention.guard(),
+            title: 'Filter connection',
+            items: [
+              link('All', () => page({ ...filter, id: undefined })),
+              ...connections
+                .list()
+                .filter((row) => row.enabled)
+                .map((row) =>
+                  link(row.name + ' · ' + recording.label(row.id), () =>
+                    page({ ...filter, id: row.id })
+                  )
+                ),
+              back(refresh),
+            ],
+          })),
+          input('client', 'Client'),
+          input('session', 'Session'),
+          link(filter.status ? 'Show all outcomes' : 'Errors only', () =>
+            page({ ...filter, status: filter.status ? undefined : 'failed' })
+          ),
+          link('Clear filters', () => page()),
+          link('Refresh', () => page(filter)),
+        ]),
+        ...grouped('Queries', [
+          ...entries.map((row) => ({
+            ...link(
+              (row.status === 'failed' ? 'Failed' : row.truncated ? 'Truncated' : 'OK') +
+                ' · ' +
+                row.name +
+                ' · ' +
+                recordingLabels[row.level] +
+                ' · ' +
+                row.client,
+              () => detail(row.id, row.revision, row.key)
+            ),
+            tag: timeOf(row.at),
+          })),
+          ...(next ? [link('Older queries', () => page(filter, next))] : []),
+        ]),
         back(home),
       ],
     };

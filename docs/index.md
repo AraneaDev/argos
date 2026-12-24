@@ -45,7 +45,7 @@ hero:
 </div>
 <div class="kn-tile">
 <div class="kn-tile-title"><span class="glyph">!</span>Approvals</div>
-<img loading="lazy" src="./images/claude-code/approvals.png" alt="Approvals tab with one pending request, its deadline and its ID">
+<img loading="lazy" src="./images/claude-code/approvals.png" alt="Approvals tab with one pending request, who asked for it and its ID">
 <p>A statement that needs your decision waits in a queue. Read the exact SQL and parameters, then approve it once or refuse it.</p>
 <a class="kn-more" href="./permissions#review-a-request">Review a request →</a>
 </div>

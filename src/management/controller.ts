@@ -17,8 +17,10 @@ import {
   back,
   describe,
   field,
+  grouped,
   link,
   recordingWarning,
+  timeOf,
   type Control,
   type Page,
 } from './pages.js';
@@ -36,6 +38,17 @@ function record(input: unknown, ...keys: string[]): asserts input is Record<stri
 }
 
 /** Each socket gets a private form, one current page and single-page action keys. */
+/** What each action on a connection does. */
+const actionHelp = {
+  test: 'Connect once and check each step.',
+  enable: 'Let clients use this connection under its policy. Its query history is deleted.',
+  disable: 'Stop all access. The settings stay, its query history is deleted.',
+  'clear-cache': 'Discard the cached results of this connection.',
+};
+
+/**
+ *
+ */
 export function managementController(
   runtime: Runtime,
   service: ReturnType<typeof createDiagnostics>,
@@ -82,7 +95,8 @@ export function managementController(
     const items = page.items.map((control) => {
       const key = randomUUID();
       current.set(key, control);
-      const { label, field, masked, back, verb, section, description, database } = control;
+      const { label, field, masked, back, verb, section, description, database, group, tag } =
+        control;
       return {
         key,
         label,
@@ -93,6 +107,8 @@ export function managementController(
         section,
         description,
         database,
+        group,
+        tag,
         confirm: !!control.prepare,
       };
     });
@@ -101,6 +117,8 @@ export function managementController(
       information: page.information,
       title: page.title,
       hint: page.hint,
+      tiles: page.tiles,
+      about: page.about,
       items,
       guarded: pageGuard ? true : undefined,
     };
@@ -122,7 +140,7 @@ export function managementController(
   function observation(id: string) {
     const status = service.last(id);
     return status.observedAt
-      ? (status.ok ? 'Passed' : 'Failed') + ' · ' + status.observedAt
+      ? (status.ok ? 'Passed' : 'Failed') + ' · ' + timeOf(status.observedAt) + ' UTC'
       : 'Untested';
   }
   function home(hint = '', savedId?: string): Page {
@@ -240,13 +258,19 @@ export function managementController(
     const row = connections.get(id);
     const status = controls.view(id);
     const items: Control[] = [
-      link('Edit', () => edit({ type: 'edit', id })),
-      link('Duplicate', () => edit({ type: 'duplicate', id })),
+      {
+        ...link('Edit', () => edit({ type: 'edit', id })),
+        description: 'Change the server, policy or limits.',
+      },
+      {
+        ...link('Duplicate', () => edit({ type: 'duplicate', id })),
+        description: 'Start a new connection from this one.',
+      },
     ];
     for (const kind of ['test', row.enabled ? 'disable' : 'enable', 'clear-cache'] as const) {
       if (focus && kind !== focus) continue;
-      items.push(
-        apply(
+      items.push({
+        ...apply(
           quickActions[kind],
           'test' === kind ? 'test' : kind === 'clear-cache' ? 'cache' : 'connection',
           [
@@ -266,36 +290,52 @@ export function managementController(
             signal.throwIfAborted();
             return details(id);
           }
-        )
-      );
+        ),
+        description: actionHelp[kind],
+      });
     }
     if (focus) items.splice(0, 2);
-    const inspect = (label: string, lines: () => string[]) =>
-      link(label, () => ({
+    const inspect = (label: string, description: string, lines: () => string[]) => ({
+      ...link(label, () => ({
         title: label + ' · ' + row.name,
         information: lines(),
         items: [back(() => details(id, focus))],
-      }));
+      })),
+      description,
+    });
     const checks = status.checks ?? [];
     return {
       title: row.name + ' · ' + (row.enabled ? 'Enabled' : 'Disabled'),
       hint: row.config.type + ' · ' + observation(id),
       items: [
-        ...items,
-        ...(checks.length
-          ? [inspect('Test results', () => checks.map((c) => c.stage + ' · ' + c.status))]
-          : []),
-        link('Recording · ' + recordings.label(id), () => recordings.choices(id)),
-        inspect('Redaction rules', () => redactions.review(row.redactionId)),
-        inspect('Permissions', () => policies.review(row.policyId)),
-        inspect('Connection settings', () =>
-          describe({
-            policy: row.policyId,
-            config: row.config,
-            limits: row.extension,
-            security: row.security,
-          })
-        ),
+        ...grouped('Actions', items),
+        ...grouped('Rules and results', [
+          ...(checks.length
+            ? [
+                inspect('Test results', 'What each step of the last test found.', () =>
+                  checks.map((c) => c.stage + ' · ' + c.status)
+                ),
+              ]
+            : []),
+          {
+            ...link('Recording · ' + recordings.label(id), () => recordings.choices(id)),
+            description: 'What Argos keeps of each query here.',
+          },
+          inspect('Redaction rules', 'The columns that are masked in results.', () =>
+            redactions.review(row.redactionId)
+          ),
+          inspect('Permissions', 'What clients may do on this connection.', () =>
+            policies.review(row.policyId)
+          ),
+          inspect('Connection settings', 'Every saved setting, without passwords.', () =>
+            describe({
+              policy: row.policyId,
+              config: row.config,
+              limits: row.extension,
+              security: row.security,
+            })
+          ),
+        ]),
         back(home),
       ],
     };
@@ -462,6 +502,7 @@ export function managementController(
       },
     });
 
+    const basic = items.length;
     for (const f of draft.fields) {
       if (basics.includes(f.key) || category(f.key)) continue;
       if (f.key === 'sshProfileId' && draft.adapter === 'sqlite') continue;
@@ -493,7 +534,11 @@ export function managementController(
       items.push(link(name + (summary ? ' · ' + summary : ''), () => editor(name)));
     }
 
-    items.push(
+    const all = [
+      ...grouped('Connection', items.slice(0, basic)),
+      ...grouped('Access and limits', items.slice(basic)),
+    ];
+    all.push(
       back(async () => {
         await form.dispatch({ type: 'cancel' });
         return home();
@@ -507,7 +552,7 @@ export function managementController(
         (draft.adapter === 'sqlite'
           ? 'Use an absolute file path or enter :memory:'
           : 'Enter the server details and choose a credential. Save without connecting.'),
-      items,
+      items: all,
     };
   }
   function groups(): Page {

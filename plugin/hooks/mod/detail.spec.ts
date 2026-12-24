@@ -3,7 +3,7 @@ import { fakePort, ENV_PATH } from './__tests__/fake-port'
 import { reset, PANE } from './state'
 import { stopPolling, startPolling } from './loaders'
 import { managedHandlers } from './actions'
-import { screenRows } from '../shared/model'
+import { cells, screenRows } from '../shared/model'
 import { overviewItems, queryLines } from '../shared/insight'
 
 afterEach(() => {
@@ -55,12 +55,12 @@ it('shows the newest query in full with its result grid and tiles', async () => 
   const shown = await text(p)
   expect(shown).toContain('SELECT user_email, step')
   expect(shown).toContain('FROM dbo.user_onboarding')
-  expect(shown).toContain('◇ Result')
-  expect(shown).toMatch(/user_email\s+step/)
+  expect(shown).toContain('RESULT  1–')
+  expect(shown).toMatch(/USER_EMAIL\s+STEP/)
   expect(shown).toContain('c@example.com')
-  expect(shown).toContain('queries · 2 today')
+  expect(shown).toMatch(/QUERIES[\s\S]*2 today/)
   expect(shown).not.toMatch(/local terminal/i)
-  for (const row of shown.split('\n')) expect([...row].length).toBe(120)
+  for (const row of shown.split('\n')) expect(cells(row)).toBe(120)
 })
 
 it('shows an older query in full, without rows, and says how to see them', async () => {
@@ -89,21 +89,21 @@ it('lists the tables of a connection and a table with keys, types and relations'
   const p = port(requests)
   await open(p, 'schema')
   let shown = await text(p)
-  expect(shown).toContain('■ Tables')
+  expect(shown).toContain('TABLES  1 of ')
   expect(shown).toContain('user_sessions')
-  expect(shown).toContain('user_onboarding · columns')
+  expect(shown).toContain('USER_ONBOARDING · COLUMNS')
   expect(shown).toMatch(/PK\s+user_oid\s+NVARCHAR\(64\)\s+not null/)
   expect(shown).toContain('in   user_sessions.user_oid → user_oid')
   managedHandlers(p.io, await p.io.state.managed.read()).press('key:n')
   for (let i = 0; i < 3; i++) await p.advance(1000)
   expect(requests.some(r => JSON.parse(r).connection === 'c2')).toBe(true)
   shown = await text(p)
-  expect(shown).not.toContain('user_onboarding · columns')
+  expect(shown).not.toContain('USER_ONBOARDING · COLUMNS')
   expect(shown).toContain('No schema snapshot yet') // crm has no snapshot: the tab says so, never stale data
 })
 
 it('fills a narrow, short pane without overflowing a row', async () => {
   const p = port()
   await open(p, 'queries', 60, 16)
-  for (const row of (await text(p)).split('\n')) expect([...row].length).toBe(60)
+  for (const row of (await text(p)).split('\n')) expect(cells(row)).toBe(60)
 })

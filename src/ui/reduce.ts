@@ -11,19 +11,20 @@ import {
   type ScreenItem,
   type ViewState,
 } from './model.js';
-import { detailLimit } from './frame.js';
+import { detailLimit, paneMargin } from './frame.js';
 
 const clamp = (value: number, max: number) => Math.max(0, Math.min(value, max));
 
 /**
- * The deepest detail scroll either surface can show. The terminal draws inside
- * a two-column inset from 46 columns; the layout clamps the shallower surface.
+ * The deepest detail scroll either surface can show. Both draw inside a margin
+ * of their own; the layout clamps the shallower surface.
  */
 function scrollLimit(v: ViewState) {
   const inner = v.width >= 46 ? v.width - 4 : v.width;
+  const pane = v.width - 2 * paneMargin(v.width, v.height);
   return Math.max(
-    detailLimit(screenFrame(v, 'pane'), v.width, v.height, 'pane'),
-    detailLimit(screenFrame({ ...v, width: inner }, 'terminal'), inner, v.height, 'terminal')
+    detailLimit(screenFrame({ ...v, width: pane }, 'pane'), pane, v.height),
+    detailLimit(screenFrame({ ...v, width: inner }, 'terminal'), inner, v.height)
   );
 }
 

@@ -7,7 +7,7 @@ const long = 'word '.repeat(60) + 'summary-end';
 
 function shown(v: ViewState, surface: 'pane' | 'terminal') {
   const width = surface === 'terminal' && v.width >= 46 ? v.width - 4 : v.width;
-  return layoutFrame(screenFrame({ ...v, width }, surface), width, v.height, surface)
+  return layoutFrame(screenFrame({ ...v, width }, surface), width, v.height)
     .map((r) => r.segments.map((s) => s.text).join(''))
     .join('\n');
 }

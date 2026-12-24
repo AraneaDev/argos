@@ -132,8 +132,8 @@ export function redactionPages(
     items.push(
       link('Rules and limitations', () => ({
         title: 'Pattern help',
-        hint: 'First matching rule wins',
-        items: [...limits.map((s) => link(s, here)), back(here)],
+        information: ['First matching rule wins.', ...limits],
+        items: [back(here)],
       }))
     );
     function editRule(pattern: string, i: number): Page {

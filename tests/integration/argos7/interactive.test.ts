@@ -298,7 +298,7 @@ test('small terminal masks setup and fresh login, cancels and clears on lock', a
     input.write('m');
     await wait('Standard');
     input.write('j\r');
-    await wait('Confirm');
+    await wait('confirm');
     input.write('y');
     await wait('New password');
     input.write(secret + '\r');
@@ -308,7 +308,7 @@ test('small terminal masks setup and fresh login, cancels and clears on lock', a
     input.write('x');
     await wait('Sign in');
     input.write('\r');
-    await wait('Confirm');
+    await wait('confirm');
     input.write('y');
     await wait('Management password');
     input.write(secret);
@@ -319,7 +319,7 @@ test('small terminal masks setup and fresh login, cancels and clears on lock', a
     expect(await client.request('management.status', null)).toMatchObject({ authenticated: false });
     expect(all).not.toContain(secret);
     input.write('\r');
-    await wait('Confirm');
+    await wait('confirm');
     input.write('y');
     await wait('Management password');
     input.write(secret + '\r');
@@ -330,7 +330,7 @@ test('small terminal masks setup and fresh login, cancels and clears on lock', a
     input.write('\r');
     await wait('Change security');
     input.write('\r');
-    await wait('Confirm');
+    await wait('confirm');
     input.write('y');
     await wait('Management password');
     input.write(secret + '\r');
@@ -340,7 +340,7 @@ test('small terminal masks setup and fresh login, cancels and clears on lock', a
       authenticated: false,
     });
     input.write('b');
-    await wait('m Manage');
+    await wait('m: manage');
     expect(all).not.toContain(secret);
   } finally {
     input.write('\x03');
@@ -401,13 +401,13 @@ test('growing the review window cannot skip earlier pages and a remote lock clea
     // Basic connection fields come first, even on a six-line terminal.
     await wait('Edit · sqlite');
     input.write('\r');
-    await wait('Enter OK');
+    await wait('enter OK');
     input.write('Demo\r');
-    await wait('› File');
+    await wait('▎ File');
     input.write('\r');
-    await wait('Enter OK');
+    await wait('enter OK');
     input.write(':memory:\r');
-    await wait('› Save offline');
+    await wait('▎ Save offline');
     input.write('s');
     await wait('Review 1/');
     input.write('j');
@@ -450,7 +450,7 @@ test('disconnect during masked entry discards input until acknowledgement before
   try {
     await wait('Standard');
     input.write('j\r');
-    await wait('Confirm');
+    await wait('confirm');
     input.write('y');
     await wait('New password');
     input.write(secret);
@@ -547,22 +547,22 @@ test('keyboard import resumes at preview and can unlock a vault without losing t
     throw Error('Expected ' + want + ' in ' + frame);
   }
   try {
-    await send('', '› Preview');
-    await send('jj\r', 'Enter OK');
-    await send('\r', '› Preview');
-    await send('\r', '› Create vault');
-    await send('\r', 'y Confirm');
+    await send('', '▎ Preview');
+    await send('jj\r', 'enter: OK');
+    await send('\r', '▎ Preview');
+    await send('\r', '▎ Create vault');
+    await send('\r', 'y: confirm');
     await send('y', 'Vault password');
     await send(secret + '\r', 'Repeat password');
     await send(secret + '\r', 'Review INI');
     expect(service.connections.list()).toHaveLength(0);
-    await send('b', '› Preview');
+    await send('b', '▎ Preview');
     await send('b', 'Manage connections');
-    await send('5', '› Import INI');
-    await send('i', 'Enter OK');
-    await send('\x1b', '› Import INI');
-    await send('4', '› Redaction profiles');
-    await send('p', '› Create profile from template');
+    await send('5', '▎ Import INI');
+    await send('i', 'enter: OK');
+    await send('\x1b', 'Manage connections');
+    await send('4', '▎ Redaction profiles');
+    await send('p', '▎ Create profile from template');
     await send('\r', 'Choose a starting profile');
     expect(all).not.toContain(secret);
   } finally {

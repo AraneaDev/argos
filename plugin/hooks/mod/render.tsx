@@ -11,8 +11,10 @@ import { cells } from '../lib/text'
 import type { Row, Segment } from '../lib/types'
 import { managedHandlers, type Handlers } from './actions'
 import { paneRows } from '../lib/roles'
-import { alertFrame, approvalAlert, screenRows, screens } from '../shared/model'
-import { layoutFrame } from '../shared/frame'
+import { alertFrame, approvalAlert, screenFrame, screens } from '../shared/model'
+import { layoutFrame, paneMargin } from '../shared/frame'
+import { chooseForPane } from '../shared/kit/colours'
+import { NO_LOOK, type Look } from '../shared/kit/look'
 import { reduce } from '../shared/reduce'
 import type { Port } from './port'
 import { initialView } from '../shared/model'
@@ -60,12 +62,12 @@ export function fieldRooms(segments: readonly Segment[], columns: number): Map<n
  * surface's own, whose width the pane cannot know in cells: the row's width
  * and overflow clip them at its edge.
  */
-function drawSegment(act: Handlers, ui: Elements[RenderSurface], s: Segment, terminal: boolean, room: number) {
+function drawSegment(act: Handlers, ui: Elements[RenderSurface], s: Segment, terminal: boolean, room: number, more: Segment[] = []) {
   const { Box, Button, Text } = ui
   // Every surface but mobile has a text field; there a field is shown as text.
   const Input = 'Input' in ui ? ui.Input : undefined
   const native = s.press !== undefined || s.field !== undefined
-  const width = s.field !== undefined && Input !== undefined ? Math.max(1, room) : cells(s.text)
+  const width = s.field !== undefined && Input !== undefined ? Math.max(1, room) : [s, ...more].reduce((n, piece) => n + cells(piece.text), 0)
   const sized = !native || terminal ? { width } : {}
   const framed = (element: RenderNode, key?: string, bg?: string) => (
     <Box {...(key === undefined ? {} : { key })} {...sized} flexShrink={0} {...(bg === undefined ? {} : { backgroundColor: bg })}>
@@ -94,6 +96,15 @@ function drawSegment(act: Handlers, ui: Elements[RenderSurface], s: Segment, ter
       <Box key={s.press.id} display="none">
         <Button key={s.press.id} plain label={s.press.label} {...(s.press.hotkey === undefined ? {} : { hotkey: s.press.hotkey })} onPress={(pressed: UiPressArgument) => act.press(s.press!.id, pressed.surface)} />
       </Box>
+    )
+  }
+  if (s.press && more.length > 0) {
+    const pieces = [{ ...s, text: pressLabel(s) }, ...more]
+    return ground(
+      s.press.id,
+      <Button key={s.press.id} plain label={pieces.map(piece => piece.text).join('')} {...(s.press.hotkey === undefined ? {} : { hotkey: s.press.hotkey })} onPress={(pressed: UiPressArgument) => act.press(s.press!.id, pressed.surface)}>
+        {textRun(Text, pieces)}
+      </Button>,
     )
   }
   if (s.press) {
@@ -141,7 +152,7 @@ function textRun(Text: Elements[RenderSurface]['Text'], run: Segment[]): RenderN
       </Text>
     )
   }
-  return <Text wrap="truncate-end">{pieces.map(r => (Object.keys(textStyle(r)).length === 0 ? r.text : <Text {...textStyle(r)}>{r.text}</Text>))}</Text>
+  return <Text wrap="truncate-end" {...(run[0]?.mono ? { mono: true } : {})}>{pieces.map(r => (Object.keys(textStyle(r)).length === 0 ? r.text : <Text {...textStyle(r)}>{r.text}</Text>))}</Text>
 }
 
 /**
@@ -150,7 +161,7 @@ function textRun(Text: Elements[RenderSurface]['Text'], run: Segment[]): RenderN
  * nor widen the pane. A run of plain text is one Text, its styled pieces
  * nested in it: a tall pane stays far inside the engine's bounds.
  */
-function drawRow(act: Handlers, ui: Elements[RenderSurface], row: Row, columns: number, terminal: boolean) {
+export function drawRow(act: Handlers, ui: Elements[RenderSurface], row: Row, columns: number, terminal: boolean) {
   const { Box, Text } = ui
   const drawn: RenderNode[] = []
   const rooms = fieldRooms(row.segments, columns)
@@ -165,8 +176,11 @@ function drawRow(act: Handlers, ui: Elements[RenderSurface], row: Row, columns: 
       continue
     }
     if (!plain(s)) {
-      drawn.push(drawSegment(act, ui, s, terminal, columns - x))
-      x += s.hidden === true ? 0 : cells(s.text)
+      // Neighbours with one press are one button.
+      const more: Segment[] = []
+      while (!s.hidden && s.press && row.segments[i + 1]?.press?.id === s.press.id) more.push(row.segments[++i]!)
+      drawn.push(drawSegment(act, ui, s, terminal, columns - x, more))
+      x += s.hidden === true ? 0 : [s, ...more].reduce((n, piece) => n + cells(piece.text), 0)
       continue
     }
     const run: Segment[] = [s]
@@ -179,6 +193,11 @@ function drawRow(act: Handlers, ui: Elements[RenderSurface], row: Row, columns: 
       {drawn}
     </Box>
   )
+}
+
+/** What the rows of a surface are drawn with: the colours, and whether to ask for the monospaced font. */
+export function inkFor(look: Look, surface: RenderSurface): [ReturnType<typeof chooseForPane>, boolean] {
+  return [chooseForPane({ theme: look.theme, surface, depth: look.depth }), surface !== 'terminal' && look.canScroll]
 }
 
 /** The pane when it could not be drawn: one dim line saying why. */
@@ -198,16 +217,19 @@ export async function drawManaged(io: Port, ui: Elements[RenderSurface], surface
   if (!current) return failurePane(managedHandlers(io, initialView()), ui, props.bodyColumns, surface === 'terminal', 'state unavailable')
   const view = reduce(current, { type: 'resize', width: props.bodyColumns, height: props.scroll?.bodyRows || 40 })
   const act = managedHandlers(io, view)
+  const look = await io.state.look.read().catch(() => NO_LOOK)
+  const margin = paneMargin(view.width, view.height)
+  const width = Math.max(1, view.width - 2 * margin)
   const alert = approvalAlert(view)
   if (alert) {
-    const rows = paneRows(layoutFrame(alertFrame(view, alert), view.width, view.height, 'pane'))
+    const rows = paneRows(layoutFrame(alertFrame(view, alert), width, view.height), ...inkFor(look, surface))
     // Hidden hotkeys: v, n, b (Later) and a work without a visible prefix on each button.
     rows[0]?.segments.push(...([['v', 'v'], ['n', 'n'], ['escape', 'b'], ['a', 'a']] as const).map(([key, hotkey]) => ({
       text: '', hidden: true as const, press: { id: 'hotkey:' + key, label: hotkey, hotkey },
     })))
-    return <Box key="approval" flexDirection="column">{rows.map(row => drawRow(act, ui, row, view.width, surface === 'terminal'))}</Box>
+    return <Box key="approval" flexDirection="column" paddingX={margin}>{rows.map(row => drawRow(act, ui, row, width, surface === 'terminal'))}</Box>
   }
-  const rows: Row[] = paneRows(screenRows(view, 'pane'))
+  const rows: Row[] = paneRows(layoutFrame(screenFrame(view, 'pane'), width, view.height), ...inkFor(look, surface))
   const badge = rows[0]?.segments.find(s => s.press?.id === 'tab:approvals')?.press
   if (badge) badge.id = 'pending'
   // The ui.key hook takes arrows, Enter and Escape. h, l, k, j, d and b stay as hidden
@@ -223,8 +245,8 @@ export async function drawManaged(io: Port, ui: Elements[RenderSurface], surface
     text: '', hidden: true as const, press: { id: 'hotkey:' + key, label: hotkey, hotkey },
   })))
   return (
-    <Box key="pane" flexDirection="column">
-      {rows.map(row => drawRow(act, ui, row, view.width, surface === 'terminal'))}
+    <Box key="pane" flexDirection="column" paddingX={margin}>
+      {rows.map(row => drawRow(act, ui, row, width, surface === 'terminal'))}
     </Box>
   )
 }

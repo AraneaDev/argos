@@ -13,9 +13,9 @@ test('the connections dashboard distinguishes loading from empty and points to m
   const empty = reduce(view, { type: 'refresh', screen: 'connections', items: [] });
   const display = lines(empty).join('\n');
   expect(display).toContain('No enabled connections');
-  expect(display).toContain('m Manage');
+  expect(display).toContain('m: manage');
   expect(display).toContain('Import INI');
-  expect(display).not.toContain('Enter Details');
+  expect(display).not.toContain('enter: details');
 });
 
 test('each tab names its keys without color or placeholder text and never hands off', () => {
@@ -27,8 +27,8 @@ test('each tab names its keys without color or placeholder text and never hands 
       const output = render(view);
       expect(output).not.toMatch(/\x1b\[\d+m|Not loaded/);
       expect(output).toContain(tabs[screen] + ']');
-      expect(output).toContain('m Manage');
-      expect(output).not.toContain('Enter Open');
+      expect(output).toContain('m: manage');
+      expect(output).not.toContain('enter: open');
     }
   } finally {
     if (original === undefined) delete process.env.NO_COLOR;
@@ -58,7 +58,7 @@ test.each([
     const frame = lines(moved);
     expect(frame.length).toBeLessThanOrEqual(height);
     for (const row of frame) expect(cells(row)).toBeLessThanOrEqual(width);
-    if (height > 3) expect(frame.join('')).toContain('› DB' + by);
+    if (height > 3) expect(frame.join('')).toMatch(new RegExp('▎ {1,2}DB' + by));
   }
   const unsafe = render(
     reduce(view, {
@@ -77,12 +77,12 @@ test('wide list keeps the selected record anchored while entering details', () =
     items: [{ id: 'one', name: 'Orders', revision: 4 }],
   });
   const list = lines(view);
-  expect(list.join(' ')).toContain('Enabled connections');
-  expect(list.join(' ')).toContain('› Orders');
+  expect(list.join(' ')).toContain('ENABLED CONNECTIONS');
+  expect(list.join(' ')).toContain('▎ Orders');
   const detail = lines(reduce(view, { type: 'enter' }));
-  expect(detail.join(' ')).toContain('▸ Details');
+  expect(detail.join(' ')).toContain('DETAILS');
   expect(detail.join(' ')).toContain('Revision 4');
-  expect(detail.join(' ')).toContain('Esc Back');
+  expect(detail.join(' ')).toContain('esc: back');
   expect(detail).toHaveLength(14);
   expect(detail.every((row) => cells(row) <= 90)).toBe(true);
 });
