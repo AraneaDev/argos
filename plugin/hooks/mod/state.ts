@@ -1,11 +1,12 @@
 import type { PluginOptions, PluginState, Timer } from 'claude-code'
+import { NO_LOOK } from '../shared/kit/look'
 import { initialView } from '../shared/model'
 import type { CliAnswer, CliEnv } from './cli'
 
 export const PANE = 'argos'
 /** The request shown above the prompt while the pane is closed. Never its SQL or parameters. */
 export type Popup = PluginState['argos']['popup'] & object
-export const INITIAL = { managed: initialView(), popup: null as Popup | null }
+export const INITIAL = { managed: initialView(), popup: null as Popup | null, look: NO_LOOK }
 
 function initialRegistration() {
   return {

@@ -19,9 +19,9 @@ it('ships the portable layout and reducer inside a detached plugin', async () =>
   const root = mkdtempSync(join(tmpdir(), 'argos-plugin-'))
   try {
     cpSync('plugin', root, { recursive: true })
-    for (const name of ['model', 'reduce', 'frame']) {
+    for (const name of ['model', 'reduce', 'frame', 'insight', 'ink', 'kit/parts']) {
       const file = join(root, 'hooks/shared', name + '.ts')
-      expect(readFileSync(file, 'utf8')).toBe(readFileSync('src/ui/' + name + '.ts', 'utf8').replace(/from '\.\/([\w-]+)\.js'/g, "from './$1'"))
+      expect(readFileSync(file, 'utf8')).toBe(readFileSync('src/ui/' + name + '.ts', 'utf8').replace(/from '\.\/([\w/-]+)\.js'/g, "from './$1'"))
     }
   } finally {
     rmSync(root, { force: true, recursive: true })
@@ -52,7 +52,7 @@ it('replaces a missed revision, renders safe text and captures the pressed ident
   const tree = await drawManaged(port.io, ui, 'terminal', { bodyColumns: 80 })
   expect(JSON.stringify(tree)).toContain('DB')
   // The pane names the same keys as the terminal, and offers no Manage.
-  expect(JSON.stringify(tree)).toContain('Enter Details')
+  expect(JSON.stringify(tree)).toMatch(/enter: .*details/)
   expect(JSON.stringify(tree)).not.toContain('d Details')
   expect(JSON.stringify(tree)).not.toContain('Manage')
   expect(JSON.stringify(tree)).not.toContain('Input')

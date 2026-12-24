@@ -43,8 +43,19 @@ const modes: Mode[] = ['standard', 'protected', 'strict'];
 const title = (mode: Mode) => mode[0].toUpperCase() + mode.slice(1);
 const modeLabel = ({ mode, idleMs }: Pick<Status, 'mode' | 'idleMs'>) =>
   title(mode) + (mode === 'standard' ? ' · no idle expiry' : ' · ' + idleMs / 60000 + ' min idle');
-const entry = (label: string, key: string) => ({ label, key });
+const entry = (label: string, key: string, description?: string): Choice => ({
+  label,
+  key,
+  ...(description ? { description } : {}),
+});
 const back = { ...entry('Back', 'back'), back: true };
+/** Where the entry chosen before is now: the same one, else one with the same name. */
+function sameEntry(items: Choice[], previous: Choice) {
+  const name = (item: Choice) => item.label.split(' · ')[0];
+  const same = items.findIndex((i) => i.label === previous.label && i.tag === previous.tag);
+  return same >= 0 ? same : items.findIndex((i) => name(i) === name(previous));
+}
+
 const empty: Menu = { title: 'Management', items: [] };
 
 /** Private overlay on a single local socket. No answer or review enters shared state. */
@@ -201,10 +212,22 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
       title: status?.configured ? 'Change security' : 'Choose management security',
       hint: 'Choose how to protect management access.',
       items: [
-        entry('Standard · No password', 'standard'),
-        entry('Protected · Sign in once', 'protected'),
-        entry('Strict · Verify each change', 'strict'),
-        entry('Idle minutes · ' + idleMs / 60000, 'idle'),
+        entry(
+          'Standard · No password',
+          'standard',
+          'Anyone with your account on this computer can change settings and approve requests.'
+        ),
+        entry('Protected · Sign in once', 'protected', 'Put a password on settings and approvals.'),
+        entry(
+          'Strict · Verify each change',
+          'strict',
+          'Enter the password again for each sensitive action.'
+        ),
+        entry(
+          'Idle minutes · ' + idleMs / 60000,
+          'idle',
+          'How long a session stays signed in without a key.'
+        ),
         back,
       ],
     });
@@ -227,17 +250,22 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
       title: 'Security and vault',
       hint: modeLabel(status!),
       items: [
-        entry('Change mode or idle time', 'settings'),
+        entry('Change mode or idle time', 'settings', 'Choose when Argos asks for the password.'),
         entry(
           vault === 'vault-create'
             ? 'Create vault'
             : vault === 'vault-lock'
               ? 'Lock vault'
               : 'Unlock vault',
-          vault
+          vault,
+          'The vault keeps database and SSH passwords encrypted.'
         ),
-        entry('Lock all management sessions', 'lock'),
-        entry('Sign out here', 'logout'),
+        entry(
+          'Lock all management sessions',
+          'lock',
+          'End every signed-in session, also in other terminals.'
+        ),
+        entry('Sign out here', 'logout', 'End the session in this terminal only.'),
         back,
       ],
     });
@@ -276,7 +304,7 @@ export function terminalManagement(client: LocalClient, paint: () => void, signa
     }
     const index =
       previous && page.step !== 'import-options' && menu.title === page.title
-        ? page.items.findIndex((i) => i.label.split(' · ')[0] === previous.label.split(' · ')[0])
+        ? sameEntry(page.items, previous)
         : 0;
     // Submitting a basic field should put Enter on the next field, not reopen the same one.
     if (

@@ -42,7 +42,7 @@ const json = path => JSON.parse(readFileSync(path, 'utf8'));
 assert.equal(json(join(plugin, '.claude-plugin/plugin.json')).version, json('package.json').version);
 assert.deepEqual(json(join(plugin, 'hooks/argos.env.json')), { node: process.execPath, cli: join(root, 'dist/cli.js'), home: managedHome });
 assert.ok(!existsSync(managedHome));
-for (const shared of ['model', 'reduce', 'frame', 'insight']) assert.ok(existsSync(join(plugin,'hooks/shared', shared + '.ts')));
+for (const shared of ['model', 'reduce', 'frame', 'insight', 'ink', 'kit/parts', 'kit/tokens']) assert.ok(existsSync(join(plugin,'hooks/shared', shared + '.ts')));
 for (const name of json(join(plugin, 'hooks/hooks.json')).modules) {
   assert.ok(readFileSync(join(plugin, 'hooks', name)).length);
 }

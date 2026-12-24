@@ -1,8 +1,5 @@
-import { approvalId, cells, printable } from './model.js';
-import type { Binding, Frame } from './frame.js';
-
-/** The sidebar heading for the six management sections, on both surfaces. */
-export const SETUP_GROUP = 'MANAGE';
+import { approvalId, cells, fit, printable } from './model.js';
+import type { Binding, DetailLine, Frame, Tile } from './frame.js';
 
 export const setupSections = [
   'Connections',
@@ -20,6 +17,10 @@ export interface Choice {
   database?: { name: string; status: string; saved?: boolean };
 
   verb?: 'Preview' | 'Switch';
+  /** Entries of one group stand together under this title. */
+  group?: string;
+  /** What stands at the right of the entry. */
+  tag?: string;
   label: string;
   key: string;
   field?: string;
@@ -33,6 +34,10 @@ export interface Menu {
   guarded?: boolean;
   title: string;
   hint?: string;
+  /** What the page is about, shown beside its entries. */
+  about?: { label: string; value: string }[];
+  /** The figures the page leads with. */
+  tiles?: Tile[];
   items: Choice[];
 }
 
@@ -159,26 +164,43 @@ export interface MenuState {
   mode?: string;
 }
 
+/** An entry's name in capitals over what there is to say about it. */
+const titled = (item: Choice, text: string): DetailLine[] => [
+  { value: item.label.split(' · ')[0].toUpperCase() },
+  { value: ' ' },
+  { value: text },
+];
+
+/**
+ * Beside the entries: what the page is about, else help with the entry. All entries of a page
+ * with help have the panel, so the list keeps its place while you move.
+ */
+function aside(menu: Menu, current?: Choice): DetailLine[] {
+  if (menu.about) return menu.about;
+  if (!current || !menu.items.some((item) => item.description)) return [];
+  const text = current.description ?? (current.back ? 'Go back to the page before this one.' : ' ');
+  return titled(current, text);
+}
+
 /** The management home: its sections in the sidebar, the current section's entries listed. */
 function setupFrame(menu: Menu, at: number, state: MenuState): Frame {
   const item = menu.items[at];
   const section = item.section!;
   const rows = menu.items.flatMap((row, i) => (row.section === section ? [i] : []));
   const count = menu.items.filter((row) => row.database).length;
-  const help = item.database
-    ? item.database.status + ' · ' + (item.description ?? '')
-    : section === 'Connections' && !count && rows.indexOf(at) === 0
+  const help =
+    section === 'Connections' && !count && rows.indexOf(at) === 0
       ? 'No databases yet. Press Enter to add one or i to import an INI file.'
       : (item.description ?? setupHelp[section]);
   const notice = state.notice || menu.hint;
   return {
     title: menu.title,
-    status: count + ' saved · ' + (state.mode ?? ''),
+    status: count + ' saved' + (state.mode ? ' · ' + state.mode : ''),
+    statusState: 'fine',
     nav: setupSections.map((name, i) => ({
       id: 'section:' + name,
       label: i + 1 + ' ' + name,
       current: name === section,
-      group: SETUP_GROUP,
     })),
     detailsBelow: true,
     listTitle: section,
@@ -194,7 +216,14 @@ function setupFrame(menu: Menu, at: number, state: MenuState): Frame {
       };
     }),
     scroll: 0,
-    details: [{ value: item.database?.name ?? section }, { value: help }],
+    details: item.database
+      ? [
+          { value: fit(printable(item.database.name), 60).toUpperCase() },
+          { value: ' ' },
+          { label: 'Status', value: item.database.status },
+          { label: 'Last test', value: item.description ?? '' },
+        ]
+      : titled(item, help),
     detailScroll: 0,
     focus: 'list',
     ...(notice ? { notice: { text: notice, warning: !!state.notice } } : {}),
@@ -260,16 +289,21 @@ export function menuFrame(menu: Menu, at: number, state: MenuState): Frame {
     list: menu.items.map((item, i) => {
       const action = menuVerb(item);
       const tag =
-        action === 'Open' || action === 'Back' ? '' : action === 'Preview' ? 'Next →' : action;
+        item.tag ??
+        (action === 'Open' || action === 'Back' ? '' : action === 'Preview' ? 'Next →' : action);
       return {
         id: 'manage:' + item.key,
         label: item.label,
         ...(tag ? { tag } : {}),
+        ...(item.group ? { group: item.group } : {}),
+        aligned: true,
         selected: i === at,
       };
     }),
     scroll: 0,
-    details: [],
+    ...(menu.tiles?.length ? { tiles: menu.tiles } : {}),
+    detailsBelow: true,
+    details: aside(menu, current),
     detailScroll: 0,
     focus: 'list',
     ...(notice ? { notice: { text: notice, warning: !!state.notice } } : {}),

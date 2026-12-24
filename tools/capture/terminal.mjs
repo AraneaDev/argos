@@ -177,7 +177,7 @@ async function insight(runtime, service, signal) {
     }
   );
   function keep(name, frame, rows) {
-    const lines = paintRows(layoutFrame(frame, paneCols, rows, 'pane'));
+    const lines = paintRows(layoutFrame(frame, paneCols, rows));
     if (lines.some((line) => cells(stripVTControlCharacters(line)) > paneCols))
       throw Error('Overflow in ' + name);
     paneShots.push({
@@ -245,7 +245,7 @@ async function insight(runtime, service, signal) {
       // A review belongs to one window size, so the window gets its size first.
       await tui.shot(REVIEW_ROWS);
       await tui.press('v');
-      await tui.until('Approve once');
+      await tui.until('approve once');
       capture('approval-review', tui.frame());
       await tui.press('n');
       await tui.until('Deny request');

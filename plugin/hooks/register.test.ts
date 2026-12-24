@@ -171,6 +171,33 @@ describe('managed pane', () => {
   })
 })
 
+describe('colours', () => {
+  /** What decides the look: the theme picked in Claude Code, in a terminal with full colour. */
+  function themed(on: On, theme: string) {
+    on('config.list', () => ({ value: [{ key: 'theme', value: theme }] }))
+    on('config.set', (_$, e) => ({ value: e.value }))
+    on('env.get', (_$, e) => ({ value: e.name === 'COLORTERM' ? 'truecolor' : undefined }))
+    on('session.version', () => ({ value: { version: '2.1.358' } }))
+  }
+  const nameColour = async (ui: Awaited<ReturnType<typeof mountPane>>) =>
+    (await ui.findAll({ type: 'Text' })).find(node => String(node.props.children ?? node.children) === 'argos')?.props.color
+
+  test('follow the theme, also when it changes while the pane is open', async ($, on) => {
+    const w = world(on)
+    themed(on, 'dark')
+    await $.session.start(START)
+    await slash($)
+    await w.clock.settle()
+    const ui = await mountPane($)
+    expect(await nameColour(ui)).toBe('#edf3f6')
+    await $.config.set({ key: 'theme', value: 'light' })
+    expect(await nameColour(ui)).toBe('#08090b')
+    // A theme the house style has no colours for: Claude Code's own.
+    await $.config.set({ key: 'theme', value: 'dark-ansi' })
+    expect(await nameColour(ui)).toBe('text')
+  })
+})
+
 describe('approval popup', () => {
   const id = '11111111-2222-4333-8444-555555555555'
   const props = { hasSurvey: false, isCollapsed: false, isWorking: true, maxRows: 12, bodyColumns: 100, scroll: { offset: 0, bodyRows: 12 }, view: {} } as RenderPropsOf['AbovePrompt']

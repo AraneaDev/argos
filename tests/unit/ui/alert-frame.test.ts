@@ -18,11 +18,11 @@ test('the approval alert is one shared frame with the decision keys', () => {
 
 test('the alert names the same keys in the pane and the terminal', () => {
   const text = (surface: 'pane' | 'terminal') =>
-    layoutFrame(alertFrame(view, item), 80, 12, surface)
+    layoutFrame(alertFrame(view, item), 80, 12)
       .map((r) => r.segments.map((s) => s.text).join(''))
       .join('\n');
-  expect(text('terminal')).toContain('Esc Later');
-  expect(text('pane')).toContain('Esc Later');
+  expect(text('terminal')).toContain('esc: later');
+  expect(text('pane')).toContain('esc: later');
   expect(text('pane')).toContain('DELETE on shop');
   expect(text('pane')).toContain('Asked by Claude Code');
   expect(text('pane')).toMatch(/expires in 1:(30|2\d)/);

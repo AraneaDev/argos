@@ -1,53 +1,31 @@
-import type { Role } from '../ui/frame.js';
+import type { Segment } from '../ui/kit/parts.js';
+import { ink } from '../ui/ink.js';
 import type { ScreenRow } from '../ui/model.js';
 import { terminalLayout } from './layout.js';
-import {
-  accent,
-  bad,
-  badge,
-  chip,
-  divider,
-  good,
-  heading,
-  highlight,
-  muted,
-  number,
-  secondary,
-  tab,
-  warning,
-} from './theme.js';
+import { paintSegment } from './theme.js';
 
 const clear = '\x1b[H\x1b[2J';
-const styles: Record<Role, (text: string) => string> = {
-  heading,
-  accent,
-  secondary,
-  muted,
-  divider,
-  warning,
-  selected: highlight,
-  plain: (text) => text,
-  chip,
-  badge,
-  tab,
-  number,
-  good,
-  bad,
-};
 
-/** One styled line per shared row. Neighbouring pieces in one role share one style. */
+/** One styled line per shared row. Neighbouring pieces that look alike share one style. */
 export function paintRows(rows: ScreenRow[]): string[] {
+  const plain = process.env.NO_COLOR !== undefined;
   return rows.map((row) => {
-    const runs: { role: Role; text: string }[] = [];
-    // A row's closing padding is its own all-space segment: leave it out. Spaces in text stay.
+    const runs: Segment[] = [];
+    // A row's closing padding on bare ground says nothing: leave it out. Spaces in text stay.
     const tail = row.segments[row.segments.length - 1];
-    const padded = (tail?.role ?? 'plain') === 'plain' && /^ +$/.test(tail?.text ?? '');
-    for (const { text, role = 'plain' } of padded ? row.segments.slice(0, -1) : row.segments) {
+    const padded = tail && !tail.fill && /^ +$/.test(tail.text);
+    for (const segment of padded ? row.segments.slice(0, -1) : row.segments) {
+      const next = ink(segment);
+      // Without colours the open tab has no ground of its own, so it gets brackets.
+      if (plain && segment.role === 'tab') next.text = next.text.replace(/^ (.*) $/, '[$1]');
+      // Nor does the selected row, so its edge has to differ from a panel's.
+      if (plain && segment.fill !== 'selected') next.text = next.text.replace(/^▎$/, '│');
       const last = runs[runs.length - 1];
-      if (last?.role === role) last.text += text;
-      else runs.push({ role, text });
+      if (last && last.tone === next.tone && last.fill === next.fill && last.bold === next.bold)
+        last.text += next.text;
+      else runs.push(next);
     }
-    return runs.map(({ role, text }) => styles[role](text)).join('');
+    return runs.map(paintSegment).join('');
   });
 }
 

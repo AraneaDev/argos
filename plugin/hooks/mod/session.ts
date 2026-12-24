@@ -58,6 +58,8 @@ export function retryRegister(io: Port, attempt: number, gen = mod.generations.r
 export async function openPane(io: Port): Promise<string | null> {
   const env = await cliEnv(io)
   if (!env.ok) return env.reason
+  const look = await io.look()
+  await io.state.look.update(() => look)
   await io.state.managed.update(() => INITIAL.managed)
   await io.state.popup.update(() => null)
   try {

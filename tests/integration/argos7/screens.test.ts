@@ -77,7 +77,7 @@ test('the approval shortcut returns to the tab and record it left', () => {
     items: [],
     pendingCount: 1,
   });
-  expect(lines(waiting).join(' ')).toContain('Approvals (1)');
+  expect(lines(waiting).join(' ')).toContain('1 approval waiting');
   const back = key(key(waiting, 'a'), 'escape');
   expect(back.screen).toBe('connections');
   expect(back.selectedId).toBe(before.selectedId);

@@ -84,7 +84,7 @@ export async function openTui(home, runtime, service, { cols, rows = 24 }) {
     /** Moves down to the entry that starts with `label`. */
     async select(label) {
       for (let i = 0; i < 40; i++) {
-        if (text().includes('› ' + label)) return;
+        if (new RegExp('^ *▎ +' + label, 'm').test(text())) return;
         await press('down');
       }
       throw Error('No entry ' + label + ':\n' + text());

@@ -12,5 +12,5 @@ export function render(view: ViewState) {
   if (!view.height || !view.width) return clear;
   const { width } = terminalLayout(view.width);
   const frame = screenFrame({ ...view, width }, 'terminal');
-  return paintScreen(layoutFrame(frame, width, view.height, 'terminal'), view.width);
+  return paintScreen(layoutFrame(frame, width, view.height), view.width);
 }

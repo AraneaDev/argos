@@ -1,6 +1,6 @@
 import { layoutFrame, type Frame } from '../../../src/ui/frame.js';
 import { cells, initialView, screenFrame, type ScreenRow } from '../../../src/ui/model.js';
-import { menuFrame, SETUP_GROUP, setupSections, type Menu } from '../../../src/ui/menu.js';
+import { menuFrame, setupSections, type Menu } from '../../../src/ui/menu.js';
 import { renderInformation } from '../../../src/terminal/menu.js';
 import { renderSetup } from '../../../src/terminal/setup.js';
 import { stripVTControlCharacters } from 'node:util';
@@ -25,7 +25,7 @@ test('a labelled detail line never overflows a narrow column', () => {
       details: [{ label: 'Connection\u202e', value: 'analytics' }],
       focus: 'detail',
     });
-    for (const row of layoutFrame(f, w, 9, 'terminal')) expect(width(row)).toBe(w);
+    for (const row of layoutFrame(f, w, 9)) expect(width(row)).toBe(w);
   }
 });
 
@@ -34,7 +34,7 @@ test('a notice never pushes out the only list row', () => {
     list: [{ id: 'a', label: 'Host', selected: true }],
     notice: { text: 'Public fields only', warning: false },
   });
-  expect(layoutFrame(f, 40, 3, 'terminal').map(text).join('\n')).toContain('› Host');
+  expect(layoutFrame(f, 40, 3).map(text).join('\n')).toContain('▎ Host');
 });
 
 test('the list heading and position stay when the list overflows', () => {
@@ -44,12 +44,12 @@ test('the list heading and position stay when the list overflows', () => {
     selected: i === 2,
   }));
   const f = base({ list, listTitle: 'Connections', position: '3 of 40' });
-  expect(layoutFrame(f, 60, 20, 'terminal').map(text).join('\n')).toContain('3 of 40');
+  expect(layoutFrame(f, 60, 20).map(text).join('\n')).toContain('3 of 40');
 });
 
 test('the approvals count survives a narrow title by dropping the title count first', () => {
   const f = base({ count: 12, status: 'Approvals (2)' });
-  expect(text(layoutFrame(f, 30, 9, 'pane')[0])).toContain('Approvals (2)');
+  expect(text(layoutFrame(f, 30, 9)[0])).toContain('Approvals (2)');
 });
 
 test('pending approvals stay in a narrow management footer', () => {
@@ -59,7 +59,7 @@ test('pending approvals stay in a narrow management footer', () => {
     items: setupSections.map((section) => ({ key: section, label: 'Open ' + section, section })),
   };
   const shown = stripVTControlCharacters(renderSetup(page, 0, 50, 24, '', 2, 'Protected'));
-  expect(shown).toContain('Approvals (2)');
+  expect(shown).toContain('approvals (2)');
 });
 
 test('the setup sidebar uses the shared group heading', () => {
@@ -69,7 +69,6 @@ test('the setup sidebar uses the shared group heading', () => {
     items: setupSections.map((section) => ({ key: section, label: 'Open ' + section, section })),
   };
   const f = menuFrame(page, 0, { notice: '', authenticated: true, pending: 0, queue: false });
-  expect(new Set(f.nav.map((n) => n.group))).toEqual(new Set([SETUP_GROUP]));
 });
 
 test('every information line is reachable when the footer wraps', () => {

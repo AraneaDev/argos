@@ -5,12 +5,12 @@ export type Press = { id: string; label: string; hotkey?: string }
 export type Field = { id: string; value: string; placeholder: string; /** A new input is drawn when this changes, holding `value` again. */ epoch?: number }
 
 /**
- * A run of text in one style. `color` is a Claude Code theme key (see
- * `palette.ts`); `dim` marks secondary text, drawn in the theme's `inactive`;
- * `bg` a theme key laid under it. `hidden` marks a pressable with no text
+ * A run of text in one style. `color` and `bg` (laid under it) are a colour of the
+ * house style or a Claude Code theme key; `dim` marks secondary text, drawn in
+ * the theme's `inactive`; `mono` asks for the monospaced font. `hidden` marks a pressable with no text
  * that is drawn out of sight: it exists only so its `press.hotkey` keeps
  * working.
  */
-export type Segment = { text: string; color?: string; dim?: boolean; bold?: boolean; bg?: string; press?: Press; field?: Field; hidden?: true }
+export type Segment = { text: string; color?: string; dim?: boolean; bold?: boolean; bg?: string; mono?: true; press?: Press; field?: Field; hidden?: true }
 /** One line of the pane. */
 export type Row = { key: string; segments: Segment[] }

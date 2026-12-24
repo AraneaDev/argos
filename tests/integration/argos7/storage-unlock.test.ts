@@ -120,10 +120,10 @@ test('TTY-only fresh setup, independent locks, cold pane unlock, no downgrade or
     await tui.press(secret + '\r', 'Repeat');
     await tui.press('mismatch\r', 'do not match');
     expect(existsSync(join(home, 'argos.db'))).toBe(false);
-    await tui.press('\r', 'Confirm');
+    await tui.press('\r', 'confirm');
     await tui.press('y', 'New storage passphrase');
     await tui.press(secret + '\r', 'Repeat');
-    await tui.press(secret + '\r', 'm Manage');
+    await tui.press(secret + '\r', 'm: manage');
     expect(tui.frames()).not.toContain(secret);
     const { pid } = (await c.request('status', null)) as { pid: number };
     if (process.platform === 'linux')
@@ -166,14 +166,14 @@ test('TTY-only fresh setup, independent locks, cold pane unlock, no downgrade or
   try {
     await pane.press('', 'Unlock storage');
     checkLeftEdge();
-    await pane.press('\r', 'Confirm');
+    await pane.press('\r', 'confirm');
     checkLeftEdge();
     await pane.press('y', 'Storage passphrase');
     checkLeftEdge();
     await pane.press('wrong\r', 'try again');
     checkLeftEdge();
     expect(await other.request('storage.status', null)).toBe('locked');
-    await pane.press('\r', 'Confirm');
+    await pane.press('\r', 'confirm');
     checkLeftEdge();
     await pane.press('y', 'Storage passphrase');
     checkLeftEdge();
@@ -266,7 +266,7 @@ test('a disconnect while entering storage credentials holds the raw terminal thr
   const tui = terminal(client);
   try {
     await tui.press('', 'Create encrypted');
-    await tui.press('\r', 'Confirm');
+    await tui.press('\r', 'confirm');
     await tui.press('y', 'New storage passphrase');
     client.close();
     await tui.press('', 'disconnected');

@@ -1,5 +1,5 @@
 import { terminalLayout } from './layout.js';
-import { frameRoom, layoutFrame, type Frame } from '../ui/frame.js';
+import { frameRoom, frameText, layoutFrame, type Frame } from '../ui/frame.js';
 import { reviewLines } from '../ui/menu.js';
 import { cells, fit, printable } from '../ui/model.js';
 import { paintBody } from './paint.js';
@@ -54,13 +54,23 @@ export function renderPrompt(prompt: Prompt, width: number, height: number) {
       { action: 'ctrl+u', label: 'Clear' },
     ],
   };
-  const room = frameRoom(frame, w, height, 'terminal');
-  const input = inputLines(prompt, w - 3, Math.max(1, room - 1));
+  const room = frameRoom(frame, w, height);
+  const text = frameText(w, height);
+  // With room to spare the field stands apart from its name.
+  const air = room >= 5 ? 1 : 0;
+  const input = inputLines(prompt, text - 3, Math.max(1, room - 1 - air));
   frame.details = [
-    { value: fit(printable(prompt.label), w) },
-    ...input.map((line, i) => ({ value: (i === 0 ? '› ' : '  ') + line, role: 'plain' as const })),
+    { value: fit(printable(prompt.label), text) },
+    ...(air ? [{ value: ' ' }] : []),
+    ...input.map((line, i) => ({
+      value: (i === 0 ? '› ' : '  ') + line,
+      parts: [
+        { text: i === 0 ? '› ' : '  ', role: 'accent' as const },
+        { text: line, role: 'plain' as const },
+      ],
+    })),
   ];
-  return paintBody(layoutFrame(frame, w, height, 'terminal'), width);
+  return paintBody(layoutFrame(frame, w, height), width);
 }
 
 // Break prose at spaces while preserving every character, including indentation.
@@ -99,10 +109,11 @@ export function renderReview(review: Review, width: number, height: number) {
     return fit('Enlarge terminal', width);
   }
   const { width: w } = terminalLayout(width);
-  const body = decisionLines(review.lines, w - 1);
+  const body = decisionLines(review.lines, frameText(w, height));
   const base = (final: boolean): Frame => ({
     title: 'Review ' + (review.page + 1) + '/' + (review.last + 1),
     status: final ? 'Your decision' : 'Read all pages',
+    statusState: final ? 'look' : 'neutral',
     nav: [],
     list: [],
     scroll: 0,
@@ -124,14 +135,11 @@ export function renderReview(review: Review, width: number, height: number) {
   // Both footers must leave the same room, so a page never depends on which one shows.
   const size = Math.max(
     1,
-    Math.min(
-      frameRoom(base(true), w, height, 'terminal'),
-      frameRoom(base(false), w, height, 'terminal')
-    )
+    Math.min(frameRoom(base(true), w, height), frameRoom(base(false), w, height))
   );
   review.last = Math.max(0, Math.ceil(body.length / size) - 1);
   const first = review.page * size;
   const frame = base(review.page === review.last);
   frame.details = body.slice(first, first + size).map((value) => ({ value, role: 'plain' }));
-  return paintBody(layoutFrame(frame, w, height, 'terminal'), width);
+  return paintBody(layoutFrame(frame, w, height), width);
 }

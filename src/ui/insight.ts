@@ -165,8 +165,7 @@ export function overviewTiles(o: Overview, now: number): Partial<Record<Screen, 
       { value: count(o.connections.length), label: 'connections' },
     ],
     activity: [
-      { value: count(o.connections.length), label: 'connections' },
-      { value: count(used), label: 'used' },
+      { value: count(o.connections.length), label: 'connections · ' + used + ' used' },
       { value: count(total), label: 'queries' },
       { value: count(errors), label: 'failed', tone: errors ? 'bad' : 'good' },
       { value: last ? when(last, now) : '—', label: 'last query' },
@@ -214,7 +213,7 @@ export function queryLines(q: Query, d: QueryDetail | null, now: number): Detail
   if (d?.latest && d.columns.length) {
     lines.push({
       value: 'Result',
-      section: { icon: '◇', total: count(d.rowCount) },
+      section: { total: count(d.rowCount) },
     });
     lines.push({
       value: '',
@@ -229,7 +228,7 @@ export function queryLines(q: Query, d: QueryDetail | null, now: number): Detail
     if (d.transformed.length)
       lines.push({ value: 'Redacted: ' + d.transformed.join(', '), role: 'muted' });
   } else if (d && !d.latest && q.status === 'ok' && q.rowCount > 0 && !writes.has(q.operation)) {
-    lines.push({ value: 'Result', section: { icon: '◇', right: plural(q.rowCount, 'row') } });
+    lines.push({ value: 'Result', section: { right: plural(q.rowCount, 'row') } });
     lines.push({
       value:
         'Rows are shown for the newest query only. Ask Claude to run this one again to see them.',
@@ -253,8 +252,7 @@ export function schemaTiles(name: string, d: SchemaDetail, now: number): Tile[] 
   const views = d.tables.filter((t) => t.kind === 'view').length;
   return [
     { value: name, label: 'connection', tone: 'good' },
-    { value: count(d.tables.length - views), label: 'tables' },
-    { value: count(views), label: 'views' },
+    { value: count(d.tables.length - views), label: 'tables · ' + plural(views, 'view') },
     { value: count(d.tables.reduce((n, t) => n + t.columns, 0)), label: 'columns' },
     {
       value: when(d.refreshedAt, now),
@@ -271,7 +269,7 @@ export function tableLines(d: SchemaDetail): DetailLine[] {
   return [
     {
       value: t.name + ' · columns',
-      section: { icon: '≡', right: plural(t.columns.length, 'column') },
+      section: { right: plural(t.columns.length, 'column') },
     },
     {
       value: '',
@@ -282,7 +280,7 @@ export function tableLines(d: SchemaDetail): DetailLine[] {
     },
     {
       value: 'Relations',
-      section: { icon: '⇄', right: t.in.length + ' in · ' + t.out.length + ' out' },
+      section: { right: t.in.length + ' in · ' + t.out.length + ' out' },
     },
     ...(t.out.length || t.in.length
       ? [

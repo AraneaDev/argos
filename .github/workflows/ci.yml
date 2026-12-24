@@ -89,6 +89,10 @@ jobs:
         if: always()
         run: npm run format:check
 
+      - name: Check the copied UI kit
+        if: always()
+        run: node scripts/check-ui-kit.mjs src/ui/kit
+
       - name: Shellcheck
         if: always()
         run: shellcheck -s sh install.sh

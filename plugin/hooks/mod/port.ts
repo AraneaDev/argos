@@ -2,6 +2,7 @@
  * The engine as the mod's modules reach it ({@link Port}), as a type alone,
  * so a module that only takes a port imports nothing that runs.
  */
+import type { Look } from '../shared/kit/look'
 import type { ViewState } from '../shared/model'
 import type { EngineInterface, PluginState } from 'claude-code'
 
@@ -36,5 +37,6 @@ export type Port = {
   fs: { read(path: string): Promise<string> }
   command: Pick<Engine['command'], 'register'>
   plugin: { root: string }
+  look(): Promise<Look>
   state: Cells
 }

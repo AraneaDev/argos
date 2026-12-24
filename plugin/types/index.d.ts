@@ -18,6 +18,8 @@ declare module 'claude-code' {
   interface PluginState {
     argos: {
       managed: ManagedView
+      /** The theme and what the terminal can show, read when a session starts and when the pane opens. */
+      look: { theme: string | null; depth: 'full' | '256' | 'basic'; canScroll: boolean }
       popup: { id: string; name: string; summary: string; deadline?: number; more: number; now: number } | null
     }
   }

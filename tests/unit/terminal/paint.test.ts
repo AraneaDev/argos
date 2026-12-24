@@ -6,7 +6,12 @@ const rows: ScreenRow[] = [
   {
     key: 'body:0',
     segments: [
-      { text: '› analytics', role: 'selected', press: { id: 'row:0', label: '› analytics' } },
+      {
+        text: '▎ analytics',
+        role: 'selected',
+        fill: 'selected',
+        press: { id: 'row:0', label: '▎ analytics' },
+      },
       { text: ' │ ', role: 'divider' },
       { text: 'sqlite', role: 'plain' },
     ],
@@ -23,14 +28,14 @@ describe('paintRows', () => {
     process.env.COLORTERM = 'truecolor';
     delete process.env.NO_COLOR;
     const [, body] = paintRows(rows);
-    expect(body).toContain('\x1b[1;38;2;177;185;249;48;2;48;48;48m› analytics\x1b[0m');
+    expect(body).toContain('\x1b[1;38;2;237;243;246;48;2;22;53;45m▎ analytics\x1b[0m');
   });
 
   it('draws plain text under NO_COLOR and keeps the selection marker', () => {
     process.env.NO_COLOR = '1';
     const [title, body] = paintRows(rows);
     expect(title).toBe('Connections');
-    expect(body).toBe('› analytics │ sqlite');
+    expect(body).toBe('▎ analytics │ sqlite');
   });
 });
 
@@ -70,31 +75,37 @@ describe('trailing padding', () => {
           { text: '   ', role: 'plain' },
         ],
       },
-      { key: 'b', segments: [{ text: '› item  ', role: 'selected' }] },
+      { key: 'b', segments: [{ text: '▎ item  ', role: 'selected', fill: 'selected' }] },
     ]);
     expect(plain).toBe('text ');
-    expect(selected).toBe('› item  ');
+    expect(selected).toBe('▎ item  ');
   });
 });
 
-describe('the open tab and the approvals badge', () => {
+describe('the open tab', () => {
   const saved = { ...process.env };
   afterEach(() => {
     process.env = { ...saved };
   });
-  it('are coloured text without a fill, which some themes make unreadable', () => {
-    process.env.COLORTERM = 'truecolor';
-    delete process.env.NO_COLOR;
-    const [line] = paintRows([
+  const line = () =>
+    paintRows([
       {
-        key: 'x',
+        key: 'nav',
         segments: [
-          { text: '1 Queries', role: 'tab' },
-          { text: 'Approvals (0)', role: 'badge' },
+          { text: ' 1 Queries ', role: 'tab', fill: 'selected' },
+          { text: ' 2 Schema ', role: 'plain' },
         ],
       },
-    ]);
-    expect(line).toContain('1 Queries');
-    expect(line).not.toContain('48;2;');
+    ])[0];
+  it('has a ground of its own, in the nearest of 256 colours without truecolor', () => {
+    delete process.env.NO_COLOR;
+    process.env.COLORTERM = 'truecolor';
+    expect(line()).toContain('48;2;22;53;45m 1 Queries ');
+    delete process.env.COLORTERM;
+    expect(line()).toMatch(/48;5;\d+m 1 Queries /);
+  });
+  it('gets brackets of the same width under NO_COLOR', () => {
+    process.env.NO_COLOR = '1';
+    expect(line()).toBe('[1 Queries] 2 Schema ');
   });
 });
