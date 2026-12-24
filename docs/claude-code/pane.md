@@ -114,7 +114,7 @@ Shows recent security events with their decision. An event never contains SQL, p
 
 Lists requests waiting for a decision, each with its short ID and deadline. Press `v` to open the exact review in a private terminal.
 
-![Approvals tab with one pending request, its deadline and its ID](../images/claude-code/approvals.png)
+![Approvals tab with one pending request, who asked for it and its ID](../images/claude-code/approvals.png)
 
 ### When a tab stays empty
 

@@ -199,11 +199,11 @@ async function insight(runtime, service, signal) {
     if (screen === 'activity') view = { ...view, selectedId: row.id };
     keep(screen, screenFrame(view, 'pane'), rows);
   }
-  await pane('queries', 34);
-  await pane('schema', 26);
-  await pane('connections', 20);
-  await pane('activity', 24);
-  await pane('audit', 26);
+  await pane('queries', 38);
+  await pane('schema', 34);
+  await pane('connections', 32);
+  await pane('activity', 32);
+  await pane('audit', 32);
 
   const tui = await openTui(home, runtime, service, { cols });
   try {
@@ -239,7 +239,7 @@ async function insight(runtime, service, signal) {
       });
       keep('approval', alertFrame(view, approvalAlert(view)), 12);
       view = { ...view, alerts: [] };
-      await pane('approvals', 20);
+      await pane('approvals', 32);
 
       capture('approval', await tui.shot(12));
       // A review belongs to one window size, so the window gets its size first.
