@@ -21,6 +21,7 @@ import { promisify } from 'node:util';
 import { newConnection, parseFields } from '../../dist/management/connections.js';
 import { createDiagnostics } from '../../dist/management/diagnostics.js';
 import { openRuntime } from '../../dist/service/runtime.js';
+import { cells } from '../../dist/ui/model.js';
 import { plain, send, snap, type, waitFor } from './driver.mjs';
 import { framePage } from './frame.mjs';
 import { buildGif } from './gif.mjs';
@@ -106,13 +107,15 @@ async function focusPane(session, { prompt = false } = {}) {
 
 const pad = (n) => String(n).padStart(5, '0');
 
-/** The first `cols` characters of a line, with every colour change kept. */
+/** The first `cols` cells of a line, with every colour change kept. */
 function cut(line, cols) {
   let left = cols;
   // eslint-disable-next-line no-control-regex -- matching escape sequences is the point
-  return line.replace(/\u001b\[[0-9;]*m|[^]/gu, (part) =>
-    part.length > 2 || left-- > 0 ? part : ''
-  );
+  return line.replace(/\u001b\[[0-9;]*m|[^]/gu, (part) => {
+    if (part.length > 2) return part;
+    left -= cells(part);
+    return left >= 0 ? part : '';
+  });
 }
 
 async function build() {
@@ -131,8 +134,8 @@ async function build() {
   // The popup up to the prompt, from the last frame that shows it.
   const lines = unique.findLast((f) => f.includes('Approve in the Argos pane')).split('\n');
   const row = lines.findIndex((line) => line.includes('Approval required'));
-  const small = { ...view, cols: 104, rows: 10 };
-  const part = lines.slice(row - 1, row + 8).map((line) => cut(line, small.cols));
+  const small = { ...view, cols: 104, rows: 7 };
+  const part = lines.slice(row, row + 7).map((line) => cut(line, small.cols));
   await renderPng([framePage(part.join('\n'), small)], [popup], small);
   const built = await buildGif(out, gif, { fps: FPS, width: 1440 });
   console.log(
@@ -324,11 +327,11 @@ async function record() {
       20
     );
     await film(() => sleep(6000), 20);
-    await wait('rows on screen', String.raw`◇ Result.* of 8`);
+    await wait('rows on screen', String.raw`RESULT .* of 8`);
     await hold(4);
     await focusPane(session);
     await send(session, 'Right');
-    await wait('schema', String.raw`■ Tables`);
+    await wait('schema', String.raw`TABLES +\d`);
     await hold(2.5);
     await key('Down', 2);
     await key('Left', 1);
@@ -352,7 +355,7 @@ async function record() {
     await hold(2.5);
     // Without Ctrl+X Tab: the popup has to hand its keys to the pane.
     await send(session, 'v');
-    await wait('review', 'Approve once');
+    await wait('review', 'approve once');
     await hold(4.5);
     // The review ignores `y` for its first second.
     await sleep(1100);
