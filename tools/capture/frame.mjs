@@ -10,8 +10,8 @@ const require = createRequire(import.meta.url);
 const XTERM = path.dirname(path.dirname(require.resolve('@xterm/xterm')));
 
 // Claude Code draws in truecolor and its themes name no terminal palette, so
-// the 16 ANSI colours are xterm.js's own defaults. Foreground and background
-// are the terminal colours Claude Code's own dark and light themes sit on.
+// the 16 ANSI colours are xterm.js's own defaults. The backgrounds are the
+// ones every AraneaDev image has.
 const ANSI = {
   black: '#2e3436',
   red: '#cc0000',
@@ -36,13 +36,13 @@ export const THEMES = {
   dark: {
     ...ANSI,
     foreground: '#d4d4d4',
-    background: '#1e1e1e',
+    background: '#08090b',
     cursor: '#d4d4d4',
   },
   light: {
     ...ANSI,
     foreground: '#1f1f1f',
-    background: '#ffffff',
+    background: '#fbfcfd',
     cursor: '#1f1f1f',
   },
 };

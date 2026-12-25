@@ -249,6 +249,11 @@ async function insight(runtime, service, signal) {
       capture('approval-review', tui.frame());
       await tui.press('n');
       await tui.until('Deny request');
+      // Back to the queue and in again, without the word that the review was cancelled.
+      await tui.press('escape');
+      await tui.until('Select a request');
+      await tui.press('enter');
+      await tui.until('Deny request');
       capture('approval-request', await tui.shot(12));
     } finally {
       caller.abort();
@@ -296,7 +301,7 @@ async function management(tui) {
   await visit('3', 'Permission profiles', 'profiles', 16);
   await visit('4', 'Redaction profiles', 'redaction-profiles', 16);
   await visit('6', 'Recording', 'recording', 17);
-  await visit('6', 'Activity', 'activity', 24);
+  await visit('6', 'Activity', 'activity', 26);
   await visit('6', 'Security audit', 'audit', 24);
   await tui.press('q');
 }

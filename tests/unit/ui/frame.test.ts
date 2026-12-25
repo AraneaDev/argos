@@ -519,4 +519,41 @@ describe('keyName', () => {
     expect(keyName('escape')).toBe('esc');
     expect(keyName('m')).toBe('m');
   });
+
+  describe('a list that is cut off', () => {
+    const entries = (n: number, at: number, group?: (i: number) => string) =>
+      Array.from({ length: n }, (_, i) => ({
+        id: 'row:' + i,
+        label: 'entry ' + i + '.',
+        selected: i === at,
+        ...(group ? { group: group(i) } : {}),
+      }));
+    const shown = (at: number, height: number, group?: (i: number) => string) =>
+      layoutFrame(
+        frame({ nav: [], list: entries(20, at, group), details: [], scroll: at }),
+        60,
+        height
+      ).map(text);
+    const count = (rows: string[]) => rows.filter((row) => /entry \d+\./.test(row)).length;
+    const hint = (rows: string[], arrow: string) =>
+      Number(rows.map((row) => row.match(`^ *(\\d+) more ${arrow} *$`)?.[1]).find(Boolean) ?? 0);
+
+    it('says how many entries are above and below', () => {
+      for (const group of [undefined, (i: number) => (i < 7 ? 'First' : 'Second')])
+        for (const height of [12, 16, 20])
+          for (let at = 0; at < 20; at++) {
+            const rows = shown(at, height, group);
+            expect(rows.some((row) => row.includes('entry ' + at + '.'))).toBe(true);
+            expect(hint(rows, '↑') + count(rows) + hint(rows, '↓')).toBe(20);
+          }
+      expect(hint(shown(0, 16), '↑')).toBe(0);
+      expect(hint(shown(0, 16), '↓')).toBeGreaterThan(0);
+      expect(hint(shown(19, 16), '↑')).toBeGreaterThan(0);
+      expect(hint(shown(19, 16), '↓')).toBe(0);
+    });
+
+    it('says nothing when the whole list is there', () => {
+      expect(shown(0, 40).join('\n')).not.toContain(' more ');
+    });
+  });
 });
