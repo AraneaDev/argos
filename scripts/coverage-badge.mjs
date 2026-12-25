@@ -2,8 +2,8 @@
 /**
  * Print a shields.io endpoint badge for the current coverage run.
  *
- * The badge is self-hosted: CI publishes this JSON to the `gh-pages` branch and the README
- * points shields at it. No third-party coverage account is involved, so the number can never
+ * The badge is self-hosted: CI publishes this JSON to the `gh-pages` branch, and
+ * docs/development/test-coverage-report.md links to it. No third-party coverage account is involved, so the number can never
  * silently go stale behind an unconfigured integration the way a Codecov badge reads
  * "unknown" until someone activates the repository.
  *

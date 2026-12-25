@@ -1,6 +1,6 @@
 # Test coverage
 
-What the tests cover, measured on 18 December 2026 in CI with Node.js 26. The badge in the README shows the current percentage of lines on `main`.
+What the tests cover, measured on 18 December 2026 in CI with Node.js 26. The current percentage of lines on `main` is in [coverage.json](https://raw.githubusercontent.com/AraneaDev/argos/gh-pages/coverage.json), which CI writes after every merge.
 
 | | Covered | Required |
 | --- | --- | --- |

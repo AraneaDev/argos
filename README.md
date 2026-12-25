@@ -1,24 +1,20 @@
+<!-- aranea-top:start -->
 <div align="center">
 
-# Argos
+<h1><picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/media/banner-light.svg">
+  <img src="docs/media/banner.svg" alt="Argos: Manage database access for your agents." width="100%">
+</picture></h1>
 
-<img src="docs/media/mark.svg" width="56" alt="">
+[Install](#install) · [Documentation](https://argos.aranea.dev) · [Tool page](https://aranea.dev/tools/argos)
 
-**Manage database access for your agents.**
-
-[Install](#install) · [Documentation](https://argos.aranea.dev/) · [Tool page](https://aranea.dev/tools/argos)
-
-[![Release](https://img.shields.io/github/v/release/AraneaDev/argos?label=release)](https://github.com/AraneaDev/argos/releases)
-[![Tool page](https://img.shields.io/badge/tool%20page-aranea.dev-0b7285)](https://aranea.dev/tools/argos)
-[![CI](https://img.shields.io/github/actions/workflow/status/AraneaDev/argos/ci.yml?label=CI)](https://github.com/AraneaDev/argos/actions/workflows/ci.yml)
-[![Coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FAraneaDev%2Fargos%2Fgh-pages%2Fcoverage.json)](https://github.com/AraneaDev/argos/actions/workflows/ci.yml)
-[![License](https://img.shields.io/github/license/AraneaDev/argos?label=license&color=yellow)](./LICENSE)
-[![Language](https://img.shields.io/github/languages/top/AraneaDev/argos)](https://github.com/AraneaDev/argos)
-[![Last commit](https://img.shields.io/github/last-commit/AraneaDev/argos?label=last%20commit)](https://github.com/AraneaDev/argos/commits/main)
-[![Conventional Commits](https://img.shields.io/badge/commits-conventional-fe5196?logo=conventionalcommits&logoColor=white)](https://www.conventionalcommits.org/)
-[![MCP Observatory](https://mcpobservatory.com/servers/github:AraneaDev/argos/badge.svg)](https://mcpobservatory.com/servers/github:AraneaDev/argos/security)
+[![Release](https://img.shields.io/github/v/release/AraneaDev/argos?label=release&labelColor=191d26&color=00744a)](https://github.com/AraneaDev/argos/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/AraneaDev/argos/ci.yml?branch=main&label=CI&labelColor=191d26)](https://github.com/AraneaDev/argos/actions/workflows/ci.yml)
+[![License](https://img.shields.io/github/license/AraneaDev/argos?label=license&labelColor=191d26&color=5b3fe0)](LICENSE)
+[![MCP Observatory](https://mcpobservatory.com/servers/github:AraneaDev/argos/badge.svg)](https://mcpobservatory.com/servers/github:AraneaDev/argos)
 
 </div>
+<!-- aranea-top:end -->
 
 Argos gives MCP clients access to PostgreSQL, MySQL, SQL Server and SQLite. Claude writes the queries. You see what it ran and what came back, in Claude Code or a terminal, and manage connections in the terminal. Every client using the same managed home shares its enabled connections. Start with a read-only account on a test database.
 
@@ -54,4 +50,12 @@ Restart Claude Code and open `/argos`. Ask for a count on the test database. Ope
 
 [Installation and recovery](docs/install.md) · [Permissions](docs/permissions.md) · [MCP tools](docs/api/mcp-tools-reference.md) · [All guides](docs/README.md)
 
-[License](LICENSE) · [Changelog](CHANGELOG.md)
+<!-- aranea-end:start -->
+
+---
+
+[Documentation](https://argos.aranea.dev) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [License](LICENSE)
+
+See the other [Aranea tools](https://aranea.dev/tools).
+
+<!-- aranea-end:end -->
