@@ -32,25 +32,25 @@ hero:
 
 <div class="kn-tiles">
 <div class="kn-tile">
-<div class="kn-tile-title"><span class="glyph">≡</span>Queries</div>
+<h3 class="kn-tile-title"><span aria-hidden="true" class="glyph">≡</span>Queries</h3>
 <img loading="lazy" src="./images/claude-code/queries.png" alt="Queries tab with three recorded queries, the newest statement and its four result rows">
 <p>Every statement Claude ran, with its connection, row count and duration. The newest one shows its rows.</p>
 <a class="kn-more" href="./claude-code/pane#queries">Read a query →</a>
 </div>
 <div class="kn-tile">
-<div class="kn-tile-title"><span class="glyph">■</span>Schema</div>
+<h3 class="kn-tile-title"><span aria-hidden="true" class="glyph">■</span>Schema</h3>
 <img loading="lazy" src="./images/claude-code/schema.png" alt="Schema tab listing three tables and a view, with the columns and relations of customers">
 <p>Tables, columns, keys and relations, so you can check a join against the structure it relies on.</p>
 <a class="kn-more" href="./claude-code/pane#schema">Walk the tables →</a>
 </div>
 <div class="kn-tile">
-<div class="kn-tile-title"><span class="glyph">!</span>Approvals</div>
+<h3 class="kn-tile-title"><span aria-hidden="true" class="glyph">!</span>Approvals</h3>
 <img loading="lazy" src="./images/claude-code/approvals.png" alt="Approvals tab with one pending request, who asked for it and its ID">
 <p>A statement that needs your decision waits in a queue. Read the exact SQL and parameters, then approve it once or refuse it.</p>
 <a class="kn-more" href="./permissions#review-a-request">Review a request →</a>
 </div>
 <div class="kn-tile">
-<div class="kn-tile-title"><span class="glyph">›_</span>In a terminal</div>
+<h3 class="kn-tile-title"><span aria-hidden="true" class="glyph">›_</span>In a terminal</h3>
 <img loading="lazy" src="./images/terminal/permissions.png" alt="Management screen for a permission profile with a decision for each operation">
 <p>The same tabs without Claude Code, plus the private screens for connections, credentials, permissions and redaction.</p>
 <a class="kn-more" href="./connections">Manage connections →</a>
