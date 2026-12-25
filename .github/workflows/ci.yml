@@ -56,6 +56,9 @@ jobs:
         if: steps.classify.outputs.docs_only == 'true'
         with:
           node-version: '24'
+      - name: Check the made parts of the README and the site
+        if: steps.classify.outputs.docs_only == 'true'
+        run: node scripts/check-doc-kit.mjs
       - name: Build and verify the documentation
         if: steps.classify.outputs.docs_only == 'true'
         run: |
@@ -92,6 +95,10 @@ jobs:
       - name: Check the copied UI kit
         if: always()
         run: node scripts/check-ui-kit.mjs src/ui/kit
+
+      - name: Check the made parts of the README and the site
+        if: always()
+        run: node scripts/check-doc-kit.mjs
 
       - name: Shellcheck
         if: always()

@@ -1,0 +1,7 @@
+/* The screenshots on the start page differ in height. One frame keeps the text below them in line. */
+.vp-doc .kn-tile img {
+    aspect-ratio: 2086 / 1152;
+    object-fit: contain;
+    object-position: left top;
+    background: #08090b;
+}
