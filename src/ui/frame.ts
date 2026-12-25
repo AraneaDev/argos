@@ -377,7 +377,21 @@ function listLines(frame: Frame, width: number, rows: number, height: number, ai
   // Near an end the rest of it comes along, so its title or its last entry shows too.
   if (groups && at >= 0 && all.length - at <= Math.floor(visible / 2))
     scroll = Math.max(scroll, all.length - visible);
-  return [...lines, ...all.slice(scroll, scroll + visible).map((line) => line.row)];
+  // A cut list says so on its first and last row, unless it has too few rows to spare.
+  const hints = visible >= 5 && all.length > visible;
+  if (hints && at >= 0) {
+    if (at <= scroll) scroll = Math.max(0, at - 1);
+    else if (at >= scroll + visible - 1) scroll = Math.min(all.length, at + 2) - visible;
+  }
+  const end = scroll + visible;
+  const out = all.slice(scroll, end).map((line) => line.row);
+  const more = (hidden: Line[], arrow: string) => {
+    const count = hidden.filter((line) => line.at !== undefined).length;
+    return plain([seg(fit(count + ' more ' + arrow, text), 'muted')]);
+  };
+  if (hints && scroll > 0) out[0] = more(all.slice(0, scroll + 1), '↑');
+  if (hints && end < all.length) out[visible - 1] = more(all.slice(end - 1), '↓');
+  return [...lines, ...out];
 }
 
 /** The cells inside a details panel `width` wide, and the rows it keeps for itself. */
