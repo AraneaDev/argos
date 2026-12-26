@@ -1,4 +1,4 @@
-// AraneaDev UI kit 0.4.1, a copy from aranea-marketplace/ui-kit. Do not edit it here.
+// AraneaDev UI kit 0.5.0, a copy from aranea-marketplace/ui-kit. Do not edit it here.
 import { cells, clean, fit } from './cells.js'
 import type { Tone } from './colours.js'
 import { TOKENS } from './tokens.js'

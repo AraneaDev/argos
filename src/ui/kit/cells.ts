@@ -1,4 +1,4 @@
-// AraneaDev UI kit 0.4.1, a copy from aranea-marketplace/ui-kit. Do not edit it here.
+// AraneaDev UI kit 0.5.0, a copy from aranea-marketplace/ui-kit. Do not edit it here.
 /**
  * Text measured in terminal cells, one character as a person sees it at a
  * time. The brand's marks and most emoji take two cells, and an emoji can be
