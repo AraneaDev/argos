@@ -96,6 +96,8 @@ test('the pane colours preserve the same controls and focus in every terminal mo
     const draw = () => renderMenu(page, 0, 80, 16, '', true, 0, false);
     delete process.env.NO_COLOR;
     delete process.env.COLORTERM;
+    delete process.env.WT_SESSION;
+    process.env.TERM = 'xterm-256color';
     const basic = draw();
     expect(basic).toContain('\x1b[1;38;5;231margos');
     expect(basic).toContain('\x1b[38;5;145m');
@@ -110,7 +112,7 @@ test('the pane colours preserve the same controls and focus in every terminal mo
     process.env.NO_COLOR = '1';
     expect(draw()).toBe(stripVTControlCharacters(basic));
   } finally {
-    for (const key of ['NO_COLOR', 'COLORTERM']) {
+    for (const key of ['NO_COLOR', 'COLORTERM', 'WT_SESSION', 'TERM']) {
       if (saved[key] === undefined) delete process.env[key];
       else process.env[key] = saved[key];
     }

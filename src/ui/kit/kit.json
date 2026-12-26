@@ -1,17 +1,17 @@
 {
-  "version": "0.1.0",
+  "version": "0.4.1",
   "outputs": [
     "pane",
     "ansi"
   ],
   "imports": "js",
   "files": {
-    "tokens.ts": "8f6d85dd4733de2f5a5fb50b5ec0de9fa388fd2520148ac9c593cbb513256ca1",
-    "colours.ts": "a1d1f6180951a35d1aec105371f20e8dfb1fcf24e80ee81ede1876e78d58204f",
-    "cells.ts": "1cb667817a5d5f8aafa92f75ed3d267bf0733efc8e9e61c990d8101e520d4e44",
-    "parts.ts": "d642d0d4f1b4a76d7638da6ad2c4fe652cd6af67a3400117795af8c64cb5dc2b",
-    "paint.ts": "1e86f278f4cdcebd8e3a60e2e2eb9540eb81c579463472762ca5f19816cd419d",
-    "look.ts": "d3a49c9af1f0ed3fbe4564a07a0dea0eec9a9053b922e024adbd84ca4af0db22",
-    "ansi.ts": "34eb13c42627e6b4a1f053bebfdbe853b49789dd0a4fe5cfaa16fcb8c1c91a51"
+    "tokens.ts": "75921a3b364bba1deb58af3f51b79f59a30b907ffb5dbb6e1abb338d04218bcb",
+    "colours.ts": "9563375d0d659e0f00559be9e438d9a6ed1ff75c22c93871973c56626d0b6309",
+    "cells.ts": "ba3ae209e6d12252a9f26012686c89a62fdb0ea709ae1948926de45e866eda81",
+    "parts.ts": "227376faa032a9b52c51f1657666b7e6742898209e40f60ce4e00fbfc074f783",
+    "paint.ts": "201fda32b466bbab9d13b6eb0eadf2812e001b47e21839167a4af41ff2182ae2",
+    "look.ts": "e4916f418c6fee0b563f979d439c3f0fd3e0d423328e0934f46b99d45a46e9c6",
+    "ansi.ts": "1415e8a2698b1c5a4f36b4415da6895c024b13ea129e22bcda61003aeeba409f"
   }
 }
