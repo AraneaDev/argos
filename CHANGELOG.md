@@ -5,6 +5,13 @@ All notable changes to the Argos-MCP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.4.3](https://github.com/AraneaDev/argos/compare/v7.4.2...v7.4.3) (2026-12-26)
+
+
+### Fixes
+
+* keep every ground grey in 256 colours ([#104](https://github.com/AraneaDev/argos/issues/104)) ([27584c1](https://github.com/AraneaDev/argos/commit/27584c1b6cdbdd162df478e6be71be02ef4f9177))
+
 ## [7.4.2](https://github.com/AraneaDev/argos/compare/v7.4.1...v7.4.2) (2026-12-26)
 
 
