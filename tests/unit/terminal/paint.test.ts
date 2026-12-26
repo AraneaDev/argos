@@ -105,7 +105,8 @@ describe('the open tab', () => {
     expect(line()).toContain('48;2;22;53;45m 1 Queries ');
     delete process.env.COLORTERM;
     delete process.env.WT_SESSION;
-    expect(line()).toMatch(/48;5;\d+m 1 Queries /);
+    // A grey: the palette has no dark green, and the nearest match is a bright teal.
+    expect(line()).toMatch(/48;5;23[2-7]m 1 Queries /);
   });
   it('gets the full colours in Windows Terminal, which does not set COLORTERM', () => {
     delete process.env.NO_COLOR;
