@@ -1,4 +1,4 @@
-// AraneaDev UI kit 0.1.0, a copy from aranea-marketplace/ui-kit. Do not edit it here.
+// AraneaDev UI kit 0.4.1, a copy from aranea-marketplace/ui-kit. Do not edit it here.
 import { colorDepth } from './colours.js'
 import { isRoomy } from './parts.js'
 

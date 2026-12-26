@@ -1,4 +1,4 @@
-// AraneaDev UI kit 0.1.0, a copy from aranea-marketplace/ui-kit. Do not edit it here.
+// AraneaDev UI kit 0.4.1, a copy from aranea-marketplace/ui-kit. Do not edit it here.
 import { clean } from './cells.js'
 import type { ColourSet } from './colours.js'
 import { paint } from './paint.js'
