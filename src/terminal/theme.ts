@@ -1,11 +1,15 @@
 import { ansi } from '../ui/kit/ansi.js';
+import { colorDepth } from '../ui/kit/colours.js';
 import type { Segment } from '../ui/kit/parts.js';
 import type { Role } from '../ui/frame.js';
 import { ink } from '../ui/ink.js';
 
 // The house style's dark colours: the terminal keeps its own background, so the dashboard is
 // made for a dark one. A terminal without truecolor gets the nearest of the 256 colours.
-const rich = () => /^(truecolor|24bit)$/iu.test(process.env.COLORTERM ?? '');
+const rich = () => {
+  const { COLORTERM, TERM, WT_SESSION } = process.env;
+  return colorDepth({ COLORTERM, TERM, WT_SESSION }) === 'full';
+};
 
 /** One piece of a line, painted. NO_COLOR leaves the text alone. */
 export const paintSegment = (segment: Segment): string =>

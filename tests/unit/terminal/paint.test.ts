@@ -25,6 +25,7 @@ describe('paintRows', () => {
   });
 
   it('styles a selected segment with the highlight colours', () => {
+    process.env.TERM = 'xterm-256color';
     process.env.COLORTERM = 'truecolor';
     delete process.env.NO_COLOR;
     const [, body] = paintRows(rows);
@@ -99,10 +100,19 @@ describe('the open tab', () => {
     ])[0];
   it('has a ground of its own, in the nearest of 256 colours without truecolor', () => {
     delete process.env.NO_COLOR;
+    process.env.TERM = 'xterm-256color';
     process.env.COLORTERM = 'truecolor';
     expect(line()).toContain('48;2;22;53;45m 1 Queries ');
     delete process.env.COLORTERM;
+    delete process.env.WT_SESSION;
     expect(line()).toMatch(/48;5;\d+m 1 Queries /);
+  });
+  it('gets the full colours in Windows Terminal, which does not set COLORTERM', () => {
+    delete process.env.NO_COLOR;
+    delete process.env.COLORTERM;
+    process.env.TERM = 'xterm-256color';
+    process.env.WT_SESSION = 'a';
+    expect(line()).toContain('48;2;22;53;45m 1 Queries ');
   });
   it('gets brackets of the same width under NO_COLOR', () => {
     process.env.NO_COLOR = '1';
