@@ -5,6 +5,13 @@ All notable changes to the Argos-MCP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.4.2](https://github.com/AraneaDev/argos/compare/v7.4.1...v7.4.2) (2026-12-26)
+
+
+### Fixes
+
+* grey row stripes in 256 colours, and full colour in Windows Terminal ([#102](https://github.com/AraneaDev/argos/issues/102)) ([ff7609e](https://github.com/AraneaDev/argos/commit/ff7609e88514087abfb15f184aa0d79610030c9d))
+
 ## [7.4.1](https://github.com/AraneaDev/argos/compare/v7.4.0...v7.4.1) (2026-12-25)
 
 
